@@ -301,7 +301,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     }
     for c in &m.commands {
         // команда открывается в терминале: там видно, что она делает, и там же sudo спросит пароль
-        items.push(Item::action(format!("m:{i}:cmd:{}", c.id), format!(">_  {}", c.label), m.local || s.online()));
+        items.push(Item::action(format!("m:{i}:cmd:{}", c.id), if c.icon.is_empty() { c.label.clone() } else { format!("{}  {}", c.icon, c.label) }, m.local || s.online()));
     }
     if let Some(st) = &s.status {
         if let Some(list) = &st.containers {

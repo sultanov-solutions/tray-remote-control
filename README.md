@@ -128,10 +128,12 @@ Your own menu entries: a click opens a terminal on the machine and runs the comm
 
 ```jsonc
 "commands": {
-  "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts" },
+  "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
   "top": "htop"                       // short form: the command is the label
 }
 ```
+
+`icon` is the sign in front of the entry: `terminal` (default), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `none`.
 
 Quotes, `%` and curly braces are not allowed in a command. Works for this computer too.
 

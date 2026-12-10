@@ -108,7 +108,7 @@ function mock(cmd) {
   if (cmd === "load") return { text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
       services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
-      commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts" } },
+      commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } } }) };
@@ -313,6 +313,7 @@ function renderForm() {
     rowName(machines[sel.machine].commands, "Короткое обозначение латиницей.");
     rowLabel(d);
     rowText("Команда", () => str(d.run), v => set(d, "run", v), "Пункт меню откроет терминал на машине и сразу выполнит её, например sudo vi /etc/hosts. Пароль для sudo спросит сам терминал. Кавычки и знак % нельзя.", true);
+    rowPick("Значок в меню", ICONS, () => str(d.icon), v => set(d, "icon", v), "Знак перед названием пункта в меню.");
   } else if (sel.kind === "tunnel") {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
     head(titleOf(sel.name, d), socks ? "Туннель · прокси" : "Туннель · проброс порта", true);
@@ -379,8 +380,10 @@ async function removeSelected() {
 }
 
 // ---------------------------------------------------------------- запись файла
+const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["gear", "⚙  настройка"], ["play", "▶  запуск"], ["stop", "■  стоп"], ["refresh", "↻  обновление"], ["star", "★  звезда"], ["bolt", "⚡  молния"],
+  ["check", "✔  галочка"], ["cross", "✖  крест"], ["warn", "⚠  внимание"], ["list", "☰  список"], ["home", "⌂  дом"], ["heart", "♥  сердце"], ["mail", "✉  письмо"], ["none", "без значка"]];
 const ROOT_ORDER = ["refresh", "browser", "editor", "local", "keys", "machines"];
-const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */

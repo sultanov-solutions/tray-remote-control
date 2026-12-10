@@ -104,10 +104,12 @@
 
 ```jsonc
 "commands": {
-  "hosts": { "label": "Править /etc/hosts", "run": "sudo vi /etc/hosts" },
+  "hosts": { "label": "Править /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
   "top": "htop"                       // короткая запись: название - сама команда
 }
 ```
+
+`icon` - значок перед пунктом: `terminal` (по умолчанию), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `none`.
 
 Кавычки, знак `%` и фигурные скобки в команде не допускаются. Работает и для этого компьютера.
 

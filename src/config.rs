@@ -26,7 +26,30 @@ pub struct Cmd {
     pub id: String,
     pub label: String,
     pub run: String,
+    /// Значок перед названием в меню (уже сам знак, не имя); пусто - без значка.
+    pub icon: String,
 }
+
+/// Значки для команд: имя в настройках и знак в меню. Только знаки, которые есть в шрифтах меню
+/// всех трёх систем.
+pub const ICONS: [(&str, &str); 16] = [
+    ("terminal", ">_"),
+    ("edit", "✎"),
+    ("gear", "⚙"),
+    ("play", "▶"),
+    ("stop", "■"),
+    ("refresh", "↻"),
+    ("star", "★"),
+    ("bolt", "⚡"),
+    ("check", "✔"),
+    ("cross", "✖"),
+    ("warn", "⚠"),
+    ("list", "☰"),
+    ("home", "⌂"),
+    ("heart", "♥"),
+    ("mail", "✉"),
+    ("none", ""),
+];
 
 pub struct Tunnel {
     pub id: String,
@@ -116,7 +139,7 @@ pub const TEMPLATE: &str = r#"{
   //                "toggle": { "on": "netbird up", "off": "netbird down" } }
   //    },
   //    "commands": {
-  //      "hosts": { "label": "Править /etc/hosts", "run": "sudo vi /etc/hosts" },
+  //      "hosts": { "label": "Править /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
   //      "top": "htop"
   //    },
   //    "tunnels": {
@@ -484,12 +507,22 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                     for (cid, cv) in map {
                         let name = format!("{pre}команда {}: ", clean(cid, 20));
                         // короткая запись - просто строка с командой
+                        let mut icon = ">_".to_string();
                         let (label, run) = match cv {
                             Value::String(run) => (String::new(), run.trim().to_string()),
                             Value::Object(o) => {
-                                if let Some(k) = o.keys().find(|k| !["label", "run"].contains(&k.as_str())) {
+                                if let Some(k) = o.keys().find(|k| !["label", "run", "icon"].contains(&k.as_str())) {
                                     problems.push(format!("{name}неизвестный ключ «{}»", clean(k, 20)));
                                     continue;
+                                }
+                                if let Some(want) = o.get("icon").map(text).filter(|x| !x.is_empty()) {
+                                    match ICONS.iter().find(|(n, _)| *n == want) {
+                                        Some((_, sign)) => icon = sign.to_string(),
+                                        None => {
+                                            let names: Vec<&str> = ICONS.iter().map(|(n, _)| *n).collect();
+                                            problems.push(format!("{name}нет значка «{}»; есть: {}", clean(&want, 20), names.join(", ")));
+                                        }
+                                    }
                                 }
                                 (o.get("label").map(text).unwrap_or_default(), o.get("run").map(text).unwrap_or_default().trim().to_string())
                             }
@@ -505,7 +538,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                             problems.push(format!("{name}в команде нельзя кавычки, знак %, фигурные скобки и обратную черту в конце"));
                         } else {
                             let label = if label.is_empty() { run.clone() } else { clean(&label, 60) };
-                            m.commands.push(Cmd { id: cid.clone(), label, run });
+                            m.commands.push(Cmd { id: cid.clone(), label, run, icon });
                         }
                     }
                 }
