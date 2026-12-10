@@ -9,6 +9,10 @@
 
 #[path = "../config.rs"]
 mod config;
+#[path = "../files.rs"]
+mod files;
+#[path = "../files_window.rs"]
+mod files_window;
 #[path = "../platform.rs"]
 mod platform;
 #[path = "../ssh.rs"]
@@ -79,7 +83,57 @@ fn pick(args: &Value) -> Value {
     json!({ "path": path })
 }
 
+/// Проверка работы с файлами машины без окна: в папке `dir` создаёт пробную папку, отправляет в неё
+/// файл, читает список, скачивает, переименовывает, удаляет всё за собой и пишет отчёт в `report`.
+fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
+    let r = files::Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
+    let test = format!("trc check {}", std::process::id());
+    let inside = files::join(dir, &test);
+    let local = std::env::temp_dir().join(format!("trc-check-{}.txt", std::process::id()));
+    let back = local.with_extension("back");
+    let body = "проверка: кавычки \" ' и знак $HOME\n".repeat(2000);
+    let mut log = Vec::new();
+    let mut step = |name: &str, result: Result<String, String>| {
+        let ok = result.is_ok();
+        log.push(format!("{name}: {}", result.unwrap_or_else(|e| format!("ОШИБКА - {e}"))));
+        ok
+    };
+    let mut ok = std::fs::write(&local, &body).is_ok();
+    ok &= step("список папки", files::list(&r, dir).map(|(p, e)| format!("{p}, записей {}", e.len())));
+    ok &= step("новая папка", files::mkdir(&r, dir, &test).map(|_| test.clone()));
+    ok &= step("отправка файла", files::upload(&r, &local, &files::join(&inside, "a 'b' $c.txt")).map(|_| format!("{} байт", body.len())));
+    ok &= step("переименование", files::rename(&r, &inside, "a 'b' $c.txt", "готово.txt").map(|_| "готово.txt".into()));
+    ok &= step("занятое имя отвергнуто", match files::mkdir(&r, &inside, "готово.txt") {
+        Err(e) => Ok(e),
+        Ok(()) => Err("папка создалась поверх файла".into()),
+    });
+    ok &= step("список пробной папки", files::list(&r, &inside).and_then(|(_, e)| if e.len() == 1 && e[0].name == "готово.txt" && e[0].size == body.len() as u64 { Ok(format!("{} - {} байт", e[0].name, e[0].size)) } else { Err(format!("ожидался один файл, записей {}", e.len())) }));
+    ok &= step("скачивание", files::download(&r, &files::join(&inside, "готово.txt"), &back).and_then(|_| if std::fs::read_to_string(&back).map(|t| t == body).unwrap_or(false) { Ok("содержимое совпало".into()) } else { Err("содержимое отличается".into()) }));
+    ok &= step("непустая папка не удаляется", match files::delete(&r, dir, &test) {
+        Err(e) => Ok(e),
+        Ok(()) => Err("папка с файлом удалилась".into()),
+    });
+    ok &= step("удаление файла", files::delete(&r, &inside, "готово.txt").map(|_| "удалён".into()));
+    ok &= step("удаление пустой папки", files::delete(&r, dir, &test).map(|_| "удалена".into()));
+    ok &= step("после уборки", files::list(&r, dir).and_then(|(_, e)| if e.iter().any(|x| x.name == test) { Err("пробная папка осталась".into()) } else { Ok("чисто".into()) }));
+    let _ = std::fs::remove_file(&local);
+    let _ = std::fs::remove_file(&back);
+    let _ = std::fs::write(report, log.join("\n") + "\n");
+    if ok {
+        0
+    } else {
+        2
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 6 && args[1] == "--files" {
+        return files_window::run(&args[2], &args[3], &args[4], &args[5]);
+    }
+    if args.len() == 6 && args[1] == "--files-check" {
+        std::process::exit(files_check(&args[2], &args[3], &args[4], &args[5]));
+    }
     let file = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(platform::config_file);
     config::Config::load(&file, true); // создаст файл с образцом, если его нет
 

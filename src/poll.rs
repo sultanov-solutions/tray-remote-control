@@ -89,6 +89,11 @@ pub fn script(m: &Machine) -> String {
     }
     if m.docker {
         s += "; echo @@docker; docker ps -a --format={{json\\ .}} 2>&1; echo @@rc $?";
+        if !m.local {
+            // какие папки машины подключены к контейнерам и какие из них действительно папки
+            s += "; echo @@mounts; docker inspect --format={{.Name}}{{range\\ .Mounts}}{{println}}{{.Type}}::{{.Source}}::{{.Destination}}{{end}} $(docker ps -aq) 2>/dev/null; \
+                  echo @@dirs; for p in $(docker inspect --format={{range\\ .Mounts}}{{.Source}}{{println}}{{end}} $(docker ps -aq) 2>/dev/null); do [ -d $p ] && echo $p; done";
+        }
     }
     s + "; echo @@end"
 }
@@ -201,7 +206,7 @@ pub fn container_names(out: &str) -> Vec<String> {
 
 /// Аргументы docker: какие папки компьютера подключены к контейнерам.
 pub fn mounts_args(names: &[String]) -> Vec<String> {
-    let mut a = vec!["inspect".to_string(), "--format".into(), "{{.Name}}{{range .Mounts}}{{println}}{{.Type}}|{{.Source}}|{{.Destination}}{{end}}".into()];
+    let mut a = vec!["inspect".to_string(), "--format".into(), "{{.Name}}{{range .Mounts}}{{println}}{{.Type}}::{{.Source}}::{{.Destination}}{{end}}".into()];
     a.extend(names.iter().cloned());
     a
 }
@@ -233,16 +238,8 @@ pub fn host_path(source: &str, windows: bool) -> Option<String> {
 /// Разбирает ответ `docker inspect` и записывает контейнерам папки, которые на этом компьютере
 /// действительно есть (том под root или папка внутри виртуальной машины Docker сюда не попадут).
 pub fn apply_mounts(list: &mut [Container], out: &str) {
-    let mut current: Option<usize> = None;
-    for line in out.lines() {
-        let parts: Vec<&str> = line.split('|').collect();
-        if parts.len() == 1 {
-            let name = line.trim().trim_start_matches('/');
-            current = list.iter().position(|c| c.name == name);
-            continue;
-        }
-        let (Some(i), [_, source, inside]) = (current, parts.as_slice()) else { continue };
-        let Some(path) = host_path(source, cfg!(windows)) else { continue };
+    for (i, _, source, inside) in mount_lines(list, &out.lines().collect::<Vec<_>>()) {
+        let Some(path) = host_path(&source, cfg!(windows)) else { continue };
         let mut p = std::path::PathBuf::from(&path);
         if p.is_file() {
             // подключён отдельный файл: открывается папка, в которой он лежит
@@ -254,7 +251,49 @@ pub fn apply_mounts(list: &mut [Container], out: &str) {
         let here = p.display().to_string();
         let dirs = &mut list[i].dirs;
         if dirs.len() < 12 && !dirs.iter().any(|(h, _)| *h == here) {
-            dirs.push((here, clean(inside, 120)));
+            dirs.push((here, clean(&inside, 120)));
+        }
+    }
+}
+
+/// Строки ответа `docker inspect`: (номер контейнера в списке, вид, путь на машине, путь внутри).
+fn mount_lines(list: &[Container], lines: &[&str]) -> Vec<(usize, String, String, String)> {
+    let mut found = Vec::new();
+    let mut current: Option<usize> = None;
+    for line in lines {
+        let parts: Vec<&str> = line.split("::").collect();
+        if parts.len() == 1 {
+            let name = line.trim().trim_start_matches('/');
+            current = list.iter().position(|c| c.name == name);
+        } else if let (Some(i), [kind, source, inside]) = (current, parts.as_slice()) {
+            found.push((i, kind.to_string(), source.to_string(), inside.to_string()));
+        }
+    }
+    found
+}
+
+/// Путь на удалённой машине, который можно показать в окне-проводнике.
+pub fn remote_path_ok(p: &str) -> bool {
+    p.starts_with('/') && p.len() <= 4000 && !p.chars().any(|c| c.is_control())
+}
+
+/// Папки контейнеров удалённой машины. Берутся только подключённые папки самой машины: тома Docker
+/// обычному пользователю не видны. Если подключён отдельный файл, берётся папка, где он лежит.
+fn apply_remote_mounts(list: &mut [Container], mounts: &[&str], dirs: &[&str]) {
+    for (i, kind, source, inside) in mount_lines(list, mounts) {
+        if kind != "bind" {
+            continue;
+        }
+        let mut path = source.trim_end_matches('/').to_string();
+        if !dirs.iter().any(|d| d.trim_end_matches('/') == path) {
+            path = path.rsplit_once('/').map(|(dir, _)| dir.to_string()).unwrap_or_default();
+        }
+        if path.is_empty() || !remote_path_ok(&path) {
+            continue;
+        }
+        let known = &mut list[i].dirs;
+        if known.len() < 12 && !known.iter().any(|(h, _)| *h == path) {
+            known.push((path, clean(&inside, 120)));
         }
     }
 }
@@ -419,7 +458,9 @@ pub fn parse(output: &str, m: &Machine, prev: Option<&Status>) -> Option<Status>
 
     if m.docker {
         if get("rc").first().map(|x| x.trim()) == Some("0") {
-            st.containers = Some(containers(get("docker")));
+            let mut list = containers(get("docker"));
+            apply_remote_mounts(&mut list, get("mounts"), get("dirs"));
+            st.containers = Some(list);
         } else {
             st.containers = Some(Vec::new());
             st.docker_error = docker_problem(&get("docker").join(" "));

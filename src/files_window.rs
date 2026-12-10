@@ -1,0 +1,238 @@
+// Окно-проводник: папка удалённой машины. Запускается значком как
+//     tray-remote-control-settings --files <файл настроек ssh> <запись машины> <название> <путь>
+//
+// Страница (ui/files.html) только показывает; всё, что касается машины и файлов этого компьютера,
+// делает эта программа. Долгие действия (список, скачивание, отправка) идут в фоне, чтобы окно
+// не замирало; окна выбора файлов открываются из главного потока, как того требуют системы.
+
+use crate::files::{self, Remote};
+use crate::{config, platform, ssh};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::window::{Icon, Theme, WindowBuilder};
+use wry::{WebContext, WebViewBuilder};
+
+const PAGE: &str = include_str!("../ui/files.html");
+
+/// Файл, открытый на этом компьютере: где лежит копия и какой она была сразу после скачивания.
+struct Opened {
+    local: PathBuf,
+    seen: Option<SystemTime>,
+}
+
+type OpenedMap = Arc<Mutex<HashMap<String, Opened>>>;
+
+fn modified(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// Папка для копий открытых файлов: своя на каждую папку машины, чтобы одинаковые имена не мешали.
+fn local_copy(alias: &str, remote_dir: &str, name: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    remote_dir.hash(&mut h);
+    ssh::config_path().with_file_name("files").join(alias).join(format!("{:08x}", h.finish() as u32)).join(name)
+}
+
+fn list(r: &Remote, dir: &str) -> Value {
+    match files::list(r, dir) {
+        Ok((path, entries)) => json!({
+            "path": path,
+            "entries": entries.iter().map(|e| json!({ "name": e.name, "kind": e.kind.to_string(), "size": e.size, "mtime": e.mtime })).collect::<Vec<_>>(),
+        }),
+        Err(e) => json!({ "error": e }),
+    }
+}
+
+fn done(r: Result<(), String>) -> Value {
+    match r {
+        Ok(()) => json!({}),
+        Err(e) => json!({ "error": e }),
+    }
+}
+
+/// Итог действия над несколькими файлами.
+fn summary(ok: usize, errors: Vec<String>) -> Value {
+    json!({ "done": ok, "errors": errors })
+}
+
+fn names(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+fn work(remote: &Remote, opened: &OpenedMap, editor: &str, cmd: &str, args: &Value, picked: Vec<PathBuf>) -> Value {
+    let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
+    match cmd {
+        "list" => list(remote, &s("path")),
+        "mkdir" => done(files::mkdir(remote, &s("dir"), &s("name"))),
+        "rename" => done(files::rename(remote, &s("dir"), &s("old"), &s("new"))),
+        "delete" => done(files::delete(remote, &s("dir"), &s("name"))),
+        // скачать копию и открыть её программой системы или редактором из настроек
+        "open" => {
+            let (dir, name) = (s("dir"), s("name"));
+            if !files::name_ok(&name) {
+                return json!({ "error": "недопустимое имя" });
+            }
+            let (file, local) = (files::join(&dir, &name), local_copy(&remote.alias, &dir, &name));
+            if let Err(e) = files::download(remote, &file, &local) {
+                return json!({ "error": e });
+            }
+            if let Ok(mut map) = opened.lock() {
+                map.insert(file, Opened { local: local.clone(), seen: modified(&local) });
+            }
+            let shown = if args["editor"].as_bool() == Some(true) && !editor.is_empty() { platform::edit(&local, editor) } else { platform::open(&local.display().to_string()) };
+            done(shown.map_err(|e| format!("файл скачан, но открыть его не удалось: {e}")))
+        }
+        // открытые файлы, копии которых с тех пор изменились
+        "changed" => {
+            let map = opened.lock().map(|m| m.iter().filter(|(_, o)| o.local.is_file() && modified(&o.local) != o.seen).map(|(k, _)| k.clone()).collect::<Vec<_>>()).unwrap_or_default();
+            json!({ "files": map })
+        }
+        // отправить изменённую копию обратно на машину
+        "push" => {
+            let file = s("file");
+            let Some(local) = opened.lock().ok().and_then(|m| m.get(&file).map(|o| o.local.clone())) else { return json!({ "error": "этот файл не открыт" }) };
+            let stamp = modified(&local);
+            let r = files::upload(remote, &local, &file);
+            if r.is_ok() {
+                if let Ok(mut map) = opened.lock() {
+                    if let Some(o) = map.get_mut(&file) {
+                        o.seen = stamp;
+                    }
+                }
+            }
+            done(r)
+        }
+        // забыть про изменения копии (не отправлять)
+        "forget" => {
+            if let Ok(mut map) = opened.lock() {
+                map.remove(&s("file"));
+            }
+            json!({})
+        }
+        "download" => {
+            let Some(folder) = picked.first() else { return json!({ "cancelled": true }) };
+            let (dir, mut ok, mut errors) = (s("dir"), 0, Vec::new());
+            for name in names(&args["names"]) {
+                match files::download(remote, &files::join(&dir, &name), &folder.join(&name)) {
+                    Ok(()) => ok += 1,
+                    Err(e) => errors.push(format!("{name}: {e}")),
+                }
+            }
+            if ok > 0 {
+                let _ = platform::open(&folder.display().to_string());
+            }
+            summary(ok, errors)
+        }
+        "upload" => {
+            if picked.is_empty() {
+                return json!({ "cancelled": true });
+            }
+            let (dir, mut ok, mut errors) = (s("dir"), 0, Vec::new());
+            for from in &picked {
+                let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if !files::name_ok(&name) {
+                    errors.push(format!("{name}: недопустимое имя"));
+                    continue;
+                }
+                match files::upload(remote, from, &files::join(&dir, &name)) {
+                    Ok(()) => ok += 1,
+                    Err(e) => errors.push(format!("{name}: {e}")),
+                }
+            }
+            summary(ok, errors)
+        }
+        _ => json!({}),
+    }
+}
+
+fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
+    let _ = proxy.send_event(format!("\u{1}{id}\u{1}{value}"));
+}
+
+pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
+    let remote = Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
+    let editor = config::Config::load(&platform::config_file(), false).editor;
+    let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
+    let (title, start) = (title.to_string(), start.to_string());
+
+    #[allow(unused_mut)]
+    let mut event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Regular);
+    }
+    let window = WindowBuilder::new()
+        .with_title(format!("{title} - файлы"))
+        .with_inner_size(LogicalSize::new(900.0, 620.0))
+        .with_min_inner_size(LogicalSize::new(560.0, 360.0))
+        .with_theme(Some(Theme::Dark))
+        .with_window_icon(Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok())
+        .build(&event_loop)
+        .expect("окно");
+
+    // у каждого окна свой кэш движка: несколько окон-проводников не мешают друг другу и окну настроек
+    let mut context = WebContext::new(Some(ssh::config_path().with_file_name("webview-files")));
+    let proxy = event_loop.create_proxy();
+    let from_page = proxy.clone();
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_html(PAGE)
+        .with_background_color((24, 25, 28, 255))
+        .with_devtools(false)
+        .with_ipc_handler(move |request| {
+            let _ = from_page.send_event(request.body().clone());
+        });
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd")))]
+    let webview = builder.build(&window).expect("страница");
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        builder.build_gtk(window.default_vbox().expect("окно")).expect("страница")
+    };
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => std::process::exit(0),
+            Event::UserEvent(body) => {
+                // готовый ответ из фонового потока: «\u{1}номер\u{1}значение»
+                if let Some(rest) = body.strip_prefix('\u{1}') {
+                    if let Some((id, value)) = rest.split_once('\u{1}') {
+                        let _ = webview.evaluate_script(&format!("window.__reply({id}, {value})"));
+                    }
+                    return;
+                }
+                let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let cmd = msg["cmd"].as_str().unwrap_or("").to_string();
+                let args = msg["args"].clone();
+                match cmd.as_str() {
+                    "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty() })),
+                    "close" => std::process::exit(0),
+                    _ => {
+                        // окна выбора - здесь, в главном потоке; сама работа - в фоне
+                        let picked: Vec<PathBuf> = match cmd.as_str() {
+                            "download" => rfd::FileDialog::new().set_title("Куда скачать").pick_folder().into_iter().collect(),
+                            "upload" => rfd::FileDialog::new().set_title("Что отправить на машину").pick_files().unwrap_or_default(),
+                            _ => Vec::new(),
+                        };
+                        let (remote, opened, editor, proxy) = (remote.clone(), opened.clone(), editor.clone(), proxy.clone());
+                        std::thread::spawn(move || {
+                            let value = work(&remote, &opened, &editor, &cmd, &args, picked);
+                            reply(&proxy, id, value);
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}

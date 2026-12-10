@@ -317,6 +317,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
         items.push(Item::sep(format!("s:{i}:4")));
         let via = if m.jump.is_empty() { String::new() } else { format!(" (через {})", m.jump) };
         items.push(Item::action(format!("m:{i}:term"), format!("Открыть SSH-терминал{via}"), true));
+        items.push(Item::action(format!("m:{i}:files"), "Открыть файлы…".into(), true));
     }
 
     let busy = if s.busy { " (выполняется…)" } else { "" };

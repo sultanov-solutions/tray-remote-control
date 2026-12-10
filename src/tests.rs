@@ -100,13 +100,35 @@ fn container_folders_are_found() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("one.conf");
     std::fs::write(&file, "x").unwrap();
-    let answer = format!("/web\nbind|{}|/var/www\nbind|{}|/etc/one.conf\nvolume|/no/such/volume/_data|/data\n/db\n", dir.display(), file.display());
+    let answer = format!("/web\nbind::{}::/var/www\nbind::{}::/etc/one.conf\nvolume::/no/such/volume/_data::/data\n/db\n", dir.display(), file.display());
     apply_mounts(&mut list, &answer);
     let web = list.iter().find(|c| c.name == "web").unwrap();
     assert_eq!(web.dirs.len(), 1, "папка и файл из неё же - один пункт; несуществующий том пропущен: {:?}", web.dirs);
     assert_eq!(web.dirs[0], (dir.display().to_string(), "/var/www".to_string()));
     assert!(list.iter().find(|c| c.name == "db").unwrap().dirs.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn remote_folders_and_listing() {
+    use crate::files::{name_ok, parse_list, path_ok};
+    // ответ машины: папки контейнеров
+    let c = load(r#"{ "local": false, "machines": { "dev": { "host": "h", "user": "u", "docker": true } } }"#);
+    let answer = "@@host\ndev\n@@cpu\n2\ncpu 1 1 1 1\n0.1 0.1 0.1 1/1 1\n10 10\n@@mem\nMemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 500 kB\n@@disk\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 500 500 50% /\n@@os\nPRETTY_NAME=\"X\"\n@@conn 1 2 3 4\n@@addr\n@@links\n@@docker\n{\"Names\":\"web\",\"Image\":\"nginx\",\"State\":\"running\",\"Status\":\"Up\"}\n@@rc 0\n@@mounts\n/web\nbind::/srv/sites::/var/www\nbind::/srv/conf/nginx.conf::/etc/nginx/nginx.conf\nvolume::/var/lib/docker/volumes/v/_data::/data\n@@dirs\n/srv/sites\n@@end\n";
+    let st = crate::poll::parse(answer, &c.machines[0], None).expect("ответ разобран");
+    let web = &st.containers.as_ref().unwrap()[0];
+    assert_eq!(web.dirs, [("/srv/sites".to_string(), "/var/www".to_string()), ("/srv/conf".to_string(), "/etc/nginx/nginx.conf".to_string())], "папка как есть, для файла - его папка, том пропущен");
+    assert!(crate::poll::script(&c.machines[0]).contains("@@mounts") && crate::ssh::script_args(std::path::Path::new("cfg"), &c.machines[0], &crate::poll::script(&c.machines[0])).is_some());
+
+    // ответ машины: содержимое папки
+    let (path, list) = parse_list("/srv/sites\nf\t120\t1765300000.5\tb file.txt\nd\t4096\t1765300001.0\tZeta\nd\t4096\t1\talpha\nN\t0\t0\tbroken\n", "/srv/sites/");
+    assert_eq!(path, "/srv/sites");
+    assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["alpha", "Zeta", "b file.txt", "broken"], "папки первыми, дальше по алфавиту");
+    assert_eq!((list[2].kind, list[2].size, list[2].mtime), ('f', 120, 1765300000));
+    let (_, plain) = parse_list("/x\nsub/\nfile\n", "/x");
+    assert_eq!((plain[0].kind, plain[0].name.as_str(), plain[1].kind), ('d', "sub", 'f'), "запасной ответ ls");
+    assert!(path_ok("/a b/c") && !path_ok("a/b") && !path_ok("/a\nb"));
+    assert!(name_ok("a 'b' $c.txt") && !name_ok("a/b") && !name_ok("..") && !name_ok(""));
 }
 
 #[test]

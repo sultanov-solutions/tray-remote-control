@@ -20,6 +20,9 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, Tray
 - **Docker containers**: list, start / stop / restart, a shell inside the container, live logs.
 - **This computer** is in the menu out of the box, no SSH involved: system facts and, if Docker is
   installed, your local containers. Works on Windows, Linux and macOS.
+- **Files** of a remote machine in a built-in window: browse, open a file in your own editor
+  and send the changes back, download, upload, rename, delete. A container's mounted folders
+  are one click away. Everything goes through the same SSH - no drivers, no extra programs.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
 - **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
   window and lets `sudo` ask for it — the app never sees or stores the password.

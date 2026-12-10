@@ -7,6 +7,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod config;
+#[cfg(test)]
+mod files;
 mod icon;
 mod menu;
 mod model;
@@ -403,8 +405,13 @@ impl App {
         if let Some(n) = verb.strip_prefix("dir").and_then(|x| x.parse::<usize>().ok()) {
             // папка контейнера на этом компьютере: открывается файловым менеджером системы
             if let Some((here, _)) = c.dirs.get(n) {
-                if let Err(e) = platform::open(here) {
-                    notify("Не удалось открыть папку", &e.to_string());
+                if m.local {
+                    if let Err(e) = platform::open(here) {
+                        notify("Не удалось открыть папку", &e.to_string());
+                    }
+                } else if poll::remote_path_ok(here) {
+                    let here = here.clone();
+                    self.files(i, &here);
                 }
             }
             return;
@@ -471,6 +478,19 @@ impl App {
         let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
         if let Err(e) = platform::terminal(&m.alias(), &args) {
             notify("Не удалось открыть терминал", &e.to_string());
+        }
+    }
+
+    /// Окно-проводник с папкой удалённой машины: отдельная программа, файлы ходят через тот же ssh.
+    /// «~» - домашняя папка пользователя.
+    fn files(&mut self, i: usize, path: &str) {
+        let m = &self.cfg.machines[i];
+        if m.local {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
+        if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).spawn() {
+            notify("Не удалось открыть окно с файлами", &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -659,6 +679,7 @@ impl App {
                     (Some("stop"), _) => self.power(i, false),
                     (Some("reboot"), _) => self.power(i, true),
                     (Some("term"), _) => self.terminal(i),
+                    (Some("files"), _) => self.files(i, "~"),
                     (Some("svc"), Some(svc)) => self.service(i, svc),
                     (Some("cmd"), Some(c)) => self.command(i, c),
                     (Some("tun"), Some(t)) => self.tunnel(i, t),
