@@ -149,7 +149,11 @@ pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let part = to.with_extension("trc-part");
+    // у каждого скачивания свой временный файл: два одновременных не мешают друг другу
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let mut part = to.as_os_str().to_owned();
+    part.push(format!(".{}-{}.trc-part", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    let part = PathBuf::from(part);
     let target = std::fs::File::create(&part).map_err(|e| format!("не удалось создать файл на этом компьютере: {e}"))?;
     let mut child = command(r, READ).stdin(Stdio::piped()).stdout(Stdio::from(target)).stderr(Stdio::piped()).spawn().map_err(|e| format!("ssh не запустился: {e}"))?;
     if let Some(mut input) = child.stdin.take() {

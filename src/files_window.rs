@@ -34,6 +34,9 @@ type DragCache = Arc<Mutex<HashMap<String, (u64, u64, PathBuf)>>>;
 
 /// Скачивает файлы для перетаскивания (или берёт готовые копии) и возвращает их пути здесь.
 fn fetch(remote: &Remote, cache: &DragCache, dir: &str, items: &Value) -> (Vec<PathBuf>, Vec<String>) {
+    // по одному: перетаскивание, начатое во время скачивания «заранее», дождётся его и возьмёт готовую копию
+    static ONE: Mutex<()> = Mutex::new(());
+    let _turn = ONE.lock();
     let (mut paths, mut errors) = (Vec::new(), Vec::new());
     for item in items.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
         let name = item["name"].as_str().unwrap_or("").to_string();
