@@ -27,3 +27,9 @@ jobs:
         shell: bash
         run: |
           ./target/release/tray-remote-control --selftest-local local.txt && cat local.txt
+      - name: The macOS application bundle is assembled
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/bundle.sh target/release 0.0.0 bundle
+          codesign --verify --deep --strict "bundle/Tray Remote Control.app"
+          plutil -lint "bundle/Tray Remote Control.app/Contents/Info.plist"

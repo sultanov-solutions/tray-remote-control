@@ -26,6 +26,8 @@ First public release: the tray application rewritten in Rust.
 - `"commands"`: your own menu entries that open a terminal on the machine and run a command
   (`sudo vi /etc/hosts`), each with an icon picked from a built-in set.
 - Optional `"editor"` setting: the program that opens the settings file for manual editing.
+- macOS: an application bundle (*Tray Remote Control.app*, menu bar only, no Dock icon) with an
+  ad-hoc signature.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 

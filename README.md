@@ -47,8 +47,11 @@ Keep `tray-remote-control-settings` next to it: that is the settings window the 
   the settings window additionally needs WebKitGTK (`libwebkit2gtk-4.1`).
   KDE, XFCE, Cinnamon and MATE show tray icons out of the box. **GNOME** needs the
   *AppIndicator and KStatusNotifierItem Support* extension (enabled by default on Ubuntu).
-- **macOS** — the icon appears in the menu bar. The binary is not signed, so the first launch
-  needs *Open* from the context menu.
+- **macOS** — unpack the archive and move *Tray Remote Control.app* to Applications; the icon
+  appears in the menu bar, there is no Dock icon. The app is not signed with an Apple developer
+  certificate, so macOS refuses the first launch: right-click the app and choose *Open*, or, on
+  macOS 15 and later, *System Settings → Privacy & Security → Open Anyway*. One command does the
+  same: `xattr -dr com.apple.quarantine "/Applications/Tray Remote Control.app"`.
 
 Your key must log in **without prompts** (`ssh user@host` just works). A key with a passphrase has
 to be loaded into `ssh-agent`.
@@ -175,6 +178,12 @@ cargo build --release
 Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev`. The [docker](docker) folder
 has a ready build container (Linux and Windows targets) and `build.sh` drives it over SSH, so the
 machine you edit on does not need Rust at all.
+
+On a Mac, pack the result into an application:
+
+```sh
+packaging/macos/bundle.sh target/release 0.1.0 dist     # dist/Tray Remote Control.app
+```
 
 ```sh
 cargo test                      # config validation, answer parsing, menu logic

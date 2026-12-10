@@ -35,7 +35,16 @@ jobs:
           mkdir "$dir"
           bin="target/${{ matrix.target }}/release"
           cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md config.example.json "$dir/"
-          if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$dir.zip" "$dir" > /dev/null; else tar -czf "$dir.tar.gz" "$dir"; fi
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "$dir.zip" "$dir" > /dev/null
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            # macOS gets an application bundle instead of two bare executables
+            rm "$dir/tray-remote-control" "$dir/tray-remote-control-settings"
+            packaging/macos/bundle.sh "$bin" "${GITHUB_REF_NAME#v}" "$dir"
+            ditto -c -k --keepParent "$dir" "$dir.zip"
+          else
+            tar -czf "$dir.tar.gz" "$dir"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

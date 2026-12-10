@@ -830,7 +830,14 @@ fn main() {
         return;
     }
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[allow(unused_mut)]
+    let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    {
+        // программа живёт в строке меню: значок в Dock ей не нужен, даже если её запустили не из .app
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    }
     // щелчки по пунктам меню приходят из другого потока - пересылаем их в цикл сообщений
     let menu_proxy = Mutex::new(event_loop.create_proxy());
     MenuEvent::set_event_handler(Some(Arc::new(move |e| {

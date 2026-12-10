@@ -83,7 +83,14 @@ fn main() {
     let file = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(platform::config_file);
     config::Config::load(&file, true); // создаст файл с образцом, если его нет
 
-    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    #[allow(unused_mut)]
+    let mut event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    {
+        // окно настроек - обычное окно, хотя лежит в той же программе .app, что и значок без Dock
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Regular);
+    }
     let window = WindowBuilder::new()
         .with_title("Tray Remote Control - настройки")
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
