@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
+
+Files: a built-in file window for remote machines and folders of containers.
 
 ### Added
 - Containers on this computer: *Open folder* opens the host folders mounted into the container
@@ -41,4 +43,5 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.2.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.1.0
