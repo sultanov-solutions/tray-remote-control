@@ -28,6 +28,41 @@ struct Opened {
 
 type OpenedMap = Arc<Mutex<HashMap<String, Opened>>>;
 
+/// Копии файлов для перетаскивания: путь на машине → (размер, время изменения, копия здесь).
+/// Пока файл на машине не менялся, второй раз он не скачивается.
+type DragCache = Arc<Mutex<HashMap<String, (u64, u64, PathBuf)>>>;
+
+/// Скачивает файлы для перетаскивания (или берёт готовые копии) и возвращает их пути здесь.
+fn fetch(remote: &Remote, cache: &DragCache, dir: &str, items: &Value) -> (Vec<PathBuf>, Vec<String>) {
+    let (mut paths, mut errors) = (Vec::new(), Vec::new());
+    for item in items.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let name = item["name"].as_str().unwrap_or("").to_string();
+        let (size, mtime) = (item["size"].as_u64().unwrap_or(0), item["mtime"].as_u64().unwrap_or(0));
+        if !files::name_ok(&name) {
+            errors.push(format!("{name}: недопустимое имя"));
+            continue;
+        }
+        let file = files::join(dir, &name);
+        let ready = cache.lock().ok().and_then(|c| c.get(&file).filter(|(s, t, p)| *s == size && *t == mtime && p.is_file()).map(|(_, _, p)| p.clone()));
+        if let Some(p) = ready {
+            paths.push(p);
+            continue;
+        }
+        // своя папка, отдельная от копий «открытых» файлов: те пользователь мог изменить
+        let local = local_copy(&remote.alias, &format!("{dir}\u{0}drag"), &name);
+        match files::download(remote, &file, &local) {
+            Ok(()) => {
+                if let Ok(mut c) = cache.lock() {
+                    c.insert(file, (size, mtime, local.clone()));
+                }
+                paths.push(local);
+            }
+            Err(e) => errors.push(format!("{name}: {e}")),
+        }
+    }
+    (paths, errors)
+}
+
 fn modified(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
@@ -66,7 +101,7 @@ fn names(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
-fn work(remote: &Remote, opened: &OpenedMap, editor: &str, cmd: &str, args: &Value, picked: Vec<PathBuf>) -> Value {
+fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cmd: &str, args: &Value, picked: Vec<PathBuf>) -> Value {
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
     match cmd {
         "list" => list(remote, &s("path")),
@@ -130,12 +165,23 @@ fn work(remote: &Remote, opened: &OpenedMap, editor: &str, cmd: &str, args: &Val
             }
             summary(ok, errors)
         }
-        "upload" => {
+        // заранее скачать небольшие выбранные файлы, чтобы перетаскивание началось сразу
+        "prefetch" => {
+            fetch(remote, cache, &s("dir"), &args["items"]);
+            json!({})
+        }
+        "upload" | "upload_paths" => {
+            // «upload» - файлы из окна выбора, «upload_paths» - файлы, брошенные в окно
+            let picked: Vec<PathBuf> = if cmd == "upload_paths" { names(&args["paths"]).into_iter().map(PathBuf::from).collect() } else { picked };
             if picked.is_empty() {
                 return json!({ "cancelled": true });
             }
             let (dir, mut ok, mut errors) = (s("dir"), 0, Vec::new());
             for from in &picked {
+                if from.is_dir() {
+                    errors.push(format!("{}: папки целиком пока не отправляются", from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+                    continue;
+                }
                 let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 if !files::name_ok(&name) {
                     errors.push(format!("{name}: недопустимое имя"));
@@ -160,6 +206,9 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
     let remote = Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
     let editor = config::Config::load(&platform::config_file(), false).editor;
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
+    let cache: DragCache = Arc::new(Mutex::new(HashMap::new()));
+    // идёт перетаскивание ИЗ окна: брошенное в это время в само окно - наши же файлы, их не отправляем
+    let dragging_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (title, start) = (title.to_string(), start.to_string());
 
     #[allow(unused_mut)]
@@ -182,10 +231,31 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
     let mut context = WebContext::new(Some(ssh::config_path().with_file_name("webview-files")));
     let proxy = event_loop.create_proxy();
     let from_page = proxy.clone();
+    let (dropped, outgoing) = (proxy.clone(), dragging_out.clone());
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_html(PAGE)
         .with_background_color((24, 25, 28, 255))
         .with_devtools(false)
+        // файлы, брошенные в окно из проводника системы: страница отправит их в открытую папку
+        .with_drag_drop_handler(move |event| {
+            if outgoing.load(std::sync::atomic::Ordering::SeqCst) {
+                return true;
+            }
+            match event {
+                wry::DragDropEvent::Enter { paths, .. } if !paths.is_empty() => {
+                    let _ = dropped.send_event("\u{4}true".to_string());
+                }
+                wry::DragDropEvent::Leave => {
+                    let _ = dropped.send_event("\u{4}false".to_string());
+                }
+                wry::DragDropEvent::Drop { paths, .. } => {
+                    let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                    let _ = dropped.send_event(format!("\u{3}{}", json!(list)));
+                }
+                _ => {}
+            }
+            true
+        })
         .with_ipc_handler(move |request| {
             let _ = from_page.send_event(request.body().clone());
         });
@@ -210,6 +280,46 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
                     }
                     return;
                 }
+                // над окном несут файлы (или перестали): страница показывает подсказку
+                if let Some(on) = body.strip_prefix('\u{4}') {
+                    let _ = webview.evaluate_script(&format!("window.__dragIn({on})"));
+                    return;
+                }
+                // файлы, брошенные в окно
+                if let Some(list) = body.strip_prefix('\u{3}') {
+                    let _ = webview.evaluate_script(&format!("window.__dropped({list})"));
+                    return;
+                }
+                // файлы скачаны - начинаем системное перетаскивание: «\u{2}{ id, paths, errors }»
+                if let Some(rest) = body.strip_prefix('\u{2}') {
+                    let Ok(msg) = serde_json::from_str::<Value>(rest) else { return };
+                    let paths: Vec<PathBuf> = names(&msg["paths"]).into_iter().map(PathBuf::from).collect();
+                    let mut errors = names(&msg["errors"]);
+                    let count = paths.len();
+                    if !paths.is_empty() {
+                        dragging_out.store(true, std::sync::atomic::Ordering::SeqCst);
+                        let flag = dragging_out.clone();
+                        let finished = move |_: drag::DragResult, _: drag::CursorPosition| flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                        let image = drag::Image::Raw(include_bytes!("../assets/icon.png").to_vec());
+                        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd")))]
+                        let started = drag::start_drag(&window, drag::DragItem::Files(paths), image, finished, drag::Options::default());
+                        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))]
+                        let started = {
+                            use tao::platform::unix::WindowExtUnix;
+                            drag::start_drag(window.gtk_window(), drag::DragItem::Files(paths), image, finished, drag::Options::default())
+                        };
+                        if let Err(e) = started {
+                            dragging_out.store(false, std::sync::atomic::Ordering::SeqCst);
+                            errors.push(format!("система не начала перетаскивание: {e}"));
+                        }
+                        // в Windows перетаскивание к этому месту уже закончилось
+                        if cfg!(windows) {
+                            dragging_out.store(false, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                    reply(&proxy, msg["id"].as_u64().unwrap_or(0), summary(count, errors));
+                    return;
+                }
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let id = msg["id"].as_u64().unwrap_or(0);
                 let cmd = msg["cmd"].as_str().unwrap_or("").to_string();
@@ -224,9 +334,16 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
                             "upload" => rfd::FileDialog::new().set_title("Что отправить на машину").pick_files().unwrap_or_default(),
                             _ => Vec::new(),
                         };
-                        let (remote, opened, editor, proxy) = (remote.clone(), opened.clone(), editor.clone(), proxy.clone());
+                        let (remote, opened, cache, editor, proxy) = (remote.clone(), opened.clone(), cache.clone(), editor.clone(), proxy.clone());
                         std::thread::spawn(move || {
-                            let value = work(&remote, &opened, &editor, &cmd, &args, picked);
+                            if cmd == "drag" {
+                                // скачать в фоне, а само перетаскивание начнёт главный поток
+                                let (paths, errors) = fetch(&remote, &cache, args["dir"].as_str().unwrap_or(""), &args["items"]);
+                                let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                                let _ = proxy.send_event(format!("\u{2}{}", json!({ "id": id, "paths": list, "errors": errors })));
+                                return;
+                            }
+                            let value = work(&remote, &opened, &cache, &editor, &cmd, &args, picked);
                             reply(&proxy, id, value);
                         });
                     }

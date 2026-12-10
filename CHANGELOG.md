@@ -10,8 +10,9 @@ All notable changes to this project are documented here. The format follows
 - Containers on this computer: *Open folder* opens the host folders mounted into the container
   in the system file manager.
 - Remote machines: a built-in file window (*Open files…* and *Open folder* of a container) -
-  browse, open in your editor and send the changes back, download, upload, rename, delete, all
-  over the same SSH.
+  browse, open in your editor and send the changes back (optionally automatically), download,
+  upload, rename, delete, all over the same SSH. Explorer-like: breadcrumbs, places, three views,
+  filters, context menu, files can be dragged out of the window and dropped into it.
 
 ## [0.1.0] - 2026-12-10
 

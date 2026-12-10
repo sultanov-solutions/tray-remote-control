@@ -21,7 +21,8 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, Tray
 - **This computer** is in the menu out of the box, no SSH involved: system facts and, if Docker is
   installed, your local containers. Works on Windows, Linux and macOS.
 - **Files** of a remote machine in a built-in window: browse, open a file in your own editor
-  and send the changes back, download, upload, rename, delete. A container's mounted folders
+  and send the changes back (automatically, if you like), download, upload, rename, delete;
+  drag files out of the window or drop them into it. A container's mounted folders
   are one click away. Everything goes through the same SSH - no drivers, no extra programs.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
 - **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
@@ -204,5 +205,7 @@ testers are welcome. The interface is in Russian for now; translations are next.
 Issues and pull requests are welcome.
 
 ## License
+
+The `vendor/drag` folder holds third-party code (MIT OR Apache-2.0), see [vendor/README.md](vendor/README.md).
 
 [MIT](LICENSE)
