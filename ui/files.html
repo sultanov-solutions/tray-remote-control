@@ -6,49 +6,92 @@
 <style>
   :root {
     --bg: #18191c; --side: #111214; --input: #212327; --border: #36393f; --border-hover: #4e525c; --line: #26282d;
-    --accent: #5c8def; --accent-hover: #6e9cf6; --accent-down: #4674d0; --ink: #ecedf0; --muted: #989da7; --faint: #70757f;
-    --danger: #f07066; --row-hover: #1d1f23; --row-sel: #263146; --pop: #26282d; --warn: #3a3320;
+    --accent: #5c8def; --accent-hover: #6e9cf6; --ink: #ecedf0; --muted: #989da7; --faint: #70757f;
+    --danger: #f07066; --row-hover: #1d1f23; --row-sel: #263146; --row-sel-edge: #3a5491; --pop: #26282d; --warn: #3a3320;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--ink); font: 13px Verdana, "DejaVu Sans", "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none; cursor: default; }
-  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #3a3d44; border-radius: 4px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-thumb { background: #3a3d44; border-radius: 4px; } ::-webkit-scrollbar-track { background: transparent; }
+  svg { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   button { height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; }
   button:hover:not(:disabled) { border-color: var(--border-hover); background: var(--row-hover); }
   button:disabled { color: var(--faint); cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-  button.danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
-  button.icon { width: 32px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
-  svg { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  button.nav { width: 32px; padding: 0; border-color: transparent; display: flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
+  button.nav:hover:not(:disabled) { color: var(--ink); border-color: transparent; background: var(--row-sel); }
+  button.nav:disabled { color: #45484f; }
+  button.tool { border-color: transparent; padding: 0 10px; display: flex; align-items: center; gap: 7px; color: var(--ink); }
+  button.tool:hover:not(:disabled) { border-color: transparent; background: var(--row-sel); }
+  button.tool svg { color: var(--muted); } button.tool:disabled svg { color: #45484f; }
   input[type=text] { height: 32px; padding: 0 10px; background: var(--input); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; font: inherit; outline: none; user-select: text; }
   input[type=text]:focus { border-color: var(--accent); }
 
-  #top { display: flex; gap: 8px; padding: 12px 14px 10px; background: var(--side); border-bottom: 1px solid var(--line); }
-  #path { flex: 1; min-width: 0; }
-  #bar { display: flex; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  /* адресная строка */
+  #top { display: flex; gap: 4px; padding: 10px 12px 8px; background: var(--side); align-items: center; }
+  #address { flex: 1; min-width: 0; height: 32px; margin: 0 4px; background: var(--input); border: 1px solid var(--border); border-radius: 7px; display: flex; align-items: center; overflow: hidden; cursor: text; }
+  #address:hover { border-color: var(--border-hover); }
+  #crumbs { display: flex; align-items: center; padding: 0 4px; white-space: nowrap; overflow: hidden; flex: none; max-width: 100%; }
+  #crumbs span.seg { padding: 4px 7px; border-radius: 5px; cursor: pointer; }
+  #crumbs span.seg:hover { background: var(--row-sel); }
+  #crumbs span.sep { color: var(--faint); padding: 0 1px; }
+  #address input { display: none; flex: 1; min-width: 0; height: 30px; border: none; background: transparent; }
+  #address.edit { border-color: var(--accent); } #address.edit #crumbs { display: none; } #address.edit input { display: block; }
+  #filter { width: 170px; flex: none; }
+  /* строка команд */
+  #bar { display: flex; gap: 2px; padding: 0 12px 8px; background: var(--side); border-bottom: 1px solid var(--line); align-items: center; }
+  #bar .split { width: 1px; height: 18px; background: var(--border); margin: 0 6px; flex: none; }
   #bar .gap { flex: 1; }
-  #changed { display: none; padding: 9px 14px; background: var(--warn); border-bottom: 1px solid var(--line); align-items: center; gap: 10px; }
+  #changed { display: none; padding: 8px 14px; background: var(--warn); border-bottom: 1px solid var(--line); align-items: center; gap: 10px; }
   #changed.on { display: flex; }
   #changed .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  #head, .row { display: grid; grid-template-columns: 26px 1fr 110px 150px; align-items: center; padding: 0 14px; }
-  #head { height: 30px; color: var(--faint); font-size: 11.5px; border-bottom: 1px solid var(--line); }
-  #head span:nth-child(3), .row .size { text-align: right; padding-right: 18px; }
-  #list { flex: 1; overflow-y: auto; outline: none; }
-  .row { height: 30px; }
+  #body { flex: 1; min-height: 0; display: flex; }
+  /* боковая панель */
+  #side { width: 190px; flex: none; background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 0; }
+  #side .cap { margin: 10px 16px 4px; color: var(--faint); font-size: 10.5px; font-weight: bold; letter-spacing: .3px; }
+  #side .place { display: flex; align-items: center; gap: 9px; height: 30px; margin: 1px 8px; padding: 0 9px; border-radius: 6px; cursor: pointer; color: var(--muted); }
+  #side .place:hover { background: var(--row-hover); color: var(--ink); }
+  #side .place.on { background: var(--row-sel); color: var(--ink); }
+  #side .place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #side .place svg { color: var(--accent); }
+  /* список */
+  #pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #head, .row { display: grid; grid-template-columns: 30px minmax(120px, 1fr) 150px 130px 100px; align-items: center; padding: 0 8px 0 10px; }
+  #head { height: 30px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); flex: none; }
+  #head span { height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-left: 1px solid transparent; }
+  #head span.col { cursor: pointer; } #head span.col:hover { background: var(--row-hover); color: var(--ink); }
+  #head span.col + span.col { border-left-color: var(--line); }
+  #head span.num, .row .size { justify-content: flex-end; text-align: right; }
+  #head i { font-style: normal; font-size: 9px; color: var(--accent); }
+  #list { flex: 1; overflow-y: auto; outline: none; padding: 4px 0 30px; }
+  .row { height: 28px; margin: 0 4px; padding: 0 4px 0 6px; border: 1px solid transparent; border-radius: 5px; }
   .row:hover { background: var(--row-hover); }
   .row.sel { background: var(--row-sel); }
-  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .size, .row .time { color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .row svg { stroke: var(--muted); } .row.dir svg { stroke: var(--accent); }
-  .row.other .name { color: var(--muted); }
-  .note { padding: 40px 14px; color: var(--faint); text-align: center; line-height: 1.6; }
+  .row.cur { border-color: var(--row-sel-edge); }
+  .row > span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row > span.ico { padding: 0; display: flex; justify-content: center; }
+  .row .size, .row .time, .row .type { color: var(--muted); font-size: 12px; }
+  .row svg { color: var(--muted); } .row.dir svg { color: var(--accent); fill: rgba(92,141,239,.18); }
+  .row.other .name { color: var(--muted); } .row.hidden .name { color: #a9adb6; } .row.hidden svg { opacity: .7; }
+  .note { padding: 50px 14px; color: var(--faint); text-align: center; line-height: 1.6; }
   .note.err { color: var(--danger); }
-  #status { height: 30px; padding: 0 14px; display: flex; align-items: center; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: var(--side); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #status.err { color: var(--danger); }
+  #status { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: var(--side); flex: none; }
+  #status .msg { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #status.err .msg { color: var(--danger); }
 
-  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
+  /* контекстное меню */
+  #menu { position: fixed; display: none; min-width: 220px; background: var(--pop); border: 1px solid var(--border); border-radius: 8px; padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.5); z-index: 5; }
+  #menu.on { display: block; }
+  #menu .mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 5px; cursor: pointer; }
+  #menu .mi:hover { background: var(--row-sel); }
+  #menu .mi.off { color: var(--faint); cursor: default; } #menu .mi.off:hover { background: transparent; }
+  #menu .mi.danger:hover { color: var(--danger); }
+  #menu .mi svg { color: var(--muted); } #menu .mi .key { margin-left: auto; padding-left: 24px; color: var(--faint); font-size: 11.5px; }
+  #menu .ms { height: 1px; background: var(--border); margin: 5px 6px; }
+
+  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 9; }
   #ask.on { display: flex; }
   #ask .box { width: 420px; max-width: calc(100% - 40px); background: var(--pop); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
   #ask .text { line-height: 1.5; margin-bottom: 14px; white-space: pre-wrap; word-break: break-word; }
@@ -58,24 +101,34 @@
 </head>
 <body>
 <div id="top">
-  <button class="icon" id="up" title="На уровень выше (Backspace)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
-  <input type="text" id="path" spellcheck="false" title="Путь на машине. Enter - перейти">
-  <button class="icon" id="reload" title="Обновить (F5)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+  <button class="nav" id="back" title="Назад (Alt+←)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg></button>
+  <button class="nav" id="fwd" title="Вперёд (Alt+→)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></button>
+  <button class="nav" id="up" title="На уровень выше (Backspace)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+  <div id="address" title="Щёлкните по пустому месту, чтобы ввести путь"><div id="crumbs"></div><input type="text" id="path" spellcheck="false"></div>
+  <button class="nav" id="reload" title="Обновить (F5)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+  <input type="text" id="filter" placeholder="Поиск в папке" spellcheck="false">
 </div>
 <div id="bar">
-  <button id="open">Открыть</button>
-  <button id="edit">В редакторе</button>
-  <button id="download">Скачать…</button>
-  <button id="rename">Переименовать</button>
-  <button id="delete" class="danger">Удалить</button>
+  <button class="tool" id="mkdir"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5v8h13v-7H8L6.5 3.5h-5zM8 7.5v3M6.5 9h3"/></svg>Новая папка</button>
+  <button class="tool" id="upload"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11"/></svg>Отправить сюда</button>
+  <span class="split"></span>
+  <button class="tool" id="open"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M6 3.5H2.5v10h10V10"/></svg>Открыть</button>
+  <button class="tool" id="download"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 11v2.5h11V11"/></svg>Скачать</button>
+  <button class="tool" id="rename"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 13.5h3l8-8-3-3-8 8zM9 4l3 3"/></svg>Переименовать</button>
+  <button class="tool" id="delete"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9"/></svg>Удалить</button>
   <span class="gap"></span>
-  <button id="mkdir">Новая папка</button>
-  <button id="upload">Отправить сюда…</button>
+  <button class="tool" id="dots" title="Показывать скрытые файлы (имена с точки)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>Скрытые</button>
 </div>
 <div id="changed"><span class="text"></span><button id="forget">Не отправлять</button><button id="push" class="primary">Отправить на машину</button></div>
-<div id="head"><span></span><span>Имя</span><span>Размер</span><span>Изменён</span></div>
-<div id="list" tabindex="0"></div>
-<div id="status"></div>
+<div id="body">
+  <div id="side"></div>
+  <div id="pane">
+    <div id="head"><span></span><span class="col" data-key="name">Имя<i></i></span><span class="col" data-key="mtime">Изменён<i></i></span><span class="col" data-key="type">Тип<i></i></span><span class="col num" data-key="size">Размер<i></i></span></div>
+    <div id="list" tabindex="0"></div>
+  </div>
+</div>
+<div id="status"><span class="msg"></span><span class="count"></span></div>
+<div id="menu"></div>
 <div id="ask"><div class="box"><div class="text"></div><input type="text" spellcheck="false"><div class="btns"></div></div></div>
 
 <script>
@@ -88,13 +141,18 @@ function call(cmd, args) {
   if (!window.ipc) return Promise.resolve(mock(cmd, args));
   return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
 }
-function mock(cmd, args) {          // страница, открытая просто в браузере: образец для проверки вида
-  if (cmd === "init") return { title: "Dev server", path: "/home/admin/sites", editor: true };
-  if (cmd === "list") return { path: args.path, entries: [
-    { name: "config", kind: "d", size: 4096, mtime: 1765300000 }, { name: "public", kind: "d", size: 4096, mtime: 1765200000 },
-    { name: ".env", kind: "f", size: 412, mtime: 1765350000 }, { name: "docker-compose.yml", kind: "f", size: 1830, mtime: 1765340000 },
-    { name: "nginx.conf", kind: "f", size: 2210, mtime: 1764900000 }, { name: "dump.sql.gz", kind: "f", size: 48211456, mtime: 1763000000 }, { name: "old-link", kind: "N", size: 0, mtime: 0 }] };
-  if (cmd === "changed") return { files: new URLSearchParams(location.search).has("changed") ? ["/home/admin/sites/nginx.conf"] : [] };
+const QUERY = new URLSearchParams(location.search);
+function mock(cmd, args) {          // страница, открытая просто в браузере: образец для проверки вида и поведения
+  if (cmd === "init") return { title: "Dev server", path: "~", editor: true };
+  if (cmd === "list") {
+    const path = args.path === "~" ? "/home/admin" : args.path;
+    if (path.includes("secret")) return { error: "нет прав: у пользователя на машине нет доступа к этому месту" };
+    return { path, entries: [
+      { name: "config", kind: "d", size: 4096, mtime: 1765300000 }, { name: "public", kind: "d", size: 4096, mtime: 1765200000 }, { name: ".git", kind: "d", size: 4096, mtime: 1765100000 },
+      { name: ".env", kind: "f", size: 412, mtime: 1765350000 }, { name: "docker-compose.yml", kind: "f", size: 1830, mtime: 1765340000 }, { name: "README.md", kind: "f", size: 5120, mtime: 1765000000 },
+      { name: "nginx.conf", kind: "f", size: 2210, mtime: 1764900000 }, { name: "dump.sql.gz", kind: "f", size: 48211456, mtime: 1763000000 }, { name: "old-link", kind: "N", size: 0, mtime: 0 }] };
+  }
+  if (cmd === "changed") return { files: QUERY.has("changed") ? ["/home/admin/nginx.conf"] : [] };
   return {};
 }
 
@@ -102,10 +160,28 @@ const ICON = {
   d: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5v8h13v-7H8L6.5 3.5h-5z"/></svg>',
   f: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5zM9.5 1.5v3h3"/></svg>',
   o: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5M8 11v.1"/></svg>',
+  home: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 7.5 8 2.5l6 5M3.5 6.5v7h9v-7"/></svg>',
+  disk: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="1.5"/><path d="M11 9.5h.1"/></svg>',
 };
-let dir = "/", entries = [], selected = null, hasEditor = false, busy = false, changedFile = null;
+const TYPES = { yml: "YAML", yaml: "YAML", json: "JSON", conf: "Настройки", cfg: "Настройки", ini: "Настройки", env: "Настройки", toml: "TOML", sh: "Сценарий оболочки", py: "Python", js: "JavaScript", ts: "TypeScript", php: "PHP",
+  html: "HTML", css: "CSS", md: "Markdown", txt: "Текст", log: "Журнал", sql: "SQL", gz: "Архив", zip: "Архив", tar: "Архив", xz: "Архив", bz2: "Архив", png: "Изображение", jpg: "Изображение", jpeg: "Изображение", svg: "Изображение",
+  gif: "Изображение", pdf: "PDF", pem: "Ключ или сертификат", key: "Ключ или сертификат", crt: "Ключ или сертификат", xml: "XML", rs: "Rust", go: "Go", lock: "Файл блокировки", service: "Служба systemd" };
+function typeOf(e) {
+  if (e.kind === "d") return "Папка";
+  if (e.kind !== "f") return e.kind === "N" ? "Сломанная ссылка" : "Особый файл";
+  const dot = e.name.lastIndexOf("."), ext = dot > 0 ? e.name.slice(dot + 1).toLowerCase() : e.name.startsWith(".") && dot === 0 ? e.name.slice(1).toLowerCase() : "";
+  return TYPES[ext] || (ext && ext.length <= 6 && dot > 0 ? "Файл " + ext.toUpperCase() : "Файл");
+}
 
-function status(text, isError) { const s = $("status"); s.textContent = text || ""; s.classList.toggle("err", !!isError); }
+// память страницы внутри окна может быть недоступна - тогда просто живём без неё
+const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
+let dir = "/", home = "", entries = [], shown = [], hasEditor = false, busy = false, changedFile = null;
+let sel = new Set(), cursor = null, anchor = null;             // выделение, текущая строка, начало диапазона для Shift
+let sort = { key: "name", desc: false }, showDots = store.get("dots") !== "0", filter = "";
+const back = [], forward = [];
+let recent = []; try { recent = JSON.parse(store.get("recent") || "[]"); } catch (_) {}
+
+function status(text, isError) { $("status").querySelector(".msg").textContent = text || ""; $("status").classList.toggle("err", !!isError); }
 function size(n) {
   if (n < 1024) return n + " Б";
   const units = ["КБ", "МБ", "ГБ", "ТБ"]; let v = n / 1024, i = 0;
@@ -117,137 +193,277 @@ function time(t) {
   const d = new Date(t * 1000), p = n => String(n).padStart(2, "0");
   return p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
-const current = () => entries.find(e => e.name === selected) || null;
+const parent = p => p === "/" ? "/" : (p.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/");
+const child = name => (dir === "/" ? "" : dir) + "/" + name;
+const byName = name => entries.find(e => e.name === name) || null;
+const chosen = () => shown.filter(e => sel.has(e.name));
+const one = () => { const c = chosen(); return c.length === 1 ? c[0] : null; };
+
+// ------------------------------------------------------------ вид
 function buttons() {
-  const e = current(), file = e && e.kind === "f";
-  $("open").disabled = busy || !e || e.kind === "N";
-  $("edit").style.display = hasEditor ? "" : "none";
-  $("edit").disabled = busy || !file;
-  $("download").disabled = busy || !file;
-  $("rename").disabled = busy || !e;
-  $("delete").disabled = busy || !e;
-  $("mkdir").disabled = $("upload").disabled = $("up").disabled = $("reload").disabled = busy;
-  $("up").disabled = busy || dir === "/";
+  const c = chosen(), single = c.length === 1 ? c[0] : null, files = c.length > 0 && c.every(e => e.kind === "f");
+  $("open").disabled = busy || !single || single.kind === "N";
+  $("download").disabled = busy || !files;
+  $("rename").disabled = busy || !single;
+  $("delete").disabled = busy || !c.length;
+  $("mkdir").disabled = $("upload").disabled = $("reload").disabled = busy;
+  $("up").disabled = busy || dir === "/"; $("back").disabled = busy || !back.length; $("fwd").disabled = busy || !forward.length;
+  $("dots").style.color = showDots ? "var(--ink)" : "var(--faint)";
+  const total = shown.length, bytes = c.reduce((s, e) => s + (e.kind === "f" ? e.size : 0), 0);
+  $("status").querySelector(".count").textContent = c.length ? "Выбрано: " + c.length + (files ? " (" + size(bytes) + ")" : "") + " из " + total : "Элементов: " + total;
+}
+function crumbs() {
+  const box = $("crumbs"); box.textContent = "";
+  const parts = dir.split("/").filter(Boolean); let path = "";
+  const seg = (label, target) => { const s = el("span", { className: "seg", textContent: label }); s.onclick = ev => { ev.stopPropagation(); go(target); }; return s; };
+  box.append(seg("/", "/"));
+  parts.forEach((p, i) => { path += "/" + p; if (i) box.append(el("span", { className: "sep", textContent: "›" })); box.append(seg(p, path)); });
+  box.scrollLeft = box.scrollWidth;
+}
+function places() {
+  const side = $("side"); side.textContent = "";
+  const place = (label, path, icon) => { const p = el("div", { className: "place" + (path === dir ? " on" : ""), title: path, innerHTML: ICON[icon] }, el("span", { textContent: label })); p.onclick = () => go(path); side.append(p); };
+  side.append(el("div", { className: "cap", textContent: "МЕСТА" }));
+  place("Домашняя папка", home || "~", "home"); place("Корень  /", "/", "disk");
+  for (const [label, path] of [["Настройки  /etc", "/etc"], ["Журналы  /var/log", "/var/log"], ["Временные  /tmp", "/tmp"], ["Программы  /opt", "/opt"], ["Сайты  /var/www", "/var/www"]]) place(label, path, "d");
+  const rest = recent.filter(p => p !== home && p !== "/");
+  if (rest.length) side.append(el("div", { className: "cap", textContent: "НЕДАВНИЕ" }));
+  for (const p of rest.slice(0, 8)) place(p.split("/").pop() || p, p, "d");
+}
+function compare(a, b) {
+  if ((a.kind === "d") !== (b.kind === "d")) return a.kind === "d" ? -1 : 1;        // папки всегда сверху
+  const k = sort.key; let r = 0;
+  if (k === "size") r = a.size - b.size; else if (k === "mtime") r = a.mtime - b.mtime; else if (k === "type") r = typeOf(a).localeCompare(typeOf(b), "ru");
+  if (!r) r = a.name.localeCompare(b.name, "ru", { sensitivity: "base", numeric: true });
+  return sort.desc ? -r : r;
 }
 function render() {
+  const low = filter.toLowerCase();
+  shown = entries.filter(e => (showDots || !e.name.startsWith(".")) && (!low || e.name.toLowerCase().includes(low))).sort(compare);
+  sel = new Set([...sel].filter(n => shown.some(e => e.name === n)));
+  if (cursor && !shown.some(e => e.name === cursor)) cursor = null;
+  for (const c of $("head").querySelectorAll(".col")) c.querySelector("i").textContent = c.dataset.key === sort.key ? (sort.desc ? "▼" : "▲") : "";
   const list = $("list"); list.textContent = "";
-  if (!entries.length) list.append(el("div", { className: "note", textContent: "Папка пуста" }));
-  for (const e of entries) {
+  if (!shown.length) list.append(el("div", { className: "note", textContent: entries.length ? (low ? "Ничего не найдено" : "В папке только скрытые файлы - включите «Скрытые»") : "Папка пуста" }));
+  for (const e of shown) {
     const kind = e.kind === "d" ? "dir" : e.kind === "f" ? "file" : "other";
-    const row = el("div", { className: "row " + kind + (e.name === selected ? " sel" : "") },
-      el("span", { innerHTML: ICON[e.kind === "d" ? "d" : e.kind === "f" ? "f" : "o"] }), el("span", { className: "name", textContent: e.name, title: e.name }),
-      el("span", { className: "size", textContent: e.kind === "f" ? size(e.size) : "" }), el("span", { className: "time", textContent: time(e.mtime) }));
-    row.onclick = () => { selected = e.name; render(); };
-    row.ondblclick = () => { selected = e.name; act(); };
+    const row = el("div", { className: "row " + kind + (e.name.startsWith(".") ? " hidden" : "") },
+      el("span", { className: "ico", innerHTML: ICON[e.kind === "d" ? "d" : e.kind === "f" ? "f" : "o"] }), el("span", { className: "name", textContent: e.name, title: e.name }),
+      el("span", { className: "time", textContent: time(e.mtime) }), el("span", { className: "type", textContent: typeOf(e) }), el("span", { className: "size", textContent: e.kind === "f" ? size(e.size) : "" }));
+    row.dataset.name = e.name;
     list.append(row);
   }
-  const sel = list.querySelector(".sel"); if (sel) sel.scrollIntoView({ block: "nearest" });
+  paint(); crumbs(); places();
+}
+function paint(scroll) {          // выделение меняется без пересборки списка: иначе двойной щелчок не срабатывает
+  for (const row of $("list").querySelectorAll(".row")) { row.classList.toggle("sel", sel.has(row.dataset.name)); row.classList.toggle("cur", row.dataset.name === cursor); if (scroll && row.dataset.name === cursor) row.scrollIntoView({ block: "nearest" }); }
   buttons();
 }
+function pick(name, ev) {
+  const names = shown.map(e => e.name);
+  if (ev && ev.shiftKey && anchor && names.includes(anchor)) { const a = names.indexOf(anchor), b = names.indexOf(name); sel = new Set(names.slice(Math.min(a, b), Math.max(a, b) + 1)); }
+  else if (ev && (ev.ctrlKey || ev.metaKey)) { if (sel.has(name)) sel.delete(name); else sel.add(name); anchor = name; }
+  else { sel = new Set([name]); anchor = name; }
+  cursor = name; paint(true);
+}
+const rowOf = ev => { const r = ev.target.closest && ev.target.closest(".row"); return r ? r.dataset.name : null; };
+$("list").addEventListener("mousedown", ev => {
+  if (ev.button !== 0) return;
+  const name = rowOf(ev);
+  if (name) pick(name, ev); else if (!ev.ctrlKey && !ev.shiftKey) { sel.clear(); cursor = null; paint(); }
+});
+$("list").addEventListener("dblclick", ev => { const name = rowOf(ev); if (name) { sel = new Set([name]); cursor = name; paint(); act(); } });
+
+// ------------------------------------------------------------ переходы
 async function during(text, job) {       // пока идёт действие, кнопки не нажимаются
   if (busy) return null;
   busy = true; buttons(); status(text);
   try { return await job(); } finally { busy = false; buttons(); }
 }
-async function go(path, keep) {
+async function go(path, how) {          // how: undefined - обычный переход, "keep" - обновление на месте, "back"/"fwd" - по истории
+  hideMenu();
   const r = await during("Читаю " + path + "…", () => call("list", { path }));
-  if (!r) return;
+  if (!r) return false;
   if (r.error) {
     status("Папку не открыть: " + r.error, true);
-    if (!entries.length && !keep) { $("list").textContent = ""; $("list").append(el("div", { className: "note err", textContent: "Папку не открыть: " + r.error })); }
-    $("path").value = dir; return;
+    if (!entries.length) { $("list").textContent = ""; $("list").append(el("div", { className: "note err", textContent: "Папку не открыть: " + r.error })); }
+    return false;
   }
-  dir = r.path; entries = r.entries; $("path").value = dir;
-  if (!entries.some(e => e.name === selected)) selected = null;
-  const d = entries.filter(e => e.kind === "d").length;
-  status("Папок: " + d + ", файлов: " + (entries.length - d));
-  render();
+  if (path === "~") home = r.path;
+  if (r.path !== dir) {
+    if (how === "back") forward.push(dir); else if (how === "fwd") back.push(dir); else if (how !== "keep" && entries.length) { back.push(dir); forward.length = 0; }
+    sel.clear(); cursor = null; anchor = null; filter = ""; $("filter").value = "";
+    $("list").scrollTop = 0;
+  }
+  dir = r.path; entries = r.entries;
+  recent = [dir, ...recent.filter(p => p !== dir)].slice(0, 12); store.set("recent", JSON.stringify(recent));
+  status(""); render();
+  return true;
 }
-const parent = p => p === "/" ? "/" : (p.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/");
-const child = name => (dir === "/" ? "" : dir) + "/" + name;
+async function step(from, how) { const target = from.pop(); if (target == null) return; if (!await go(target, how)) from.push(target); else buttons(); }
+$("back").onclick = () => step(back, "back");
+$("fwd").onclick = () => step(forward, "fwd");
+$("up").onclick = () => { const from = dir.split("/").pop(); go(parent(dir)).then(ok => { if (ok && byName(from)) { sel = new Set([from]); cursor = anchor = from; paint(true); } }); };
+$("reload").onclick = () => go(dir, "keep");
+function editPath(on) { $("address").classList.toggle("edit", on); if (on) { $("path").value = dir; $("path").focus(); $("path").select(); } else $("list").focus(); }
+$("address").onclick = () => editPath(true);
+$("path").onblur = () => editPath(false);
+$("path").onkeydown = ev => {
+  ev.stopPropagation();
+  if (ev.key === "Escape") editPath(false);
+  if (ev.key === "Enter") { const p = $("path").value.trim(); editPath(false); if (p === "~" || p.startsWith("/")) go(p); else status("Путь должен начинаться с косой черты.", true); }
+};
+$("filter").oninput = () => { filter = $("filter").value.trim(); render(); };
+$("filter").onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Escape") { $("filter").value = ""; filter = ""; render(); $("list").focus(); } if (ev.key === "Enter" || ev.key === "ArrowDown") { $("list").focus(); if (shown.length) pick(shown[0].name); } };
+for (const c of $("head").querySelectorAll(".col")) c.onclick = () => { const k = c.dataset.key; sort = { key: k, desc: sort.key === k ? !sort.desc : k === "mtime" || k === "size" }; render(); };
+$("dots").onclick = () => { showDots = !showDots; store.set("dots", showDots ? "1" : "0"); render(); };
 
+// ------------------------------------------------------------ вопросы
 function ask(text, buttonsList, input) {       // buttonsList: [подпись, класс, значение]; input - начальный текст поля или null
+  hideMenu();
   return new Promise(done => {
     const a = $("ask"), field = a.querySelector("input"), row = a.querySelector(".btns");
     a.querySelector(".text").textContent = text; row.textContent = "";
     field.style.display = input == null ? "none" : "block"; field.value = input || "";
     const finish = v => { a.classList.remove("on"); document.removeEventListener("keydown", keys, true); $("list").focus(); done(v); };
-    const keys = ev => { if (ev.key === "Escape") { ev.stopPropagation(); finish(null); } if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); finish(input == null ? true : field.value.trim()); } };
+    const keys = ev => { ev.stopPropagation(); if (ev.key === "Escape") finish(null); if (ev.key === "Enter") { ev.preventDefault(); finish(input == null ? true : field.value.trim()); } };
     for (const [label, cls, value] of buttonsList) { const b = el("button", { textContent: label, className: cls }); b.onclick = () => finish(value === "input" ? field.value.trim() : value); row.append(b); }
     document.addEventListener("keydown", keys, true);
     a.classList.add("on");
     if (input != null) { field.focus(); const dot = field.value.lastIndexOf("."); field.setSelectionRange(0, dot > 0 ? dot : field.value.length); }
   });
 }
-function badName(n) { return !n || n === "." || n === ".." || n.includes("/") ? "Имя не может быть пустым и содержать косую черту." : entries.some(e => e.name === n) ? "Такое имя в этой папке уже есть." : ""; }
+function badName(n) { return !n || n === "." || n === ".." || n.includes("/") ? "Имя не может быть пустым и содержать косую черту." : byName(n) ? "Такое имя в этой папке уже есть." : ""; }
 
-async function act(inEditor) {       // двойной щелчок или «Открыть»
-  const e = current(); if (!e || busy) return;
+// ------------------------------------------------------------ действия
+async function act(inEditor) {       // двойной щелчок, Enter или «Открыть»
+  const e = one(); if (!e || busy) return;
   if (e.kind === "d") return go(child(e.name));
   if (e.kind !== "f") return status("Это не обычный файл - открыть его нельзя.", true);
   if (e.size > 200 * 1024 * 1024 && !await ask("Файл большой: " + size(e.size) + ". Он целиком скачается на этот компьютер. Открыть?", [["Нет", "", null], ["Открыть", "primary", true]])) return;
   const r = await during("Скачиваю " + e.name + "…", () => call("open", { dir, name: e.name, editor: !!inEditor }));
   if (r) status(r.error ? "Не открылось: " + r.error : e.name + " открыт. Сохраните изменения в своей программе - здесь появится предложение отправить их на машину.", !!r.error);
 }
-async function report(r, what) {       // итог действия над несколькими файлами
+function report(r, what) {       // итог действия над несколькими файлами
   if (!r || r.cancelled) return status("");
   if (r.error) return status(r.error, true);
   status(what + ": " + r.done + (r.errors.length ? ". Не получилось: " + r.errors.join("; ") : ""), r.errors.length > 0);
 }
-$("open").onclick = () => act(false);
-$("edit").onclick = () => act(true);
-$("up").onclick = () => go(parent(dir));
-$("reload").onclick = () => go(dir, true);
-$("path").onkeydown = ev => { if (ev.key === "Enter") { const p = $("path").value.trim(); if (p.startsWith("/")) go(p, true); else { status("Путь должен начинаться с косой черты.", true); } $("list").focus(); } ev.stopPropagation(); };
-$("download").onclick = async () => { const e = current(); if (!e) return; report(await during("Скачиваю " + e.name + "…", () => call("download", { dir, names: [e.name] })), "Скачано файлов"); };
-$("upload").onclick = async () => { const r = await during("Отправляю…", () => call("upload", { dir })); await report(r, "Отправлено файлов"); if (r && r.done) go(dir, true); };
-$("mkdir").onclick = async () => {
+async function download() { const names = chosen().filter(e => e.kind === "f").map(e => e.name); if (!names.length) return; report(await during("Скачиваю…", () => call("download", { dir, names })), "Скачано файлов"); }
+async function upload() { const r = await during("Отправляю…", () => call("upload", { dir })); report(r, "Отправлено файлов"); if (r && r.done) { const keep = $("status").querySelector(".msg").textContent; await go(dir, "keep"); status(keep); } }
+async function mkdir() {
   const name = await ask("Имя новой папки:", [["Отмена", "", null], ["Создать", "primary", "input"]], "Новая папка");
   if (name == null) return;
   if (badName(name)) return status(badName(name), true);
   const r = await during("Создаю папку…", () => call("mkdir", { dir, name }));
   if (r && r.error) return status("Папка не создана: " + r.error, true);
-  selected = name; go(dir, true);
-};
-$("rename").onclick = async () => {
-  const e = current(); if (!e) return;
+  if (await go(dir, "keep") && byName(name)) pick(name);
+}
+async function rename() {
+  const e = one(); if (!e) return;
   const name = await ask("Новое имя для «" + e.name + "»:", [["Отмена", "", null], ["Переименовать", "primary", "input"]], e.name);
   if (name == null || name === e.name) return;
   if (badName(name)) return status(badName(name), true);
   const r = await during("Переименовываю…", () => call("rename", { dir, old: e.name, new: name }));
   if (r && r.error) return status("Не переименовано: " + r.error, true);
-  selected = name; go(dir, true);
-};
-$("delete").onclick = async () => {
-  const e = current(); if (!e) return;
-  const what = e.kind === "d" ? "папку (удаляется, только если она пуста)" : "файл";
-  if (!await ask("Удалить " + what + " «" + e.name + "» на машине?\n\nВернуть удалённое будет нельзя.", [["Нет", "", null], ["Удалить", "primary", true]])) return;
-  const r = await during("Удаляю…", () => call("delete", { dir, name: e.name }));
-  if (r && r.error) return status("Не удалено: " + r.error, true);
-  selected = null; go(dir, true);
-};
+  if (await go(dir, "keep") && byName(name)) pick(name);
+}
+async function remove() {
+  const c = chosen(); if (!c.length) return;
+  const what = c.length > 1 ? "выбранные элементы (" + c.length + ")" : (c[0].kind === "d" ? "папку" : "файл") + " «" + c[0].name + "»";
+  const note = c.some(e => e.kind === "d") ? "\n\nПапка удаляется, только если она пуста." : "";
+  if (!await ask("Удалить " + what + " на машине?" + note + "\n\nВернуть удалённое будет нельзя.", [["Нет", "", null], ["Удалить", "primary", true]])) return;
+  const errors = []; let done = 0;
+  await during("Удаляю…", async () => { for (const e of c) { const r = await call("delete", { dir, name: e.name }); if (r && r.error) errors.push(e.name + ": " + r.error); else done++; } });
+  await go(dir, "keep");
+  status(errors.length ? "Удалено: " + done + ". Не получилось: " + errors.join("; ") : "Удалено: " + done, errors.length > 0);
+}
+function copyPath() {
+  const c = chosen(), text = c.length ? c.map(e => child(e.name)).join("\n") : dir;
+  const area = el("textarea", { value: text }); document.body.append(area); area.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch (_) {} area.remove();
+  status(ok ? "Путь скопирован: " + text.split("\n")[0] + (c.length > 1 ? " и ещё " + (c.length - 1) : "") : "Скопировать не удалось.", !ok);
+}
+$("open").onclick = () => act(false);
+$("download").onclick = download; $("upload").onclick = upload; $("mkdir").onclick = mkdir; $("rename").onclick = rename; $("delete").onclick = remove;
 $("push").onclick = async () => {
   const file = changedFile; if (!file) return;
   const r = await during("Отправляю изменения…", () => call("push", { file }));
-  if (r) { status(r.error ? "Изменения не отправлены: " + r.error : "Изменения отправлены на машину.", !!r.error); if (!r.error) { $("changed").classList.remove("on"); changedFile = null; go(dir, true); } }
+  if (!r) return;
+  if (r.error) return status("Изменения не отправлены: " + r.error, true);
+  $("changed").classList.remove("on"); changedFile = null; await go(dir, "keep"); status("Изменения отправлены на машину.");
 };
 $("forget").onclick = async () => { if (changedFile) await call("forget", { file: changedFile }); $("changed").classList.remove("on"); changedFile = null; };
 
+// ------------------------------------------------------------ контекстное меню
+const MI = { open: "M9 2.5h4.5V7M13.5 2.5 7.5 8.5M6 3.5H2.5v10h10V10", edit: "M2.5 13.5h3l8-8-3-3-8 8zM9 4l3 3", down: "M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 11v2.5h11V11", up: "M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11",
+  del: "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9", folder: "M1.5 4.5v8h13v-7H8L6.5 3.5h-5zM8 7.5v3M6.5 9h3", copy: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8", reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3", none: "" };
+function hideMenu() { $("menu").classList.remove("on"); }
+function showMenu(x, y, items) {          // items: [подпись, значок, действие, клавиша, выключен, опасный] или null - черта
+  const m = $("menu"); m.textContent = "";
+  for (const it of items) {
+    if (!it) { m.append(el("div", { className: "ms" })); continue; }
+    const [label, icon, run, key, off, danger] = it;
+    const row = el("div", { className: "mi" + (off ? " off" : "") + (danger ? " danger" : ""), innerHTML: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="' + MI[icon] + '"/></svg>' }, el("span", { textContent: label }), el("span", { className: "key", textContent: key || "" }));
+    if (!off) row.onclick = () => { hideMenu(); run(); };
+    m.append(row);
+  }
+  m.classList.add("on");
+  m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 6)) + "px"; m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 6)) + "px";
+}
+document.addEventListener("contextmenu", ev => {
+  ev.preventDefault();
+  if (busy || $("ask").classList.contains("on") || !ev.target.closest("#list")) return hideMenu();
+  const name = rowOf(ev);
+  if (name && !sel.has(name)) pick(name); else if (!name) { sel.clear(); cursor = null; paint(); }
+  const c = chosen(), e = c.length === 1 ? c[0] : null, files = c.length > 0 && c.every(x => x.kind === "f");
+  const common = [["Новая папка", "folder", mkdir], ["Отправить сюда файлы…", "up", upload], null, ["Обновить", "reload", () => go(dir, "keep"), "F5"]];
+  if (!c.length) return showMenu(ev.clientX, ev.clientY, [...common, ["Копировать путь папки", "copy", copyPath]]);
+  const items = [];
+  if (e && e.kind === "d") items.push(["Открыть", "open", () => act(false), "Enter"]);
+  if (e && e.kind === "f") { items.push(["Открыть", "open", () => act(false), "Enter"]); if (hasEditor) items.push(["Открыть в редакторе", "edit", () => act(true)]); }
+  if (files) items.push([c.length > 1 ? "Скачать (" + c.length + ")…" : "Скачать…", "down", download]);
+  if (items.length) items.push(null);
+  items.push(["Копировать путь", "copy", copyPath, "Ctrl+C"]);
+  if (e) items.push(["Переименовать", "edit", rename, "F2"]);
+  items.push([c.length > 1 ? "Удалить (" + c.length + ")" : "Удалить", "del", remove, "Delete", false, true]);
+  showMenu(ev.clientX, ev.clientY, [...items, null, ...common]);
+});
+document.addEventListener("mousedown", ev => { if (!ev.target.closest("#menu")) hideMenu(); });
+$("list").addEventListener("scroll", hideMenu); window.addEventListener("blur", hideMenu); window.addEventListener("resize", hideMenu);
+
+// ------------------------------------------------------------ клавиши
+let typed = "", typedAt = 0;
 document.addEventListener("keydown", ev => {
-  if ($("ask").classList.contains("on") || document.activeElement === $("path")) return;
-  const i = entries.findIndex(e => e.name === selected);
-  const move = n => { if (!entries.length) return; selected = entries[Math.max(0, Math.min(entries.length - 1, n))].name; render(); ev.preventDefault(); };
+  if ($("ask").classList.contains("on")) return;
+  if (ev.key === "Escape") { if ($("menu").classList.contains("on")) hideMenu(); else { sel.clear(); paint(); } return; }
+  const names = shown.map(e => e.name), i = names.indexOf(cursor);
+  const move = n => { if (!names.length) return; const name = names[Math.max(0, Math.min(names.length - 1, n))]; pick(name, ev.shiftKey ? { shiftKey: true } : null); ev.preventDefault(); };
+  const page = Math.max(1, Math.floor($("list").clientHeight / 28) - 1);
+  if (ev.altKey && ev.key === "ArrowLeft") return step(back, "back");
+  if (ev.altKey && ev.key === "ArrowRight") return step(forward, "fwd");
+  if (ev.altKey && ev.key === "ArrowUp") return $("up").click();
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a") { sel = new Set(names); paint(); return ev.preventDefault(); }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "c") return copyPath();
+  if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === "l" || ev.key.toLowerCase() === "f")) { ev.preventDefault(); return ev.key.toLowerCase() === "l" ? editPath(true) : $("filter").focus(); }
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === "ArrowDown") move(i + 1);
   else if (ev.key === "ArrowUp") move(i < 0 ? 0 : i - 1);
+  else if (ev.key === "PageDown") move(i + page);
+  else if (ev.key === "PageUp") move(i < 0 ? 0 : i - page);
   else if (ev.key === "Home") move(0);
-  else if (ev.key === "End") move(entries.length - 1);
+  else if (ev.key === "End") move(names.length - 1);
   else if (ev.key === "Enter") act(false);
-  else if (ev.key === "Backspace") { if (dir !== "/") go(parent(dir)); }
-  else if (ev.key === "F5") { go(dir, true); ev.preventDefault(); }
-  else if (ev.key === "F2") $("rename").click();
-  else if (ev.key === "Delete") $("delete").click();
+  else if (ev.key === "Backspace") { if (dir !== "/") $("up").click(); }
+  else if (ev.key === "F5") { go(dir, "keep"); ev.preventDefault(); }
+  else if (ev.key === "F2") rename();
+  else if (ev.key === "Delete") remove();
+  else if (ev.key.length === 1 && ev.key !== " ") {          // набор первых букв имени переносит к файлу
+    const now = Date.now(); typed = (now - typedAt < 900 ? typed : "") + ev.key.toLowerCase(); typedAt = now;
+    const hit = names.find(n => n.toLowerCase().startsWith(typed)) || names.find(n => n.toLowerCase().replace(/^\./, "").startsWith(typed));
+    if (hit) pick(hit);
+  }
 });
-document.addEventListener("contextmenu", ev => ev.preventDefault());
 
 // открытые файлы: если копию на этом компьютере изменили, предлагаем отправить её обратно
 setInterval(async () => {
@@ -258,9 +474,11 @@ setInterval(async () => {
 
 (async () => {
   const init = await call("init");
-  hasEditor = !!init.editor; document.title = init.title + " - файлы"; dir = init.path || "/"; $("path").value = dir;
+  hasEditor = !!init.editor; document.title = init.title + " - файлы";
   buttons(); $("list").focus();
-  await go(dir);
+  if (!await go(init.path || "~") && init.path !== "~") await go("~");
+  if (QUERY.has("select")) { pick(shown[3].name); pick(shown[5].name, { ctrlKey: true }); }          // для снимков при проверке
+  if (QUERY.has("menu")) { const r = $("list").querySelector(".row.sel").getBoundingClientRect(); $("list").querySelector(".row.sel").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 260, clientY: r.top + 14 })); }
 })();
 </script>
 </body>
