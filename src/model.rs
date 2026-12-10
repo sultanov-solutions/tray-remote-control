@@ -271,7 +271,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
         items.push(Item::action(format!("m:{i}:reboot"), "↻  Перезагрузить…".into(), can));
     }
 
-    if !m.services.is_empty() || !m.tunnels.is_empty() {
+    if !m.services.is_empty() || !m.tunnels.is_empty() || !m.commands.is_empty() {
         items.push(Item::sep(format!("s:{i}:2")));
     }
     for svc in &m.services {
@@ -298,6 +298,10 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
             let need = if miss.is_empty() { String::new() } else { format!("  (сначала включите: {})", miss.join(", ")) };
             items.push(Item { id, text: format!("{}: {what}{need}", t.label), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
         }
+    }
+    for c in &m.commands {
+        // команда открывается в терминале: там видно, что она делает, и там же sudo спросит пароль
+        items.push(Item::action(format!("m:{i}:cmd:{}", c.id), format!("▶  {}", c.label), m.local || s.online()));
     }
     if let Some(st) = &s.status {
         if let Some(list) = &st.containers {

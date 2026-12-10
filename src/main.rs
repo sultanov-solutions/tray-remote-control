@@ -461,6 +461,22 @@ impl App {
         }
     }
 
+    /// Своя команда из настроек: терминал на машине, в котором она сразу выполняется.
+    fn command(&mut self, i: usize, id: &str) {
+        let m = &self.cfg.machines[i];
+        let Some(c) = m.commands.iter().find(|c| c.id == id) else { return };
+        let args: Vec<String> = if !m.local {
+            vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), c.run.clone()]
+        } else if cfg!(windows) {
+            vec!["cmd.exe".into(), "/c".into(), c.run.clone()]
+        } else {
+            vec!["sh".into(), "-c".into(), c.run.clone()]
+        };
+        if let Err(e) = platform::terminal(&format!("{} {}", m.alias(), c.id), &args) {
+            notify("Не удалось открыть терминал", &e.to_string());
+        }
+    }
+
     // -------------------------------------------------------------- туннели
 
     fn close_tunnels_of(&mut self, machine: &str) {
@@ -631,6 +647,7 @@ impl App {
                     (Some("reboot"), _) => self.power(i, true),
                     (Some("term"), _) => self.terminal(i),
                     (Some("svc"), Some(svc)) => self.service(i, svc),
+                    (Some("cmd"), Some(c)) => self.command(i, c),
                     (Some("tun"), Some(t)) => self.tunnel(i, t),
                     (Some("ctr"), Some(rest)) => {
                         if let Some((verb, name)) = rest.split_once(':') {

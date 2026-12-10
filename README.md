@@ -121,6 +121,20 @@ OS, CPU, memory, disk and uptime; the container list appears on its own when `do
   `services` too).
 - Hide it: put `"local": false` at the top level, next to `refresh`.
 
+### Command
+
+Your own menu entries: a click opens a terminal on the machine and runs the command right away.
+`sudo` asks for the password in that terminal - the app never sees it.
+
+```jsonc
+"commands": {
+  "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts" },
+  "top": "htop"                       // short form: the command is the label
+}
+```
+
+Quotes, `%` and curly braces are not allowed in a command. Works for this computer too.
+
 ### Service
 
 | Key | Meaning |

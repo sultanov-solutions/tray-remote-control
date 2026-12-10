@@ -108,6 +108,7 @@ function mock(cmd) {
   if (cmd === "load") return { text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
       services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
+      commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts" } },
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } } }) };
@@ -176,10 +177,15 @@ function renderSide() {
     }
     for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
       if (typeof t === "object" && t !== null) item(titleOf(tid, t), t.type === "socks" ? "прокси" : "туннель", "child", { kind: "tunnel", name: tid, machine: name });
-    const a1 = el("span", { textContent: "+ служба" }), a2 = el("span", { textContent: "+ туннель" });
+    for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
+      if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
+      item(titleOf(cid, m.commands[cid]), "команда", "child", { kind: "command", name: cid, machine: name });
+    }
+    const a1 = el("span", { textContent: "+ служба" }), a2 = el("span", { textContent: "+ туннель" }), a3 = el("span", { textContent: "+ команда" });
+    a3.onclick = () => addChild(name, "commands", "command", "Новая команда");
     a1.onclick = () => addChild(name, "services", "service", "Новая служба");
     a2.onclick = () => addChild(name, "tunnels", "tunnel", "Новый туннель");
-    side.append(el("div", { className: "adds" }, a1, a2));
+    side.append(el("div", { className: "adds" }, a1, a2, a3));
   }
 }
 function select(target) { sel = target; renderSide(); renderForm(); }
@@ -301,6 +307,12 @@ function renderForm() {
     rowText("Команда «включить»", () => tg("on"), v => ts("on", v), "Например netbird up. Пусто - sudo systemctl start <служба>. Кавычки и знак % нельзя.", true);
     rowText("Команда «выключить»", () => tg("off"), v => ts("off", v), "Пусто - sudo systemctl stop <служба>. Кавычки и знак % нельзя.", true);
     rowPick("Готовое описание", [["", "не задан"], ["netbird", "netbird"], ["kerio", "kerio"]], () => str(d.type), v => set(d, "type", v), "Вместо четырёх полей выше. Выбирайте либо его, либо заполняйте поля.");
+  } else if (sel.kind === "command") {
+    const d = machines[sel.machine].commands[sel.name];
+    head(titleOf(sel.name, d), "Команда", true);
+    rowName(machines[sel.machine].commands, "Короткое обозначение латиницей.");
+    rowLabel(d);
+    rowText("Команда", () => str(d.run), v => set(d, "run", v), "Пункт меню откроет терминал на машине и сразу выполнит её, например sudo vi /etc/hosts. Пароль для sudo спросит сам терминал. Кавычки и знак % нельзя.", true);
   } else if (sel.kind === "tunnel") {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
     head(titleOf(sel.name, d), socks ? "Туннель · прокси" : "Туннель · проброс порта", true);
@@ -357,19 +369,19 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
   });
 }
 async function removeSelected() {
-  const what = { machine: "машину", service: "службу", tunnel: "туннель", key: "ключ" }[sel.kind];
+  const what = { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ" }[sel.kind];
   if (!what || !await ask("Удалить " + what + " «" + sel.name + "»?", [["Нет", "outline", false], ["Удалить", "primary", true]])) return;
   const machines = obj(root, "machines");
   if (sel.kind === "key") delete obj(root, "keys")[sel.name];
   else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); }
-  else delete machines[sel.machine][sel.kind === "service" ? "services" : "tunnels"][sel.name];
+  else delete machines[sel.machine][sel.kind + "s"][sel.name];
   select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
 }
 
 // ---------------------------------------------------------------- запись файла
 const ROOT_ORDER = ["refresh", "browser", "editor", "local", "keys", "machines"];
-const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "services", "tunnels"];
-const MAPS = ["keys", "machines", "services", "tunnels"];
+const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "services", "commands", "tunnels"];
+const MAPS = ["keys", "machines", "services", "commands", "tunnels"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
 function members(items, depth, mode) {
@@ -432,7 +444,7 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   const first = Object.keys(obj(root, "machines"))[0]; if (first) open.add(first);
   const want = new URLSearchParams(location.search).get("show");     // для снимков при проверке: ?show=machine|tunnel|service|key
   if (want === "machine" && first) sel = { kind: "machine", name: first };
-  if ((want === "tunnel" || want === "service") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
+  if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
   if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
   renderSide(); renderForm();
   if (want === "machine") help("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");

@@ -21,6 +21,13 @@ pub struct Service {
     pub idle: bool,
 }
 
+/// Своя команда: пункт меню открывает терминал на машине и сразу её выполняет.
+pub struct Cmd {
+    pub id: String,
+    pub label: String,
+    pub run: String,
+}
+
 pub struct Tunnel {
     pub id: String,
     pub label: String,
@@ -50,6 +57,7 @@ pub struct Machine {
     /// Контейнеры показываются, только если docker на этом компьютере есть (встроенная запись).
     pub docker_auto: bool,
     pub services: Vec<Service>,
+    pub commands: Vec<Cmd>,
     pub tunnels: Vec<Tunnel>,
 }
 
@@ -106,6 +114,10 @@ pub const TEMPLATE: &str = r#"{
   //      "vpn": { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" },
   //      "mesh": { "label": "NetBird", "systemctl": "netbird", "iface": "wt0",
   //                "toggle": { "on": "netbird up", "off": "netbird down" } }
+  //    },
+  //    "commands": {
+  //      "hosts": { "label": "Править /etc/hosts", "run": "sudo vi /etc/hosts" },
+  //      "top": "htop"
   //    },
   //    "tunnels": {
   //      "admin": { "label": "Админка", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
@@ -411,6 +423,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
         local: false,
         docker_auto: false,
         services: Vec::new(),
+        commands: Vec::new(),
         tunnels: Vec::new(),
     };
     for (k, v) in d {
@@ -465,6 +478,38 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                     }
                 }
                 _ => problems.push(format!("{pre}services: ожидались фигурные скобки")),
+            },
+            "commands" => match v {
+                Value::Object(map) => {
+                    for (cid, cv) in map {
+                        let name = format!("{pre}команда {}: ", clean(cid, 20));
+                        // короткая запись - просто строка с командой
+                        let (label, run) = match cv {
+                            Value::String(run) => (String::new(), run.trim().to_string()),
+                            Value::Object(o) => {
+                                if let Some(k) = o.keys().find(|k| !["label", "run"].contains(&k.as_str())) {
+                                    problems.push(format!("{name}неизвестный ключ «{}»", clean(k, 20)));
+                                    continue;
+                                }
+                                (o.get("label").map(text).unwrap_or_default(), o.get("run").map(text).unwrap_or_default().trim().to_string())
+                            }
+                            _ => (String::new(), String::new()),
+                        };
+                        // «{SUDO}» из описаний служб здесь означает обычный sudo: пароль спросит терминал
+                        let run = run.replace("{SUDO}", "sudo");
+                        if !safe_name(cid) {
+                            problems.push(format!("{name}недопустимое имя"));
+                        } else if run.is_empty() {
+                            problems.push(format!("{name}не задана команда (run)"));
+                        } else if !command_ok(&run) || run.ends_with('\\') || run.contains('{') {
+                            problems.push(format!("{name}в команде нельзя кавычки, знак %, фигурные скобки и обратную черту в конце"));
+                        } else {
+                            let label = if label.is_empty() { run.clone() } else { clean(&label, 60) };
+                            m.commands.push(Cmd { id: cid.clone(), label, run });
+                        }
+                    }
+                }
+                _ => problems.push(format!("{pre}commands: ожидались фигурные скобки")),
             },
             "tunnels" => match v {
                 Value::Object(map) => {

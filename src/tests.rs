@@ -23,6 +23,7 @@ const GOOD: &str = r#"{
         "mesh": { "label": "Mesh", "systemctl": "netbird", "iface": "wt0", "toggle": { "on": "netbird up", "off": "sudo netbird down" } },
         "dock": "unit:docker"
       },
+      "commands": { "hosts": { "label": "Edit hosts", "run": "sudo vi /etc/hosts" }, "top": "htop" },
       "tunnels": {
         "admin": { "label": "Admin", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
         "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
@@ -39,6 +40,14 @@ fn good_config_loads() {
     assert!(c.problems.is_empty(), "{:?}", c.problems);
     assert_eq!(c.refresh, 10, "период опроса не короче 10 секунд");
     assert!(c.editor.is_empty());
+    let dev = c.machines.iter().find(|m| m.id == "dev").unwrap();
+    assert_eq!(dev.commands.len(), 2);
+    assert_eq!((dev.commands[0].label.as_str(), dev.commands[0].run.as_str()), ("Edit hosts", "sudo vi /etc/hosts"));
+    assert_eq!(dev.commands[1].label, "htop", "короткая запись: название - сама команда");
+    for bad in [r#""a": "echo 'x'""#, r#""a": "echo %PATH%""#, r#""a": { "run": "" }"#, r#""a": { "run": "ls", "sudo": true }"#, r#""bad name": "ls""#, r#""a": "ls \\""#] {
+        let c = load(&format!(r#"{{ "local": false, "machines": {{ "m": {{ "host": "h", "user": "u", "commands": {{ {bad} }} }} }} }}"#));
+        assert!(!c.problems.is_empty() && c.machines[0].commands.is_empty(), "команда должна быть отвергнута: {bad}");
+    }
     let odd = load(r#"{ "editor": "C:/no/such/editor.exe", "browser": "bad%path" }"#);
     assert_eq!(odd.problems.len(), 2, "несуществующий редактор и недопустимый путь - замечания: {:?}", odd.problems);
     assert_eq!(c.machines.len(), 3);
