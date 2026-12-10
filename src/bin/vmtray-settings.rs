@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::{Theme, WindowBuilder};
+use tao::window::{Icon, Theme, WindowBuilder};
 use wry::{WebContext, WebViewBuilder};
 
 const PAGE: &str = include_str!("../../ui/settings.html");
@@ -89,6 +89,7 @@ fn main() {
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
         .with_min_inner_size(LogicalSize::new(700.0, 460.0))
         .with_theme(Some(Theme::Dark))
+        .with_window_icon(Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok())
         .build(&event_loop)
         .expect("окно");
 

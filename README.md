@@ -1,4 +1,4 @@
-# VmTray
+# <img src="assets/icon.png" width="40" align="top" alt=""> VmTray
 
 A tiny tray app that controls your remote Linux machines over plain SSH: see what is up, toggle
 services, open tunnels in one click, manage Docker containers, jump into a terminal.
