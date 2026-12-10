@@ -31,17 +31,17 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          dir="vmtray-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          dir="tray-remote-control-${GITHUB_REF_NAME}-${{ matrix.name }}"
           mkdir "$dir"
           bin="target/${{ matrix.target }}/release"
-          cp "$bin/vmtray${{ matrix.ext }}" "$bin/vmtray-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md vmtray.example.json "$dir/"
+          cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md config.example.json "$dir/"
           if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$dir.zip" "$dir" > /dev/null; else tar -czf "$dir.tar.gz" "$dir"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
           path: |
-            vmtray-*.zip
-            vmtray-*.tar.gz
+            tray-remote-control-*.zip
+            tray-remote-control-*.tar.gz
 
   publish:
     needs: build
@@ -59,4 +59,4 @@ jobs:
           # release notes: the section of CHANGELOG.md for this version
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '/^## \[/{p = index($0, "[" v "]") > 0} p' CHANGELOG.md | sed '1d' > notes.md
-          gh release create "$GITHUB_REF_NAME" out/* --title "VmTray $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          gh release create "$GITHUB_REF_NAME" out/* --title "Tray Remote Control $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

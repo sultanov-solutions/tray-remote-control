@@ -1,10 +1,10 @@
-# <img src="assets/icon.png" width="40" align="top" alt=""> VmTray
+# <img src="assets/icon.png" width="40" align="top" alt=""> Tray Remote Control
 
 A tiny tray app that controls your remote Linux machines over plain SSH: see what is up, toggle
 services, open tunnels in one click, manage Docker containers, jump into a terminal.
 
 It lives in the system tray, takes about **3–4 MB of RAM**, is a **~700 KB executable** and
-needs **nothing installed on the servers** — if you can `ssh` into a box, VmTray can manage it.
+needs **nothing installed on the servers** — if you can `ssh` into a box, Tray Remote Control can manage it.
 
 > Русская версия описания: [README.ru.md](README.ru.md)
 
@@ -21,13 +21,13 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, VmTr
 - **This computer** is in the menu out of the box, no SSH involved: system facts and, if Docker is
   installed, your local containers. Works on Windows, Linux and macOS.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
-- **Shutdown / reboot** with confirmation. If `sudo` needs a password, VmTray opens a terminal
+- **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
   window and lets `sudo` ask for it — the app never sees or stores the password.
 - **Notifications** when a machine goes away or comes back and when an action finishes.
 
 ## How it works
 
-VmTray listens on nothing and opens no ports. Every N seconds it runs **one** command on each
+Tray Remote Control listens on nothing and opens no ports. Every N seconds it runs **one** command on each
 machine through your system `ssh` client; that command prints system facts, interfaces, unit
 states and (optionally) the container list. Actions are ordinary commands too: `systemctl`,
 `docker`, or whatever you put into a service's `toggle`.
@@ -38,8 +38,8 @@ are ever used in commands, and they are checked against a strict pattern.
 
 ## Install
 
-Download the archive for your system from [Releases](../../releases), unpack and run `vmtray`.
-Keep `vmtray-settings` next to it: that is the settings window the tray menu opens.
+Download the archive for your system from [Releases](../../releases), unpack and run `tray-remote-control`.
+Keep `tray-remote-control-settings` next to it: that is the settings window the tray menu opens.
 
 - **Windows 10/11** — OpenSSH client is built in. The settings window uses the WebView2 runtime,
   which ships with Windows 11 and with Microsoft Edge on Windows 10.
@@ -55,21 +55,21 @@ to be loaded into `ssh-agent`.
 
 ## Configuration
 
-Settings live in `vmtray.json`. VmTray looks for it next to the executable first (portable mode),
+Settings live in `tray-remote-control.json`. Tray Remote Control looks for it next to the executable first (portable mode),
 then in the per-user config directory:
 
 | System  | Path |
 |---------|------|
-| Windows | `%APPDATA%\VmTray\vmtray.json` |
-| Linux   | `~/.config/vmtray/vmtray.json` |
-| macOS   | `~/Library/Application Support/VmTray/vmtray.json` |
+| Windows | `%APPDATA%\TrayRemoteControl\tray-remote-control.json` |
+| Linux   | `~/.config/tray-remote-control/tray-remote-control.json` |
+| macOS   | `~/Library/Application Support/TrayRemoteControl/tray-remote-control.json` |
 
 The file is created with a commented template on first start. *Settings…* in the menu opens the
 settings window (a separate small program, so its memory is used only while it is open); saving
 applies the changes at once. You can also edit the file by hand and choose *Reload settings*.
 Lines starting with `//` are comments; the settings window does not keep them when it saves
-(the previous file stays next to it as `vmtray.json.bak`).
-See [vmtray.example.json](vmtray.example.json) for a complete example.
+(the previous file stays next to it as `tray-remote-control.json.bak`).
+See [config.example.json](config.example.json) for a complete example.
 
 ```json
 {
@@ -111,7 +111,7 @@ See [vmtray.example.json](vmtray.example.json) for a complete example.
 
 ### This computer
 
-The computer VmTray runs on is always the first entry in the menu - nothing to configure. It shows
+The computer Tray Remote Control runs on is always the first entry in the menu - nothing to configure. It shows
 OS, CPU, memory, disk and uptime; the container list appears on its own when `docker` is found.
 
 - Rename or tune it: add a machine with `"local": true`, e.g.
@@ -129,11 +129,11 @@ OS, CPU, memory, disk and uptime; the container list appears on its own when `do
 | `type` | shortcut instead of the keys above: `netbird`, `kerio`, `unit:NAME` or `unit:NAME:IFACE` |
 
 At least one of `systemctl` / `iface` is required. Write `sudo` where it is needed, as you would
-in a terminal: VmTray tries without a password first and opens a terminal prompt otherwise.
+in a terminal: Tray Remote Control tries without a password first and opens a terminal prompt otherwise.
 Commands may not contain quotes, `%` or backticks — put anything complex into a script on the
 machine and call it.
 
-If VmTray itself reaches the machine through the interface of a service, switching that service
+If Tray Remote Control itself reaches the machine through the interface of a service, switching that service
 off would lock you out — the confirmation says so explicitly.
 
 ### Tunnel
@@ -160,7 +160,7 @@ machine you edit on does not need Rust at all.
 
 ```sh
 cargo test                      # config validation, answer parsing, menu logic
-vmtray --selftest vmtray.json saved-answer.txt   # dumps the menu as text, no window, no network
+tray-remote-control --selftest tray-remote-control.json saved-answer.txt   # dumps the menu as text, no window, no network
 ```
 
 ## Status

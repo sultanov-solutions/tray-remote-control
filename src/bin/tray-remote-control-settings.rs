@@ -1,4 +1,4 @@
-// Окно настроек VmTray: отдельная программа, которую значок в трее запускает по пункту «Настройки…».
+// Окно настроек Tray Remote Control: отдельная программа, которую значок в трее запускает по пункту «Настройки…».
 //
 // Интерфейс - страница внутри системного браузерного движка (WebView2, WKWebView, WebKitGTK); сама
 // страница к файлам не обращается. Загрузку, проверку, сохранение настроек и выбор файла делает эта
@@ -32,11 +32,11 @@ fn prefs_file() -> PathBuf {
 fn load(file: &Path) -> Value {
     let prefs: Value = std::fs::read_to_string(prefs_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
     match std::fs::read_to_string(file) {
-        // VMTRAY_SETTINGS_TEST - проверка без человека: страница загружает настройки и сразу сохраняет их
+        // TRC_SETTINGS_TEST - проверка без человека: страница загружает настройки и сразу сохраняет их
         Ok(text) => json!({
             "text": config::strip_comments(text.trim_start_matches('\u{feff}')),
             "prefs": prefs,
-            "auto": std::env::var("VMTRAY_SETTINGS_TEST").is_ok(),
+            "auto": std::env::var("TRC_SETTINGS_TEST").is_ok(),
         }),
         Err(e) => json!({ "error": format!("Файл настроек не читается: {e}") }),
     }
@@ -44,7 +44,7 @@ fn load(file: &Path) -> Value {
 
 /// Замечания, которые программа выдала бы на такой файл.
 fn check(text: &str) -> Value {
-    let tmp = std::env::temp_dir().join(format!("vmtray-check-{}.json", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("trc-check-{}.json", std::process::id()));
     let problems = match std::fs::write(&tmp, text) {
         Ok(()) => config::Config::load(&tmp, false).problems,
         Err(e) => vec![format!("не удалось проверить настройки: {e}")],
@@ -85,7 +85,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title("VmTray - настройки")
+        .with_title("Tray Remote Control - настройки")
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
         .with_min_inner_size(LogicalSize::new(700.0, 460.0))
         .with_theme(Some(Theme::Dark))

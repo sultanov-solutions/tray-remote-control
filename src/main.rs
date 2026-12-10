@@ -1,4 +1,4 @@
-// VmTray: значок в трее для управления машинами по SSH - службы, туннели, контейнеры.
+// Tray Remote Control: значок в трее для управления машинами по SSH - службы, туннели, контейнеры.
 //
 // Программа ничего не слушает и портов не открывает: раз в N секунд выполняет на каждой машине
 // одну команду по ssh, а по щелчку в меню - соответствующее действие. На машины ничего ставить
@@ -90,7 +90,7 @@ struct App {
 }
 
 fn notify(title: &str, text: &str) {
-    let _ = notify_rust::Notification::new().appname("VmTray").summary(title).body(text).show();
+    let _ = notify_rust::Notification::new().appname("Tray Remote Control").summary(title).body(text).show();
 }
 
 fn port_open(port: u16) -> bool {
@@ -159,9 +159,9 @@ impl App {
         let rebuilt = self.view.apply(&items);
         let (color, sign) = model::badge(&self.cfg, &self.states);
         let tip = if self.cfg.machines.is_empty() {
-            format!("{}: машины не заданы", self.cfg.title)
+            format!("{}: машины не заданы", config::APP)
         } else if self.states.iter().any(|s| !s.answered) {
-            format!("{}: проверка…", self.cfg.title)
+            format!("{}: проверка…", config::APP)
         } else {
             model::summary(&self.cfg, &self.states)
         };
@@ -351,7 +351,7 @@ impl App {
         } else {
             format!("Выключить {}?\n\nСистема завершит работу штатно, все службы в ней остановятся.\n\nВключить машину обратно из этой программы НЕЛЬЗЯ: она управляется только по SSH.", m.label)
         };
-        if !platform::confirm(&format!("{} · {}", self.cfg.title, m.label), &question, !reboot) {
+        if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, !reboot) {
             return;
         }
         let key = m.id.clone();
@@ -379,7 +379,7 @@ impl App {
             } else {
                 format!("Выключить {} на {}?\n\nСоединения и туннели, которые идут через эту службу, оборвутся. Включить обратно можно здесь же.", svc.label, m.label)
             };
-            if !platform::confirm(&format!("{} · {}", self.cfg.title, m.label), &question, lockout) {
+            if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, lockout) {
                 return;
             }
         }
@@ -395,7 +395,7 @@ impl App {
         if !config::safe_container(name) || !s.online() {
             return;
         }
-        let title = format!("{} · {}", self.cfg.title, m.label);
+        let title = format!("{} · {}", config::APP, m.label);
         match verb {
             "shell" | "logs" => {
                 // постоянная строка для оболочки ВНУТРИ контейнера: bash, если он там есть, иначе sh
@@ -651,7 +651,7 @@ impl App {
         if self.settings_open.load(Ordering::SeqCst) {
             return;
         }
-        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "vmtray-settings.exe" } else { "vmtray-settings" });
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         match Command::new(&exe).arg(&self.cfg_file).spawn() {
             Ok(mut child) => {
                 let (flag, proxy) = (self.settings_open.clone(), self.proxy.clone());
@@ -697,7 +697,7 @@ fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> O
 /// Проверка «этого компьютера» на живой системе: опрашивает его так же, как это делает программа, и
 /// пишет получившееся меню в файл. Код 0 - сведения о системе получены, 2 - нет.
 fn selftest_local(file: &str) -> i32 {
-    let c = Config::load(std::path::Path::new("vmtray-selftest-no-such-file.json"), false);
+    let c = Config::load(std::path::Path::new("trc-selftest-no-such-file.json"), false);
     let Some(m) = c.machines.first().filter(|m| m.local) else { return 1 };
     let out = match poll::local_command(m) {
         Some((program, args)) => ssh::run_program(&program, &args, Duration::from_secs(25)),
@@ -730,7 +730,7 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
         return Command::new(b.exe).arg(&t.url).spawn().map(|_| ());
     }
     let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "не найден подходящий браузер (Chrome, Edge, Brave, Firefox)"))?;
-    let name = if t.profile.is_empty() { format!("vmtray-{}-{}", m.id, t.id) } else { t.profile.clone() };
+    let name = if t.profile.is_empty() { format!("trc-{}-{}", m.id, t.id) } else { t.profile.clone() };
     let dir = std::env::temp_dir().join(if b.firefox { format!("{name}-firefox") } else { name });
     let mut cmd = Command::new(&b.exe);
     if b.firefox {
@@ -830,7 +830,7 @@ fn main() {
                 app.render();
                 app.tick();
                 if app.cfg.machines.is_empty() {
-                    notify(&app.cfg.title, "Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».");
+                    notify(config::APP, "Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».");
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
@@ -848,7 +848,7 @@ fn main() {
                 app.load();
                 app.render();
                 app.tick();
-                notify(&app.cfg.title, "Настройки сохранены и применены");
+                notify(config::APP, "Настройки сохранены и применены");
             }
             _ => {}
         }

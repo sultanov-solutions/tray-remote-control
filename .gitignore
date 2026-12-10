@@ -1,6 +1,6 @@
 /target
 /dist
 # personal settings never belong in the repository
-vmtray.json
+tray-remote-control.json
 *.menu.txt
 .omc/

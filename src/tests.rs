@@ -5,7 +5,7 @@ use crate::model::{self, MState};
 use crate::poll::{self, SvcState};
 
 fn load(json: &str) -> Config {
-    let file = std::env::temp_dir().join(format!("vmtray-test-{}-{:?}.json", std::process::id(), std::thread::current().id()));
+    let file = std::env::temp_dir().join(format!("trc-test-{}-{:?}.json", std::process::id(), std::thread::current().id()));
     std::fs::write(&file, json).unwrap();
     let c = Config::load(&file, false);
     let _ = std::fs::remove_file(&file);
@@ -40,7 +40,7 @@ fn good_config_loads() {
     assert_eq!(c.refresh, 10, "период опроса не короче 10 секунд");
     assert_eq!(c.machines.len(), 3);
     assert!(c.machines[2].local && c.machines[2].docker, "этому компьютеру не нужны host и user");
-    assert!(!crate::ssh::build_config(&c, std::path::Path::new("cfg")).contains("vmtray-here"), "этот компьютер в настройки ssh не попадает");
+    assert!(!crate::ssh::build_config(&c, std::path::Path::new("cfg")).contains("trc-here"), "этот компьютер в настройки ssh не попадает");
     let dev = &c.machines[0];
     assert_eq!(dev.services.len(), 3);
     assert_eq!(dev.services[0].on, "{SUDO} systemctl start wg-quick@wg0");

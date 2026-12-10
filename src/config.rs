@@ -1,4 +1,4 @@
-//! Файл настроек `vmtray.json`: машины, ключи, службы и туннели.
+//! Файл настроек `tray-remote-control.json`: машины, ключи, службы и туннели.
 //!
 //! Всё, что из настроек попадёт в командную строку `ssh`, оболочки или браузера, проверяется здесь по
 //! строгим правилам. Непонятные и опасные записи не ломают загрузку: они пропускаются, а объяснение
@@ -56,13 +56,15 @@ pub struct Machine {
 impl Machine {
     /// Имя записи в файле настроек ssh.
     pub fn alias(&self) -> String {
-        format!("vmtray-{}", self.id)
+        format!("trc-{}", self.id)
     }
 }
 
+/// Название программы: в подсказке значка, шапке меню, заголовках вопросов и уведомлений.
+pub const APP: &str = "Tray Remote Control";
+
 pub struct Config {
     pub refresh: u64,
-    pub title: String,
     pub browser: String,
     pub machines: Vec<Machine>,
     pub problems: Vec<String>,
@@ -70,17 +72,16 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, title: "VmTray".into(), browser: String::new(), machines: Vec::new(), problems: Vec::new() }
+        Config { refresh: 30, browser: String::new(), machines: Vec::new(), problems: Vec::new() }
     }
 }
 
 pub const TEMPLATE: &str = r#"{
-  // Настройки VmTray. После правки перезапустите программу.
+  // Настройки Tray Remote Control. После правки перезапустите программу.
   // Строки, которые начинаются с //, - комментарии. Кодировка файла - UTF-8.
 
-  // Период опроса машин, секунд (10-600), и название в подсказке значка
+  // Период опроса машин, секунд (10-600)
   "refresh": 30,
-  "title": "VmTray",
 
   // Ключи SSH: имя и путь к файлу. У машины в identity указывается имя ключа отсюда.
   "keys": {
@@ -291,11 +292,7 @@ impl Config {
                     Ok(n) if n > 0 => c.refresh = n.clamp(10, 600),
                     _ => c.problems.push("refresh должен быть числом".into()),
                 },
-                "title" => {
-                    if !clean(&text(v), 30).is_empty() {
-                        c.title = clean(&text(v), 30);
-                    }
-                }
+                "title" => {} // раньше так задавалось название в подсказке значка; теперь оно всегда одно
                 "browser" => match local_path(&text(v)) {
                     _ if text(v).is_empty() => {}
                     Some(p) => c.browser = p,

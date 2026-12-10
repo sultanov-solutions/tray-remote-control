@@ -39,13 +39,13 @@ pub fn config_path() -> PathBuf {
     } else {
         PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".cache")
     };
-    base.join(if cfg!(windows) { "VmTray" } else { "vmtray" }).join("ssh_config")
+    base.join(if cfg!(windows) { "TrayRemoteControl" } else { "tray-remote-control" }).join("ssh_config")
 }
 
-/// Файл настроек ssh со всеми машинами: запись `vmtray-ИМЯ` на каждую. Адрес, порт, пользователь и
+/// Файл настроек ssh со всеми машинами: запись `trc-ИМЯ` на каждую. Адрес, порт, пользователь и
 /// ключ живут только здесь, поэтому в командных строках нет ничего, кроме имени записи.
 pub fn build_config(c: &Config, file: &std::path::Path) -> String {
-    let mut s = String::from("# создано VmTray из vmtray.json, переписывается при запуске\n");
+    let mut s = String::from("# создано Tray Remote Control из tray-remote-control.json, переписывается при запуске\n");
     for m in c.machines.iter().filter(|m| !m.local) {
         s += &format!("Host {}\n  HostName {}\n  Port {}\n  User {}\n", m.alias(), m.host, m.port, m.user);
         if !m.identity.is_empty() {
@@ -55,7 +55,7 @@ pub fn build_config(c: &Config, file: &std::path::Path) -> String {
         if !m.jump.is_empty() {
             // адреса за разными промежуточными машинами могут совпадать - ключ хоста запоминается по имени
             s += &format!(
-                "  HostKeyAlias {}\n  ProxyCommand \"{}\" -F \"{}\" -o BatchMode=yes -o ConnectTimeout=8 -W %h:%p vmtray-{}\n",
+                "  HostKeyAlias {}\n  ProxyCommand \"{}\" -F \"{}\" -o BatchMode=yes -o ConnectTimeout=8 -W %h:%p trc-{}\n",
                 m.alias(),
                 exe().display(),
                 file.display(),

@@ -1,4 +1,4 @@
-# Build container for VmTray: Rust plus everything needed to build for Linux and for Windows.
+# Build container for Tray Remote Control: Rust plus everything needed to build for Linux and for Windows.
 # Sources are sent into the /work volume over ssh (see ../build.sh), results are fetched back.
 FROM rust:1-bookworm
 

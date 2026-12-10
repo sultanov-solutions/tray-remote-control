@@ -189,7 +189,7 @@ pub fn container_state(c: &Container) -> &str {
 }
 
 pub fn summary(c: &Config, states: &[MState]) -> String {
-    format!("{}: работает {} из {}", c.title, states.iter().filter(|s| s.online()).count(), c.machines.len())
+    format!("{}: работает {} из {}", crate::config::APP, states.iter().filter(|s| s.online()).count(), c.machines.len())
 }
 
 // ---------------------------------------------------------------- меню
@@ -319,7 +319,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
 pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &[String], autostart: bool) -> Vec<Item> {
     let mut items = vec![Item::info("i:summary".into(), summary(c, states))];
     for (n, p) in c.problems.iter().take(8).enumerate() {
-        items.push(Item::info(format!("i:problem:{n}"), format!("⚠ vmtray.json: {p}")));
+        items.push(Item::info(format!("i:problem:{n}"), format!("⚠ tray-remote-control.json: {p}")));
     }
     if c.problems.len() > 8 {
         items.push(Item::info("i:problem:more".into(), format!("⚠ …и ещё замечаний: {}", c.problems.len() - 8)));
@@ -339,7 +339,7 @@ pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &
     items.push(Item::sep("s:tools".into()));
     items.push(Item { id: "autostart".into(), text: "Запускать вместе с системой".into(), enabled: true, kind: Kind::Check(autostart), dot: None });
     items.push(Item::action("settings".into(), "Настройки…".into(), true));
-    items.push(Item::action("edit".into(), "Открыть vmtray.json в редакторе".into(), true));
+    items.push(Item::action("edit".into(), "Открыть tray-remote-control.json в редакторе".into(), true));
     items.push(Item::action("reload".into(), "Перечитать настройки".into(), true));
     items.push(Item::action("quit".into(), "Выход".into(), true));
     items

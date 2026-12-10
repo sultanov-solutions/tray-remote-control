@@ -1,7 +1,7 @@
-# Build container for VmTray. It opens no ports and is not connected to anything.
+# Build container for Tray Remote Control. It opens no ports and is not connected to anything.
 #   docker compose up -d --build     start
 #   docker compose down              stop
-name: vmtray-rust
+name: trc-build
 services:
   rust:
     build: .

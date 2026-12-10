@@ -26,4 +26,4 @@ jobs:
       - name: This computer is polled correctly on this system
         shell: bash
         run: |
-          ./target/release/vmtray --selftest-local local.txt && cat local.txt
+          ./target/release/tray-remote-control --selftest-local local.txt && cat local.txt

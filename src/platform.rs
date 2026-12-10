@@ -173,7 +173,7 @@ const RUN_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 #[cfg(windows)]
 pub fn autostart_enabled() -> bool {
     let mut cmd = Command::new("reg.exe");
-    cmd.args(["query", RUN_KEY, "/v", "VmTray"]);
+    cmd.args(["query", RUN_KEY, "/v", "TrayRemoteControl"]);
     crate::ssh::quiet(&mut cmd).output().map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&own_exe().display().to_string().to_lowercase())).unwrap_or(false)
 }
 
@@ -181,9 +181,9 @@ pub fn autostart_enabled() -> bool {
 pub fn set_autostart(on: bool) -> std::io::Result<()> {
     let mut cmd = Command::new("reg.exe");
     if on {
-        cmd.args(["add", RUN_KEY, "/v", "VmTray", "/t", "REG_SZ", "/d", &format!("\"{}\"", own_exe().display()), "/f"]);
+        cmd.args(["add", RUN_KEY, "/v", "TrayRemoteControl", "/t", "REG_SZ", "/d", &format!("\"{}\"", own_exe().display()), "/f"]);
     } else {
-        cmd.args(["delete", RUN_KEY, "/v", "VmTray", "/f"]);
+        cmd.args(["delete", RUN_KEY, "/v", "TrayRemoteControl", "/f"]);
     }
     crate::ssh::quiet(&mut cmd).status().map(|_| ())
 }
@@ -192,9 +192,9 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
 fn autostart_file() -> PathBuf {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     if cfg!(target_os = "macos") {
-        home.join("Library/LaunchAgents/io.vmtray.plist")
+        home.join("Library/LaunchAgents/io.github.sultanov-solutions.tray-remote-control.plist")
     } else {
-        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("autostart/vmtray.desktop")
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("autostart/tray-remote-control.desktop")
     }
 }
 
@@ -218,10 +218,10 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
     let exe = own_exe().display().to_string();
     let text = if cfg!(target_os = "macos") {
         format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>io.vmtray</string>\n<key>ProgramArguments</key><array><string>{exe}</string></array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n"
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>io.github.sultanov-solutions.tray-remote-control</string>\n<key>ProgramArguments</key><array><string>{exe}</string></array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n"
         )
     } else {
-        format!("[Desktop Entry]\nType=Application\nName=VmTray\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
+        format!("[Desktop Entry]\nType=Application\nName=Tray Remote Control\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
     };
     std::fs::write(file, text)
 }
@@ -233,7 +233,7 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
 pub fn single_instance() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    let name: Vec<u16> = "VmTray_rs_single_instance\0".encode_utf16().collect();
+    let name: Vec<u16> = "TrayRemoteControl_single_instance\0".encode_utf16().collect();
     unsafe {
         let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         !h.is_null() && GetLastError() != ERROR_ALREADY_EXISTS // дескриптор не закрываем: он держит имя до конца работы
@@ -244,7 +244,7 @@ pub fn single_instance() -> bool {
 pub fn single_instance() -> bool {
     // файл с номером процесса: если тот процесс жив - мы вторые
     let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-    let file = PathBuf::from(dir).join(format!("vmtray-{}.pid", std::env::var("USER").unwrap_or_default()));
+    let file = PathBuf::from(dir).join(format!("trc-{}.pid", std::env::var("USER").unwrap_or_default()));
     if let Ok(pid) = std::fs::read_to_string(&file) {
         let pid = pid.trim();
         if !pid.is_empty() && pid != std::process::id().to_string() && Command::new("kill").args(["-0", pid]).status().map(|s| s.success()).unwrap_or(false) {
@@ -282,22 +282,22 @@ pub fn tie_to_us(_child: &Child) {}
 
 // ---------------------------------------------------------------- где лежат настройки
 
-/// Файл настроек: `vmtray.json` рядом с программой, если он там есть (переносной вариант),
+/// Файл настроек: `tray-remote-control.json` рядом с программой, если он там есть (переносной вариант),
 /// иначе - в папке настроек пользователя.
 pub fn config_file() -> PathBuf {
-    let beside = own_exe().with_file_name("vmtray.json");
+    let beside = own_exe().with_file_name("tray-remote-control.json");
     if beside.is_file() {
         return beside;
     }
     let dir = if cfg!(windows) {
-        PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("VmTray")
+        PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("TrayRemoteControl")
     } else if cfg!(target_os = "macos") {
-        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/VmTray")
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/TrayRemoteControl")
     } else {
-        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")).join("vmtray")
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")).join("tray-remote-control")
     };
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("vmtray.json")
+    dir.join("tray-remote-control.json")
 }
 
 // ---------------------------------------------------------------- время

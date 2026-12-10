@@ -1,10 +1,9 @@
 {
-  // VmTray settings. Lines starting with // are comments.
+  // Tray Remote Control settings. Lines starting with // are comments.
   // After editing choose "Reload settings" in the tray menu.
 
-  // Poll period in seconds (10-600) and the name shown in the tooltip
+  // Poll period in seconds (10-600)
   "refresh": 30,
-  "title": "VmTray",
 
   // Optional: full path to the browser used for SOCKS tunnels.
   // Without it the first one found is used (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox).
@@ -30,7 +29,7 @@
       "docker": true,
 
       "services": {
-        // unit + interface: VmTray shows off / connecting / on and runs "sudo systemctl start|stop"
+        // unit + interface: Tray Remote Control shows off / connecting / on and runs "sudo systemctl start|stop"
         "vpn": { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" },
 
         // custom commands; write sudo where it is needed, as in a terminal
