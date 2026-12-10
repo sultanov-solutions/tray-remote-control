@@ -42,7 +42,11 @@
   /* строка команд */
   #bar { display: flex; gap: 2px; padding: 0 12px 8px; background: var(--side); border-bottom: 1px solid var(--line); align-items: center; }
   #bar .split { width: 1px; height: 18px; background: var(--border); margin: 0 6px; flex: none; }
-  #bar .gap { flex: 1; }
+  #bar .gap { flex: 1; min-width: 4px; }
+  #bar button { flex: none; }
+  /* в узком окне у действий над выбранным остаются одни значки */
+  @media (max-width: 1120px) { #bar button.sel-act { font-size: 0; gap: 0; padding: 0 9px; } }
+  @media (max-width: 760px) { #bar button.tool { font-size: 0; gap: 0; padding: 0 9px; } #bar button.tool span { display: none; } #filter { width: 120px; } #side { display: none; } }
   #changed { display: none; padding: 8px 14px; background: var(--warn); border-bottom: 1px solid var(--line); align-items: center; gap: 10px; }
   #changed.on { display: flex; }
   #changed .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -75,6 +79,21 @@
   .row .size, .row .time, .row .type { color: var(--muted); font-size: 12px; }
   .row svg { color: var(--muted); } .row.dir svg { color: var(--accent); fill: rgba(92,141,239,.18); }
   .row.other .name { color: var(--muted); } .row.hidden .name { color: #a9adb6; } .row.hidden svg { opacity: .7; }
+  /* вид «Список»: только имена, в несколько столбцов */
+  body.v-list #head, body.v-tiles #head { display: none; }
+  body.v-list #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); align-content: start; gap: 0 4px; padding: 8px 6px 30px; }
+  body.v-list .row { grid-template-columns: 30px 1fr; margin: 0; }
+  body.v-list .row .time, body.v-list .row .type, body.v-list .row .size { display: none; }
+  /* вид «Плитка»: крупные значки */
+  body.v-tiles #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); align-content: start; gap: 4px; padding: 10px 8px 30px; }
+  body.v-tiles .row { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; height: 112px; margin: 0; padding: 12px 6px 6px; text-align: center; }
+  body.v-tiles .row .ico svg { width: 40px; height: 40px; stroke-width: 1; }
+  body.v-tiles .row .name { white-space: normal; word-break: break-word; line-height: 1.3; margin-top: 6px; padding: 0 2px; width: 100%; flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  body.v-tiles .row .time, body.v-tiles .row .type { display: none; }
+  body.v-tiles .row .size { padding: 2px 0 0; font-size: 11px; color: var(--faint); }
+  body.v-list .note, body.v-tiles .note { grid-column: 1 / -1; }
+  .note span.link { color: var(--accent); cursor: pointer; } .note span.link:hover { text-decoration: underline; }
+  button.tool.active { color: var(--accent); } button.tool.active svg { color: var(--accent); }
   .note { padding: 50px 14px; color: var(--faint); text-align: center; line-height: 1.6; }
   .note.err { color: var(--danger); }
   #status { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: var(--side); flex: none; }
@@ -112,11 +131,13 @@
   <button class="tool" id="mkdir"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5v8h13v-7H8L6.5 3.5h-5zM8 7.5v3M6.5 9h3"/></svg>Новая папка</button>
   <button class="tool" id="upload"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11"/></svg>Отправить сюда</button>
   <span class="split"></span>
-  <button class="tool" id="open"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M6 3.5H2.5v10h10V10"/></svg>Открыть</button>
-  <button class="tool" id="download"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 11v2.5h11V11"/></svg>Скачать</button>
-  <button class="tool" id="rename"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 13.5h3l8-8-3-3-8 8zM9 4l3 3"/></svg>Переименовать</button>
-  <button class="tool" id="delete"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9"/></svg>Удалить</button>
+  <button class="tool sel-act" id="open" title="Открыть (Enter)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M6 3.5H2.5v10h10V10"/></svg>Открыть</button>
+  <button class="tool sel-act" id="download" title="Скачать на этот компьютер"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 11v2.5h11V11"/></svg>Скачать</button>
+  <button class="tool sel-act" id="rename" title="Переименовать (F2)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 13.5h3l8-8-3-3-8 8zM9 4l3 3"/></svg>Переименовать</button>
+  <button class="tool sel-act" id="delete" title="Удалить (Delete)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9"/></svg>Удалить</button>
   <span class="gap"></span>
+  <button class="tool" id="filt" title="Показывать только часть файлов"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9z"/></svg><span>Фильтр</span></button>
+  <button class="tool" id="view" title="Как показывать файлы"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 3.5h4v4h-4zM9.5 3.5h4v4h-4zM2.5 9.5h4v3h-4zM9.5 9.5h4v3h-4z"/></svg><span>Вид</span></button>
   <button class="tool" id="dots" title="Показывать скрытые файлы (имена с точки)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>Скрытые</button>
 </div>
 <div id="changed"><span class="text"></span><button id="forget">Не отправлять</button><button id="push" class="primary">Отправить на машину</button></div>
@@ -178,7 +199,29 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { ret
 let dir = "/", home = "", entries = [], shown = [], hasEditor = false, busy = false, changedFile = null;
 let sel = new Set(), cursor = null, anchor = null;             // выделение, текущая строка, начало диапазона для Shift
 let sort = { key: "name", desc: false }, showDots = store.get("dots") !== "0", filter = "";
+let view = ["details", "list", "tiles"].includes(store.get("view")) ? store.get("view") : "details";
+let only = "all", period = 0;                                   // фильтр: что показывать и за сколько последних дней (0 - за всё время)
 const back = [], forward = [];
+const GROUPS = {
+  config: ["yml", "yaml", "json", "conf", "cfg", "ini", "env", "toml", "xml", "service", "lock", "properties"],
+  code: ["sh", "bash", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "php", "html", "htm", "css", "scss", "rs", "go", "sql", "java", "c", "h", "cpp", "rb", "lua", "vue"],
+  text: ["md", "txt", "log", "csv", "rst"],
+  image: ["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp"],
+  archive: ["gz", "zip", "tar", "xz", "bz2", "7z", "rar", "tgz", "zst"],
+};
+const ONLY = [["all", "Все"], ["dirs", "Только папки"], ["files", "Только файлы"], null, ["config", "Настройки"], ["code", "Код и сценарии"], ["text", "Текст и журналы"], ["image", "Изображения"], ["archive", "Архивы"]];
+const PERIODS = [[0, "За всё время"], [1, "Изменённые за сутки"], [7, "За неделю"], [30, "За месяц"]];
+const VIEWS = [["details", "Таблица"], ["list", "Список"], ["tiles", "Плитка"]];
+function extOf(name) { const dot = name.lastIndexOf("."); return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ""; }
+function passes(e) {
+  if (period && !(e.mtime && Date.now() / 1000 - e.mtime <= period * 86400)) return false;
+  if (only === "all") return true;
+  if (only === "dirs") return e.kind === "d";
+  if (only === "files") return e.kind !== "d";
+  return e.kind === "d" ? !period : e.kind === "f" && GROUPS[only].includes(extOf(e.name));          // папки остаются, чтобы по ним можно было ходить
+}
+const filtered = () => only !== "all" || period !== 0;
+function resetFilter() { only = "all"; period = 0; render(); }
 let recent = []; try { recent = JSON.parse(store.get("recent") || "[]"); } catch (_) {}
 
 function status(text, isError) { $("status").querySelector(".msg").textContent = text || ""; $("status").classList.toggle("err", !!isError); }
@@ -209,8 +252,13 @@ function buttons() {
   $("mkdir").disabled = $("upload").disabled = $("reload").disabled = busy;
   $("up").disabled = busy || dir === "/"; $("back").disabled = busy || !back.length; $("fwd").disabled = busy || !forward.length;
   $("dots").style.color = showDots ? "var(--ink)" : "var(--faint)";
+  const what = (ONLY.find(o => o && o[0] === only) || [])[1], when = (PERIODS.find(p => p[0] === period) || [])[1];
+  $("filt").classList.toggle("active", filtered());
+  $("filt").querySelector("span").textContent = !filtered() ? "Фильтр" : only !== "all" && period ? what + ", " + when.toLowerCase() : only !== "all" ? what : when;
+  $("view").querySelector("span").textContent = (VIEWS.find(v => v[0] === view) || [])[1];
+  const hiddenByFilter = filtered() ? entries.filter(e => (showDots || !e.name.startsWith(".")) && !passes(e)).length : 0;
   const total = shown.length, bytes = c.reduce((s, e) => s + (e.kind === "f" ? e.size : 0), 0);
-  $("status").querySelector(".count").textContent = c.length ? "Выбрано: " + c.length + (files ? " (" + size(bytes) + ")" : "") + " из " + total : "Элементов: " + total;
+  $("status").querySelector(".count").textContent = c.length ? "Выбрано: " + c.length + (files ? " (" + size(bytes) + ")" : "") + " из " + total : "Элементов: " + total + (hiddenByFilter ? " (скрыто фильтром: " + hiddenByFilter + ")" : "");
 }
 function crumbs() {
   const box = $("crumbs"); box.textContent = "";
@@ -239,12 +287,17 @@ function compare(a, b) {
 }
 function render() {
   const low = filter.toLowerCase();
-  shown = entries.filter(e => (showDots || !e.name.startsWith(".")) && (!low || e.name.toLowerCase().includes(low))).sort(compare);
+  shown = entries.filter(e => (showDots || !e.name.startsWith(".")) && (!low || e.name.toLowerCase().includes(low)) && passes(e)).sort(compare);
+  document.body.className = "v-" + view;
   sel = new Set([...sel].filter(n => shown.some(e => e.name === n)));
   if (cursor && !shown.some(e => e.name === cursor)) cursor = null;
   for (const c of $("head").querySelectorAll(".col")) c.querySelector("i").textContent = c.dataset.key === sort.key ? (sort.desc ? "▼" : "▲") : "";
   const list = $("list"); list.textContent = "";
-  if (!shown.length) list.append(el("div", { className: "note", textContent: entries.length ? (low ? "Ничего не найдено" : "В папке только скрытые файлы - включите «Скрытые»") : "Папка пуста" }));
+  if (!shown.length) {
+    const note = el("div", { className: "note", textContent: !entries.length ? "Папка пуста" : low ? "Ничего не найдено" : filtered() ? "Под фильтр ничего не подходит. " : "В папке только скрытые файлы - включите «Скрытые»" });
+    if (entries.length && !low && filtered()) { const link = el("span", { className: "link", textContent: "Сбросить фильтр" }); link.onclick = resetFilter; note.append(link); }
+    list.append(note);
+  }
   for (const e of shown) {
     const kind = e.kind === "d" ? "dir" : e.kind === "f" ? "file" : "other";
     const row = el("div", { className: "row " + kind + (e.name.startsWith(".") ? " hidden" : "") },
@@ -316,6 +369,12 @@ $("path").onkeydown = ev => {
 $("filter").oninput = () => { filter = $("filter").value.trim(); render(); };
 $("filter").onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Escape") { $("filter").value = ""; filter = ""; render(); $("list").focus(); } if (ev.key === "Enter" || ev.key === "ArrowDown") { $("list").focus(); if (shown.length) pick(shown[0].name); } };
 for (const c of $("head").querySelectorAll(".col")) c.onclick = () => { const k = c.dataset.key; sort = { key: k, desc: sort.key === k ? !sort.desc : k === "mtime" || k === "size" }; render(); };
+function under(button, items) { const r = button.getBoundingClientRect(); showMenu(r.right - 240, r.bottom + 4, items); }
+$("view").onclick = () => under($("view"), VIEWS.map(([id, label]) => [label, view === id ? "check" : "none", () => { view = id; store.set("view", id); render(); paint(true); }]));
+$("filt").onclick = () => under($("filt"), [
+  ...ONLY.map(o => o && [o[1], only === o[0] ? "check" : "none", () => { only = o[0]; render(); }]), null,
+  ...PERIODS.map(([days, label]) => [label, period === days ? "check" : "none", () => { period = days; render(); }]),
+  ...(filtered() ? [null, ["Сбросить фильтр", "reload", resetFilter]] : [])]);
 $("dots").onclick = () => { showDots = !showDots; store.set("dots", showDots ? "1" : "0"); render(); };
 
 // ------------------------------------------------------------ вопросы
@@ -397,7 +456,7 @@ $("forget").onclick = async () => { if (changedFile) await call("forget", { file
 
 // ------------------------------------------------------------ контекстное меню
 const MI = { open: "M9 2.5h4.5V7M13.5 2.5 7.5 8.5M6 3.5H2.5v10h10V10", edit: "M2.5 13.5h3l8-8-3-3-8 8zM9 4l3 3", down: "M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 11v2.5h11V11", up: "M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11",
-  del: "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9", folder: "M1.5 4.5v8h13v-7H8L6.5 3.5h-5zM8 7.5v3M6.5 9h3", copy: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8", reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3", none: "" };
+  del: "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9", folder: "M1.5 4.5v8h13v-7H8L6.5 3.5h-5zM8 7.5v3M6.5 9h3", copy: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8", reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3", check: "M3 8.5l3.5 3.5L13 4.5", none: "" };
 function hideMenu() { $("menu").classList.remove("on"); }
 function showMenu(x, y, items) {          // items: [подпись, значок, действие, клавиша, выключен, опасный] или null - черта
   const m = $("menu"); m.textContent = "";
@@ -429,7 +488,7 @@ document.addEventListener("contextmenu", ev => {
   items.push([c.length > 1 ? "Удалить (" + c.length + ")" : "Удалить", "del", remove, "Delete", false, true]);
   showMenu(ev.clientX, ev.clientY, [...items, null, ...common]);
 });
-document.addEventListener("mousedown", ev => { if (!ev.target.closest("#menu")) hideMenu(); });
+document.addEventListener("mousedown", ev => { if (!ev.target.closest("#menu") && !ev.target.closest("#view") && !ev.target.closest("#filt")) hideMenu(); });
 $("list").addEventListener("scroll", hideMenu); window.addEventListener("blur", hideMenu); window.addEventListener("resize", hideMenu);
 
 // ------------------------------------------------------------ клавиши
@@ -439,7 +498,9 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape") { if ($("menu").classList.contains("on")) hideMenu(); else { sel.clear(); paint(); } return; }
   const names = shown.map(e => e.name), i = names.indexOf(cursor);
   const move = n => { if (!names.length) return; const name = names[Math.max(0, Math.min(names.length - 1, n))]; pick(name, ev.shiftKey ? { shiftKey: true } : null); ev.preventDefault(); };
-  const page = Math.max(1, Math.floor($("list").clientHeight / 28) - 1);
+  const rows = [...$("list").querySelectorAll(".row")];
+  const cols = view === "details" || !rows.length ? 1 : Math.max(1, rows.filter(r => r.offsetTop === rows[0].offsetTop).length);          // сколько плиток в ряду
+  const page = cols * Math.max(1, Math.floor($("list").clientHeight / (rows[0] ? rows[0].offsetHeight + 4 : 28)) - 1);
   if (ev.altKey && ev.key === "ArrowLeft") return step(back, "back");
   if (ev.altKey && ev.key === "ArrowRight") return step(forward, "fwd");
   if (ev.altKey && ev.key === "ArrowUp") return $("up").click();
@@ -447,8 +508,10 @@ document.addEventListener("keydown", ev => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "c") return copyPath();
   if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === "l" || ev.key.toLowerCase() === "f")) { ev.preventDefault(); return ev.key.toLowerCase() === "l" ? editPath(true) : $("filter").focus(); }
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  if (ev.key === "ArrowDown") move(i + 1);
-  else if (ev.key === "ArrowUp") move(i < 0 ? 0 : i - 1);
+  if (ev.key === "ArrowDown") move(i < 0 ? 0 : i + cols);
+  else if (ev.key === "ArrowUp") move(i < 0 ? 0 : i - cols);
+  else if (ev.key === "ArrowRight" && cols > 1) move(i + 1);
+  else if (ev.key === "ArrowLeft" && cols > 1) move(i < 0 ? 0 : i - 1);
   else if (ev.key === "PageDown") move(i + page);
   else if (ev.key === "PageUp") move(i < 0 ? 0 : i - page);
   else if (ev.key === "Home") move(0);
@@ -477,6 +540,9 @@ setInterval(async () => {
   hasEditor = !!init.editor; document.title = init.title + " - файлы";
   buttons(); $("list").focus();
   if (!await go(init.path || "~") && init.path !== "~") await go("~");
+  if (QUERY.get("view")) { view = QUERY.get("view"); render(); }
+  if (QUERY.get("only")) { only = QUERY.get("only"); render(); }
+  if (QUERY.has("filtmenu")) $("filt").click();
   if (QUERY.has("select")) { pick(shown[3].name); pick(shown[5].name, { ctrlKey: true }); }          // для снимков при проверке
   if (QUERY.has("menu")) { const r = $("list").querySelector(".row.sel").getBoundingClientRect(); $("list").querySelector(".row.sel").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 260, clientY: r.top + 14 })); }
 })();
