@@ -133,7 +133,7 @@ Your own menu entries: a click opens a terminal on the machine and runs the comm
 }
 ```
 
-`icon` is the sign in front of the entry: `terminal` (default), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `none`.
+`icon` is the sign in front of the entry: `terminal` (default), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`, `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`, `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`.
 
 Quotes, `%` and curly braces are not allowed in a command. Works for this computer too.
 

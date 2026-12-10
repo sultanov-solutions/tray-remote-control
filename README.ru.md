@@ -109,7 +109,7 @@
 }
 ```
 
-`icon` - значок перед пунктом: `terminal` (по умолчанию), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `none`.
+`icon` - значок перед пунктом: `terminal` (по умолчанию), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`, `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`, `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`.
 
 Кавычки, знак `%` и фигурные скобки в команде не допускаются. Работает и для этого компьютера.
 

@@ -32,7 +32,7 @@ pub struct Cmd {
 
 /// Значки для команд: имя в настройках и знак в меню. Только знаки, которые есть в шрифтах меню
 /// всех трёх систем.
-pub const ICONS: [(&str, &str); 16] = [
+pub const ICONS: &[(&str, &str)] = &[
     ("terminal", ">_"),
     ("edit", "✎"),
     ("gear", "⚙"),
@@ -48,6 +48,29 @@ pub const ICONS: [(&str, &str); 16] = [
     ("home", "⌂"),
     ("heart", "♥"),
     ("mail", "✉"),
+    ("tools", "⚒"),
+    ("keyboard", "⌨"),
+    ("cloud", "☁"),
+    ("flag", "⚑"),
+    ("anchor", "⚓"),
+    ("recycle", "♻"),
+    ("skull", "☠"),
+    ("radiation", "☢"),
+    ("plus", "✚"),
+    ("arrow", "➜"),
+    ("up", "⬆"),
+    ("down", "⬇"),
+    ("clock", "⌚"),
+    ("hourglass", "⌛"),
+    ("scissors", "✂"),
+    ("plane", "✈"),
+    ("phone", "☎"),
+    ("coffee", "☕"),
+    ("sun", "☀"),
+    ("snow", "❄"),
+    ("music", "♫"),
+    ("dot", "●"),
+    ("diamond", "◆"),
     ("none", ""),
 ];
 
