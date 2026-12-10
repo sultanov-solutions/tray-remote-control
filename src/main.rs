@@ -210,19 +210,31 @@ impl App {
             return;
         }
         let m = &self.cfg.machines[i];
-        let Some(args) = ssh::script_args(&self.ssh_cfg, m, &poll::script(m)) else { return };
+        let (program, args) = if m.local {
+            match poll::local_command(m) {
+                Some(x) => x,
+                None => {
+                    // спрашивать некого: всё нужное этот компьютер сообщает сам
+                    self.on_poll(i, ssh::Output { code: 0, out: String::new(), err: String::new() });
+                    return;
+                }
+            }
+        } else {
+            let Some(args) = ssh::script_args(&self.ssh_cfg, m, &poll::script(m)) else { return };
+            (ssh::exe(), args)
+        };
         self.states[i].refreshing = true;
         self.timing[i].last_refresh = Instant::now();
         let (proxy, gen) = (self.proxy.clone(), self.gen);
         std::thread::spawn(move || {
-            let out = ssh::run(&args, Duration::from_secs(25));
+            let out = ssh::run_program(&program, &args, Duration::from_secs(25));
             let _ = proxy.send_event(UserEvent::Poll { idx: i, gen, out });
         });
     }
 
     fn on_poll(&mut self, i: usize, out: ssh::Output) {
         let m = &self.cfg.machines[i];
-        let parsed = poll::parse(&out.out, m, self.states[i].status.as_ref());
+        let parsed = status_from(m, &out, self.states[i].status.as_ref());
         let (s, t) = (&mut self.states[i], &mut self.timing[i]);
         s.refreshing = false;
         t.last_refresh = Instant::now();
@@ -270,12 +282,18 @@ impl App {
     /// Сценарий на машине в фоне: сначала без вопросов (`sudo -n`).
     fn run_action(&mut self, i: usize, script: String, ok_text: String, power: Option<bool>, lockout: bool) {
         let m = &self.cfg.machines[i];
-        let Some(args) = ssh::script_args(&self.ssh_cfg, m, &script.replace("{SUDO}", "sudo -n")) else { return };
+        let quiet = script.replace("{SUDO}", "sudo -n");
+        let (program, args) = if m.local {
+            (PathBuf::from("sh"), vec!["-c".into(), format!("export LC_ALL=C; {quiet}")])
+        } else {
+            let Some(args) = ssh::script_args(&self.ssh_cfg, m, &quiet) else { return };
+            (ssh::exe(), args)
+        };
         self.states[i].busy = true;
         self.render();
         let (proxy, gen) = (self.proxy.clone(), self.gen);
         std::thread::spawn(move || {
-            let out = ssh::run(&args, Duration::from_secs(120));
+            let out = ssh::run_program(&program, &args, Duration::from_secs(120));
             let _ = proxy.send_event(UserEvent::Done(Done { idx: i, gen, ok_text, out, script: Some(script), power, lockout }));
         });
     }
@@ -294,14 +312,12 @@ impl App {
             // машина требует пароль: открываем окно терминала, где sudo спросит его сам
             if let Some(script) = &d.script {
                 let m = &self.cfg.machines[i];
-                let args = vec![
-                    ssh::exe().display().to_string(),
-                    "-F".into(),
-                    self.ssh_cfg.display().to_string(),
-                    "-t".into(),
-                    m.alias(),
-                    format!("sh -c 'export LC_ALL=C; {}'", script.replace("{SUDO}", "sudo")),
-                ];
+                let loud = format!("export LC_ALL=C; {}", script.replace("{SUDO}", "sudo"));
+                let args = if m.local {
+                    vec!["sh".into(), "-c".into(), loud]
+                } else {
+                    vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), format!("sh -c '{loud}'")]
+                };
                 match platform::terminal(&format!("{} sudo", m.alias()), &args) {
                     Ok(()) => notify(&label, "Нужен пароль sudo: введите его в открывшемся окне. Программа пароль не видит и не хранит."),
                     Err(err) => notify(&label, &format!("Не удалось открыть окно для пароля sudo: {err}")),
@@ -327,7 +343,7 @@ impl App {
 
     fn power(&mut self, i: usize, reboot: bool) {
         let (m, s) = (&self.cfg.machines[i], &self.states[i]);
-        if s.busy || !s.online() {
+        if s.busy || !s.online() || m.local {
             return;
         }
         let question = if reboot {
@@ -382,13 +398,16 @@ impl App {
         let title = format!("{} · {}", self.cfg.title, m.label);
         match verb {
             "shell" | "logs" => {
-                let remote = if verb == "logs" {
-                    format!("docker logs --tail 200 -f {name}")
+                // постоянная строка для оболочки ВНУТРИ контейнера: bash, если он там есть, иначе sh
+                const INNER: &str = "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi";
+                let args: Vec<String> = if m.local {
+                    // на этом компьютере docker вызывается напрямую, каждый аргумент отдельно
+                    let list: &[&str] = if verb == "logs" { &["docker", "logs", "--tail", "200", "-f", name] } else { &["docker", "exec", "-it", name, "sh", "-c", INNER] };
+                    list.iter().map(|x| x.to_string()).collect()
                 } else {
-                    // постоянная строка для оболочки ВНУТРИ контейнера: bash, если он там есть, иначе sh
-                    format!("docker exec -it {name} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'")
+                    let remote = if verb == "logs" { format!("docker logs --tail 200 -f {name}") } else { format!("docker exec -it {name} sh -c '{INNER}'") };
+                    vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote]
                 };
-                let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote];
                 if let Err(e) = platform::terminal(&format!("{} {name}", m.alias()), &args) {
                     notify("Не удалось открыть терминал", &e.to_string());
                 }
@@ -413,13 +432,17 @@ impl App {
                     "stop" => "остановлен",
                     _ => "перезапущен",
                 };
-                let args = ssh::command_args(&self.ssh_cfg, m, &format!("docker {real} {name}"));
+                let (program, args) = if m.local {
+                    (PathBuf::from("docker"), vec![real.to_string(), name.to_string()])
+                } else {
+                    (ssh::exe(), ssh::command_args(&self.ssh_cfg, m, &format!("docker {real} {name}")))
+                };
                 let ok_text = format!("Контейнер {name} {done}");
                 self.states[i].busy = true;
                 self.render();
                 let (proxy, gen) = (self.proxy.clone(), self.gen);
                 std::thread::spawn(move || {
-                    let out = ssh::run(&args, Duration::from_secs(120));
+                    let out = ssh::run_program(&program, &args, Duration::from_secs(120));
                     let _ = proxy.send_event(UserEvent::Done(Done { idx: i, gen, ok_text, out, script: None, power: None, lockout: false }));
                 });
             }
@@ -429,6 +452,9 @@ impl App {
 
     fn terminal(&mut self, i: usize) {
         let m = &self.cfg.machines[i];
+        if m.local {
+            return;
+        }
         let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
         if let Err(e) = platform::terminal(&m.alias(), &args) {
             notify("Не удалось открыть терминал", &e.to_string());
@@ -655,6 +681,43 @@ impl App {
     }
 }
 
+/// Состояние машины из ответа на опрос; `None` - ответ непонятен.
+fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> Option<poll::Status> {
+    let mut parsed = if m.local && cfg!(windows) { Some(poll::local_windows(m, out.code, &out.out, &out.err, prev)) } else { poll::parse(&out.out, m, prev) };
+    // встроенная запись «этот компьютер»: нет docker - нет и пункта с контейнерами, без жалоб
+    if let (true, Some(st)) = (m.docker_auto, parsed.as_mut()) {
+        if st.docker_error.contains("не найден") {
+            st.containers = None;
+            st.docker_error.clear();
+        }
+    }
+    parsed
+}
+
+/// Проверка «этого компьютера» на живой системе: опрашивает его так же, как это делает программа, и
+/// пишет получившееся меню в файл. Код 0 - сведения о системе получены, 2 - нет.
+fn selftest_local(file: &str) -> i32 {
+    let c = Config::load(std::path::Path::new("vmtray-selftest-no-such-file.json"), false);
+    let Some(m) = c.machines.first().filter(|m| m.local) else { return 1 };
+    let out = match poll::local_command(m) {
+        Some((program, args)) => ssh::run_program(&program, &args, Duration::from_secs(25)),
+        None => ssh::Output { code: 0, out: String::new(), err: String::new() },
+    };
+    let status = status_from(m, &out, None);
+    let ok = status.as_ref().map(|s| s.cpus > 0 && s.mem_gb > 0.0 && s.disk_gb > 0.0).unwrap_or(false);
+    let states = vec![MState { answered: true, error: if status.is_some() { String::new() } else { format!("непонятный ответ: {}", ssh::first_line(&out.out)) }, status, last_ok: platform::clock(), ..Default::default() }];
+    let mut text = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+    if std::fs::write(file, text).is_err() {
+        return 1;
+    }
+    if ok {
+        0
+    } else {
+        2
+    }
+}
+
 /// Открывает страницу туннеля: для проброса - обычная ссылка, для прокси - браузер в отдельном
 /// профиле, где все запросы (и имена сайтов) идут через прокси.
 fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
@@ -715,7 +778,14 @@ fn selftest(cfg_file: &str, answer_file: &str) -> i32 {
     model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut out);
     let ssh_cfg = ssh::config_path();
     for m in &c.machines {
-        out.push_str(&format!("\n--- опрос {}\nssh {:?}\n", m.id, ssh::script_args(&ssh_cfg, m, &poll::script(m)).unwrap_or_default()));
+        if m.local {
+            match poll::local_command(m) {
+                Some((program, args)) => out.push_str(&format!("\n--- опрос {} (этот компьютер)\n{} {:?}\n", m.id, program.display(), args)),
+                None => out.push_str(&format!("\n--- опрос {} (этот компьютер): сведения даёт сама система\n", m.id)),
+            }
+        } else {
+            out.push_str(&format!("\n--- опрос {}\nssh {:?}\n", m.id, ssh::script_args(&ssh_cfg, m, &poll::script(m)).unwrap_or_default()));
+        }
         for s in &m.services {
             out.push_str(&format!("служба {}: on = {} | off = {}\n", s.id, s.on, s.off));
         }
@@ -735,6 +805,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 4 && args[1] == "--selftest" {
         std::process::exit(selftest(&args[2], &args[3]));
+    }
+    if args.len() == 3 && args[1] == "--selftest-local" {
+        std::process::exit(selftest_local(&args[2]));
     }
     if !platform::single_instance() {
         return;

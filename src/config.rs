@@ -45,6 +45,10 @@ pub struct Machine {
     /// Имя машины, через которую идёт вход; пусто - напрямую.
     pub jump: String,
     pub docker: bool,
+    /// Этот компьютер: команды выполняются прямо здесь, без ssh.
+    pub local: bool,
+    /// Контейнеры показываются, только если docker на этом компьютере есть (встроенная запись).
+    pub docker_auto: bool,
     pub services: Vec<Service>,
     pub tunnels: Vec<Tunnel>,
 }
@@ -104,6 +108,11 @@ pub const TEMPLATE: &str = r#"{
   //
   //  Машина, до которой этот компьютер сам не достаёт: вход через машину dev
   //  "web1": { "host": "10.0.0.21", "user": "root", "jump": "dev" }
+  //
+  //  Этот компьютер есть в меню и без записи (контейнеры Docker видны, если docker установлен).
+  //  Своя запись нужна, только чтобы его переименовать или настроить:
+  //  "here": { "label": "Мой ноутбук", "local": true, "docker": true }
+  //  Убрать его из меню совсем - строка  "local": false  рядом с refresh.
   "machines": {
   }
 }
@@ -255,7 +264,7 @@ impl Config {
                 if create {
                     let _ = std::fs::write(path, TEMPLATE);
                 }
-                return c;
+                "{}".to_string() // настроек ещё нет, но этот компьютер в меню быть должен
             }
             Err(e) => {
                 c.problems.push(format!("файл не читается: {e}"));
@@ -275,6 +284,7 @@ impl Config {
         };
 
         let mut keys: Vec<(String, String)> = Vec::new();
+        let mut show_local = true;
         for (k, v) in &root {
             match k.as_str() {
                 "refresh" => match text(v).parse::<u64>() {
@@ -309,6 +319,7 @@ impl Config {
                     _ => c.problems.push("keys: ожидались фигурные скобки с ключами".into()),
                 },
                 "machines" => {}
+                "local" => show_local = v.as_bool().unwrap_or(true),
                 other => c.problems.push(format!("неизвестный ключ «{}»", clean(other, 20))),
             }
         }
@@ -341,8 +352,23 @@ impl Config {
             None => {}
         }
 
+        // Этот компьютер есть в меню всегда, даже если в настройках о нём ни слова: контейнеры покажутся,
+        // если на нём есть docker. Своя запись с "local": true заменяет встроенную, "local": false в корне
+        // настроек её убирает.
+        if show_local && !c.machines.iter().any(|m| m.local) {
+            let id = if c.machines.iter().any(|m| m.id.eq_ignore_ascii_case("local")) { "this-computer" } else { "local" };
+            let mut me = parse_machine(id, &Map::new(), &keys, "", &mut c.problems);
+            me.label = "Этот компьютер".into();
+            me.local = true;
+            me.docker = true;
+            me.docker_auto = true;
+            me.host = "localhost".into();
+            me.user = "local".into();
+            c.machines.insert(0, me);
+        }
+
         // вход «через»: такая машина должна быть, и сама она должна быть доступна напрямую
-        let direct: Vec<(String, bool)> = c.machines.iter().map(|m| (m.id.clone(), m.jump.is_empty())).collect();
+        let direct: Vec<(String, bool)> = c.machines.iter().map(|m| (m.id.clone(), m.jump.is_empty() && !m.local)).collect();
         for m in &mut c.machines {
             if m.jump.is_empty() {
                 continue;
@@ -369,6 +395,8 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
         identity: String::new(),
         jump: String::new(),
         docker: false,
+        local: false,
+        docker_auto: false,
         services: Vec::new(),
         tunnels: Vec::new(),
     };
@@ -391,6 +419,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
             "jump" if s.is_empty() || safe_name(&s) => m.jump = s,
             "jump" => problems.push(format!("{pre}недопустимый jump")),
             "docker" => m.docker = v.as_bool().unwrap_or(false),
+            "local" => m.local = v.as_bool().unwrap_or(false),
             "vmctl" => problems.push(format!("{pre}vmctl больше не используется - эту строку можно удалить")),
             "identity" if s.is_empty() => {}
             "identity" => {
@@ -442,6 +471,22 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
             if !m.services.iter().any(|s| s.id == *r) {
                 problems.push(format!("{pre}туннель {} требует службу «{r}», которой нет у машины", t.id));
             }
+        }
+    }
+    if m.local {
+        // этот компьютер: ssh не участвует, поэтому адрес, вход «через» и туннели не имеют смысла
+        if !m.tunnels.is_empty() {
+            problems.push(format!("{pre}туннели этому компьютеру не нужны - пропущены"));
+            m.tunnels.clear();
+        }
+        if cfg!(windows) && !m.services.is_empty() {
+            problems.push(format!("{pre}службы на этом компьютере поддерживаются только в Linux - пропущены"));
+            m.services.clear();
+        }
+        m.jump.clear();
+        m.host = "localhost".into();
+        if m.user.is_empty() {
+            m.user = "local".into();
         }
     }
     m

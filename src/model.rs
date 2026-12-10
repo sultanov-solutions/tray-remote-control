@@ -120,17 +120,22 @@ fn info_lines(m: &Machine, s: &MState) -> Vec<String> {
                 l.push(st.os.clone());
             }
             let load = st.cpu_pct.map(|p| format!(", загрузка {p} %")).unwrap_or_default();
-            l.push(format!("ЦП: {}{}, нагрузка {}", cores(st.cpus), load, num(st.load1)));
+            let avg = if st.has_load { format!(", нагрузка {}", num(st.load1)) } else { String::new() };
+            l.push(format!("ЦП: {}{}{}", cores(st.cpus), load, avg));
             l.push(format!("Память: занято {} из {} ГБ", num((st.mem_gb - st.mem_free_gb).max(0.0)), num(st.mem_gb)));
             let used = st.root_used_pct.map(|p| format!(" (занят на {p} %)")).unwrap_or_default();
-            l.push(format!("Диск «/»: свободно {} из {} ГБ{}", num(st.disk_free_gb), num(st.disk_gb), used));
+            l.push(format!("Диск «{}»: свободно {} из {} ГБ{}", st.disk_label, num(st.disk_free_gb), num(st.disk_gb), used));
             if let Some(u) = st.uptime_s {
                 l.push(format!("Без перезагрузки: {}", uptime(u)));
             }
         }
     }
-    let via = if m.jump.is_empty() { String::new() } else { format!(" (вход через {})", m.jump) };
-    l.push(format!("Адрес: {}{}", address(m), via));
+    if m.local {
+        l.push("Этот компьютер, без SSH".into());
+    } else {
+        let via = if m.jump.is_empty() { String::new() } else { format!(" (вход через {})", m.jump) };
+        l.push(format!("Адрес: {}{}", address(m), via));
+    }
     if !s.last_ok.is_empty() {
         l.push(format!("Проверено в {}", s.last_ok));
     }
@@ -258,10 +263,13 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     for (n, l) in info_lines(m, s).into_iter().enumerate() {
         items.push(Item::info(format!("i:{i}:l{n}"), l));
     }
-    items.push(Item::sep(format!("s:{i}:1")));
     let can = s.online() && !s.busy;
-    items.push(Item::action(format!("m:{i}:stop"), "■  Выключить…".into(), can));
-    items.push(Item::action(format!("m:{i}:reboot"), "↻  Перезагрузить…".into(), can));
+    if !m.local {
+        // свой компьютер из программы не выключают
+        items.push(Item::sep(format!("s:{i}:1")));
+        items.push(Item::action(format!("m:{i}:stop"), "■  Выключить…".into(), can));
+        items.push(Item::action(format!("m:{i}:reboot"), "↻  Перезагрузить…".into(), can));
+    }
 
     if !m.services.is_empty() || !m.tunnels.is_empty() {
         items.push(Item::sep(format!("s:{i}:2")));
@@ -297,9 +305,11 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
             items.push(docker_menu(i, s, st, list));
         }
     }
-    items.push(Item::sep(format!("s:{i}:4")));
-    let via = if m.jump.is_empty() { String::new() } else { format!(" (через {})", m.jump) };
-    items.push(Item::action(format!("m:{i}:term"), format!("Открыть SSH-терминал{via}"), true));
+    if !m.local {
+        items.push(Item::sep(format!("s:{i}:4")));
+        let via = if m.jump.is_empty() { String::new() } else { format!(" (через {})", m.jump) };
+        items.push(Item::action(format!("m:{i}:term"), format!("Открыть SSH-терминал{via}"), true));
+    }
 
     let busy = if s.busy { " (выполняется…)" } else { "" };
     Item { id: format!("sub:{i}"), text: format!("{}{busy}", title(m, s)), enabled: true, kind: Kind::Sub(items), dot: Some(machine_color(s)) }

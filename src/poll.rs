@@ -44,6 +44,10 @@ pub struct Status {
     pub disk_gb: f64,
     pub disk_free_gb: f64,
     pub root_used_pct: Option<u32>,
+    /// Как назвать диск в меню: «/» или буква системного диска Windows.
+    pub disk_label: String,
+    /// Средняя нагрузка есть не везде (в Windows такого числа нет).
+    pub has_load: bool,
     pub uptime_s: Option<u64>,
     /// Через какой интерфейс машины пришло это соединение: выключать его службу - самоблокировка.
     pub via_iface: String,
@@ -144,6 +148,80 @@ fn containers(lines: &[&str]) -> Vec<Container> {
     v
 }
 
+/// Чем опросить этот компьютер. В Linux и macOS - тот же сценарий, что и на удалённой машине, только
+/// без ssh. В Windows сценарий оболочки выполнить нечем, поэтому спрашиваются только контейнеры.
+pub fn local_command(m: &Machine) -> Option<(std::path::PathBuf, Vec<String>)> {
+    if cfg!(windows) {
+        // сведения о системе берутся у самой Windows; программа нужна только ради контейнеров
+        m.docker.then(|| ("docker".into(), ["ps", "-a", "--format", "{{json .}}"].iter().map(|s| s.to_string()).collect()))
+    } else if cfg!(target_os = "macos") {
+        Some(("sh".into(), vec!["-c".into(), format!("export LC_ALL=C; {}", script_macos(m))]))
+    } else {
+        Some(("sh".into(), vec!["-c".into(), format!("export LC_ALL=C; {}", script(m))]))
+    }
+}
+
+/// Сценарий опроса для macOS: там нет /proc, поэтому те же сведения собираются своими командами и
+/// печатаются в том же виде, в каком их ждёт разбор. Службы systemd и интерфейсы не спрашиваются.
+fn script_macos(m: &Machine) -> String {
+    let mut s = String::from(
+        r#"echo @@host; hostname -s; echo @@cpu; sysctl -n hw.ncpu; echo -; sysctl -n vm.loadavg | tr -d '{}'; \
+echo $(( $(date +%s) - $(sysctl -n kern.boottime | sed 's/.*sec = \([0-9]*\).*/\1/') )); \
+echo @@mem; echo "MemTotal: $(( $(sysctl -n hw.memsize) / 1024 )) kB"; \
+vm_stat | awk '/page size of/ {ps=$8} /Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages speculative/ {s=$3} END {printf "MemAvailable: %d kB\n", (f+i+s)*ps/1024}'; \
+echo @@disk; df -P -k /; echo @@os; echo "PRETTY_NAME=\"macOS $(sw_vers -productVersion)\"""#,
+    );
+    if m.docker {
+        s += "; echo @@docker; docker ps -a --format='{{json .}}' 2>&1; echo @@rc $?";
+    }
+    s + "; echo @@end"
+}
+
+/// Состояние этого компьютера под Windows: контейнеры из ответа docker (если их спрашивали) и
+/// сведения о системе от самой Windows.
+pub fn local_windows(m: &Machine, code: i32, out: &str, err: &str, prev: Option<&Status>) -> Status {
+    let mut st = if m.docker { parse_local_docker(code, out, err) } else { Status::default() };
+    st.name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    st.cpus = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+    #[cfg(windows)]
+    {
+        let f = crate::platform::facts();
+        let gb = |bytes: u64| (bytes as f64 / 1_073_741_824.0 * 10.0).round() / 10.0;
+        st.os = crate::platform::os_name();
+        st.mem_gb = gb(f.mem_total);
+        st.mem_free_gb = gb(f.mem_free);
+        st.disk_gb = gb(f.disk_total);
+        st.disk_free_gb = gb(f.disk_free);
+        if f.disk_total > 0 {
+            st.root_used_pct = Some((100.0 * (f.disk_total - f.disk_free) as f64 / f.disk_total as f64).round() as u32);
+        }
+        st.disk_label = f.drive;
+        st.uptime_s = Some(f.uptime_s);
+        st.cpu_total = f.cpu_total;
+        st.cpu_idle = f.cpu_idle;
+        if let Some(p) = prev {
+            if p.cpu_total > 0 && st.cpu_total > p.cpu_total {
+                let busy = 1.0 - st.cpu_idle.saturating_sub(p.cpu_idle) as f64 / (st.cpu_total - p.cpu_total) as f64;
+                st.cpu_pct = Some((busy.clamp(0.0, 1.0) * 100.0).round() as u32);
+            }
+        }
+    }
+    let _ = prev;
+    st
+}
+
+/// Ответ `docker ps` на этом компьютере (Windows): в состоянии только контейнеры.
+pub fn parse_local_docker(code: i32, out: &str, err: &str) -> Status {
+    let mut st = Status::default();
+    if code == 0 {
+        st.containers = Some(containers(&out.lines().collect::<Vec<_>>()));
+    } else {
+        st.containers = Some(Vec::new());
+        st.docker_error = if code < 0 { "docker на этом компьютере не найден".into() } else { docker_problem(if err.is_empty() { out } else { err }) };
+    }
+    st
+}
+
 /// Разбирает ответ машины. `None` - это не ответ на опрос (нет метки конца).
 pub fn parse(output: &str, m: &Machine, prev: Option<&Status>) -> Option<Status> {
     if !output.contains("@@end") {
@@ -166,7 +244,7 @@ pub fn parse(output: &str, m: &Machine, prev: Option<&Status>) -> Option<Status>
     }
     let empty: Vec<&str> = Vec::new();
     let get = |k: &str| sec.get(k).unwrap_or(&empty);
-    let mut st = Status { name: clean(get("host").first().copied().unwrap_or(""), 64), ..Default::default() };
+    let mut st = Status { name: clean(get("host").first().copied().unwrap_or(""), 64), disk_label: "/".into(), has_load: true, ..Default::default() };
 
     let cpu = get("cpu"); // ядра, строка /proc/stat, loadavg, uptime
     st.cpus = num(cpu.first().copied()).min(4096.0) as u32;

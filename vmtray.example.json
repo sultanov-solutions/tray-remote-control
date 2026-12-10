@@ -10,6 +10,10 @@
   // Without it the first one found is used (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox).
   // "browser": "C:/Program Files/Mozilla Firefox/firefox.exe",
 
+  // This computer is always in the menu (system facts, local Docker containers if docker is found).
+  // Uncomment to hide it; to rename or tune it add a machine with "local": true instead.
+  // "local": false,
+
   // SSH keys: a name and a path. Machines refer to a key by name in "identity".
   "keys": {
     "work": "~/.ssh/id_ed25519"

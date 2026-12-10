@@ -16,6 +16,8 @@ First public release: the tray application rewritten in Rust.
 - Tunnels: port forward with a page in the browser, SOCKS proxy with a browser in a separate
   profile (Chromium family and Firefox).
 - Docker containers: list, start / stop / restart, shell inside a container, live logs.
+- This computer as a built-in entry (no SSH): system facts on Windows, Linux and macOS and local
+  Docker containers when docker is installed; `"local": true` machines to customise it.
 - Jump hosts and named SSH keys.
 - `sudo` password prompt in a terminal window when passwordless `sudo` is not allowed.
 - Desktop notifications, start with the system, single instance, settings reload without restart.

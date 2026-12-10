@@ -18,6 +18,8 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, VmTr
 - **Tunnels**: a port forward that opens a page in your browser, or a SOCKS proxy that launches a
   browser in a separate profile where all traffic goes through the machine.
 - **Docker containers**: list, start / stop / restart, a shell inside the container, live logs.
+- **This computer** is in the menu out of the box, no SSH involved: system facts and, if Docker is
+  installed, your local containers. Works on Windows, Linux and macOS.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
 - **Shutdown / reboot** with confirmation. If `sudo` needs a password, VmTray opens a terminal
   window and lets `sudo` ask for it — the app never sees or stores the password.
@@ -99,12 +101,23 @@ See [vmtray.example.json](vmtray.example.json) for a complete example.
 
 | Key | Meaning |
 |-----|---------|
-| `host`, `user` | required |
+| `host`, `user` | required (not needed with `local`) |
+| `local` | `true` - this computer: commands run right here, without SSH |
 | `label` | name in the menu (defaults to the machine's key) |
 | `port` | SSH port, 22 by default |
 | `identity` | a name from `keys`, or a path to a private key; empty — let `ssh` choose |
 | `jump` | key of another machine to connect through |
 | `docker` | `true` to show and manage containers (the user must be in the `docker` group) |
+
+### This computer
+
+The computer VmTray runs on is always the first entry in the menu - nothing to configure. It shows
+OS, CPU, memory, disk and uptime; the container list appears on its own when `docker` is found.
+
+- Rename or tune it: add a machine with `"local": true`, e.g.
+  `"here": { "label": "My laptop", "local": true, "docker": true }` (on Linux it can have
+  `services` too).
+- Hide it: put `"local": false` at the top level, next to `refresh`.
 
 ### Service
 

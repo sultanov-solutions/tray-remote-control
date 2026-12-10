@@ -46,7 +46,7 @@ pub fn config_path() -> PathBuf {
 /// ключ живут только здесь, поэтому в командных строках нет ничего, кроме имени записи.
 pub fn build_config(c: &Config, file: &std::path::Path) -> String {
     let mut s = String::from("# создано VmTray из vmtray.json, переписывается при запуске\n");
-    for m in &c.machines {
+    for m in c.machines.iter().filter(|m| !m.local) {
         s += &format!("Host {}\n  HostName {}\n  Port {}\n  User {}\n", m.alias(), m.host, m.port, m.user);
         if !m.identity.is_empty() {
             s += &format!("  IdentityFile \"{}\"\n  IdentitiesOnly yes\n", m.identity);
@@ -120,11 +120,16 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
 /// Запускает ssh и ждёт не дольше `timeout`. Ввод закрыт, вывод и ошибки читаются отдельными
 /// потоками, чтобы процесс не завис на заполненном буфере. Не падает.
 pub fn run(args: &[String], timeout: Duration) -> Output {
-    let mut cmd = Command::new(exe());
+    run_program(&exe(), args, timeout)
+}
+
+/// То же для любой программы: так выполняются команды на этом компьютере (локальная машина).
+pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration) -> Output {
+    let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match quiet(&mut cmd).spawn() {
         Ok(c) => c,
-        Err(e) => return Output { code: -1, out: String::new(), err: format!("не удалось запустить ssh: {e}") },
+        Err(e) => return Output { code: -1, out: String::new(), err: format!("не удалось запустить {}: {e}", program.display()) },
     };
     let read = |mut pipe: Box<dyn Read + Send>| {
         std::thread::spawn(move || {

@@ -318,3 +318,69 @@ pub fn clock() -> String {
     unsafe { libc::localtime_r(&now, &mut tm) };
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
+
+// ---------------------------------------------------------------- этот компьютер
+
+/// Сведения об этом компьютере, взятые у самой Windows (без запуска других программ).
+#[cfg(windows)]
+pub struct Facts {
+    pub mem_total: u64,
+    pub mem_free: u64,
+    pub drive: String,
+    pub disk_total: u64,
+    pub disk_free: u64,
+    pub uptime_s: u64,
+    /// Счётчики времени процессора: загрузка - разница между двумя опросами.
+    pub cpu_total: u64,
+    pub cpu_idle: u64,
+}
+
+#[cfg(windows)]
+pub fn facts() -> Facts {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows_sys::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(std::iter::once(0)).collect();
+    let ticks = |t: &FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
+    unsafe {
+        let mut mem: MEMORYSTATUSEX = std::mem::zeroed();
+        mem.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        GlobalMemoryStatusEx(&mut mem);
+        let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+        GetDiskFreeSpaceExW(root.as_ptr(), &mut avail, &mut total, &mut free);
+        let (mut idle, mut kernel, mut user): (FILETIME, FILETIME, FILETIME) = std::mem::zeroed();
+        GetSystemTimes(&mut idle, &mut kernel, &mut user);
+        Facts {
+            mem_total: mem.ullTotalPhys,
+            mem_free: mem.ullAvailPhys,
+            drive,
+            disk_total: total,
+            disk_free: avail,
+            uptime_s: GetTickCount64() / 1000,
+            cpu_total: ticks(&kernel) + ticks(&user), // время ядра уже включает простой
+            cpu_idle: ticks(&idle),
+        }
+    }
+}
+
+/// Название системы этого компьютера; узнаётся один раз.
+#[cfg(windows)]
+pub fn os_name() -> String {
+    use std::sync::OnceLock;
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/c", "ver"]);
+        let text = crate::ssh::quiet(&mut cmd).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        // «Microsoft Windows [Version 10.0.19045.5131]»: Windows 11 - это сборки от 22000
+        let build = text.split('.').nth(2).and_then(|x| x.trim().parse::<u32>().ok()).unwrap_or(0);
+        match build {
+            0 => "Windows".into(),
+            b if b >= 22000 => format!("Windows 11 (сборка {b})"),
+            b => format!("Windows 10 (сборка {b})"),
+        }
+    })
+    .clone()
+}

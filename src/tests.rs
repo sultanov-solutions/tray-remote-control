@@ -28,7 +28,8 @@ const GOOD: &str = r#"{
         "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
       }
     },
-    "web1": { "host": "10.0.0.21", "user": "deploy", "jump": "dev" }
+    "web1": { "host": "10.0.0.21", "user": "deploy", "jump": "dev" },
+    "here": { "label": "This computer", "local": true, "docker": true }
   }
 }"#;
 
@@ -37,13 +38,30 @@ fn good_config_loads() {
     let c = load(GOOD);
     assert!(c.problems.is_empty(), "{:?}", c.problems);
     assert_eq!(c.refresh, 10, "период опроса не короче 10 секунд");
-    assert_eq!(c.machines.len(), 2);
+    assert_eq!(c.machines.len(), 3);
+    assert!(c.machines[2].local && c.machines[2].docker, "этому компьютеру не нужны host и user");
+    assert!(!crate::ssh::build_config(&c, std::path::Path::new("cfg")).contains("vmtray-here"), "этот компьютер в настройки ssh не попадает");
     let dev = &c.machines[0];
     assert_eq!(dev.services.len(), 3);
     assert_eq!(dev.services[0].on, "{SUDO} systemctl start wg-quick@wg0");
     assert_eq!(dev.services[1].off, "{SUDO} netbird down", "sudo из настроек заменяется меткой");
     assert_eq!(dev.tunnels[0].url, "http://localhost:8080/admin");
     assert_eq!(c.machines[1].jump, "dev");
+}
+
+#[test]
+fn this_computer_is_there_by_default() {
+    let c = load(r#"{ "machines": { "dev": { "host": "h", "user": "u" } } }"#);
+    assert_eq!(c.machines.len(), 2);
+    assert!(c.machines[0].local && c.machines[0].docker_auto, "этот компьютер идёт первым и сам решает про контейнеры");
+    assert_eq!(c.machines[0].label, "Этот компьютер");
+    let off = load(r#"{ "local": false, "machines": { "dev": { "host": "h", "user": "u" } } }"#);
+    assert_eq!(off.machines.len(), 1, "строка \"local\": false убирает его из меню");
+    assert!(off.problems.is_empty(), "{:?}", off.problems);
+    let named = load(r#"{ "machines": { "local": { "host": "h", "user": "u" } } }"#);
+    assert_eq!(named.machines[0].id, "this-computer", "имя не должно совпасть с машиной из настроек");
+    let jump = load(r#"{ "machines": { "a": { "host": "h", "user": "u", "jump": "local" } } }"#);
+    assert!(jump.machines[1].jump.is_empty() && !jump.problems.is_empty(), "через этот компьютер входить нельзя");
 }
 
 #[test]
@@ -62,12 +80,12 @@ fn dangerous_values_are_rejected() {
         r#""host": "h", "user": "u", "tunnels": { "t": { "port": 5003, "to": "10.0.0.1:80", "path": "/a\" & calc" } }"#,
     ];
     for body in bad {
-        let c = load(&format!("{{ \"machines\": {{ \"m\": {{ {body} }} }} }}"));
+        let c = load(&format!("{{ \"local\": false, \"machines\": {{ \"m\": {{ {body} }} }} }}"));
         assert!(!c.problems.is_empty(), "должно быть замечание: {body}");
         let m = c.machines.first();
         assert!(m.map(|m| m.services.is_empty() && m.tunnels.is_empty()).unwrap_or(true), "опасная запись не должна пройти: {body}");
     }
-    assert!(load("{ \"machines\": { \"bad name!\": { \"host\": \"h\", \"user\": \"u\" } } }").machines.is_empty());
+    assert!(load("{ \"local\": false, \"machines\": { \"bad name!\": { \"host\": \"h\", \"user\": \"u\" } } }").machines.is_empty());
     assert!(!load("{ \"machines\": { \"a\": { \"host\": \"h\" \"user\": \"u\" } } }").problems.is_empty(), "сломанная разметка - замечание, а не падение");
 }
 
@@ -132,7 +150,12 @@ fn answer_is_parsed() {
 fn menu_follows_state() {
     let c = load(GOOD);
     let dev = &c.machines[0];
-    let mut states = vec![MState { answered: true, status: poll::parse(ANSWER, dev, None), ..Default::default() }, MState::default()];
+    let here = poll::parse_local_docker(0, "{\"Names\":\"db\",\"Image\":\"postgres\",\"State\":\"running\",\"Status\":\"Up 2 hours\"}\n", "");
+    let mut states = vec![
+        MState { answered: true, status: poll::parse(ANSWER, dev, None), ..Default::default() },
+        MState::default(),
+        MState { answered: true, status: Some(here), ..Default::default() },
+    ];
     let mut text = String::new();
     model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
     assert!(text.contains("Dev server · devbox — работает"), "{text}");
@@ -142,7 +165,10 @@ fn menu_follows_state() {
     assert_eq!(model::badge(&c, &states).1, ".", "вторая машина ещё не ответила");
     states[1].answered = true;
     states[1].error = "машина не отвечает".into();
-    assert_eq!(model::badge(&c, &states).1, "1");
+    assert_eq!(model::badge(&c, &states).1, "2");
+    assert!(text.contains("[This computer — работает]") && text.contains("Этот компьютер, без SSH"), "{text}");
+    assert!(text.contains("<m:2:ctr:stop:db>") && !text.contains("<m:2:stop>") && !text.contains("<m:2:term>"), "{text}");
+    assert_eq!(poll::parse_local_docker(-1, "", "").docker_error, "docker на этом компьютере не найден");
     assert_eq!(model::cores(1), "1 ядро");
     assert_eq!(model::cores(3), "3 ядра");
     assert_eq!(model::cores(11), "11 ядер");

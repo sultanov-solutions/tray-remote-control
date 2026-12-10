@@ -23,3 +23,7 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --release --locked
+      - name: This computer is polled correctly on this system
+        shell: bash
+        run: |
+          ./target/release/vmtray --selftest-local local.txt && cat local.txt

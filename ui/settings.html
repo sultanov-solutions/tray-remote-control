@@ -261,6 +261,8 @@ function renderForm() {
     rowText("Период опроса, секунд", () => str(root.refresh), v => set(root, "refresh", v, true), "От 10 до 600: как часто программа спрашивает машины об их состоянии.");
     rowText("Название", () => str(root.title), v => set(root, "title", v), "Показывается в подсказке значка и в шапке меню.");
     rowFile("Браузер для прокси-туннелей", () => str(root.browser), v => set(root, "browser", v), "Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.", true);
+    cell(null, check("Показывать в меню этот компьютер", root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
+      "Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", true);
   } else if (sel.kind === "key") {
     head(sel.name, "Ключ SSH", true);
     rowName(keys, "По этому имени на ключ ссылаются машины.");
@@ -271,13 +273,18 @@ function renderForm() {
     head(titleOf(sel.name, d), "Машина", true);
     rowName(machines, "Короткое обозначение латиницей; видно в заголовке окна терминала.");
     rowLabel(d);
-    rowText("Адрес", () => str(d.host), v => set(d, "host", v), "Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
-    rowText("Порт SSH", () => str(d.port), v => set(d, "port", v, true), "Пусто - 22.");
-    rowText("Пользователь", () => str(d.user), v => set(d, "user", v), "Под кем входить на машину.");
-    rowPick("Ключ SSH", [["", "не задан"]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), "Ключ из раздела «Ключи SSH». Не задан - ssh выберет ключ сам.");
-    rowPick("Входить через", [["", "напрямую"]].concat(Object.keys(machines).filter(k => k !== sel.name).map(k => [k, titleOf(k, machines[k])])),
-      () => str(d.jump), v => set(d, "jump", v), "Машина, через которую идёт вход, если этот компьютер сам сюда не достаёт.");
-    form.append(el("div"));
+    const local = d.local === true;
+    cell(null, check("Это этот компьютер (без SSH)", local, v => { set(d, "local", v); renderForm(); }),
+      "Команды выполняются прямо здесь: удобно, если контейнеры Docker запущены на этом же компьютере.", true);
+    if (!local) {
+      rowText("Адрес", () => str(d.host), v => set(d, "host", v), "Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
+      rowText("Порт SSH", () => str(d.port), v => set(d, "port", v, true), "Пусто - 22.");
+      rowText("Пользователь", () => str(d.user), v => set(d, "user", v), "Под кем входить на машину.");
+      rowPick("Ключ SSH", [["", "не задан"]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), "Ключ из раздела «Ключи SSH». Не задан - ssh выберет ключ сам.");
+      rowPick("Входить через", [["", "напрямую"]].concat(Object.keys(machines).filter(k => k !== sel.name && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
+        () => str(d.jump), v => set(d, "jump", v), "Машина, через которую идёт вход, если этот компьютер сам сюда не достаёт.");
+      form.append(el("div"));
+    }
     const c = cell(null, check("Показывать контейнеры Docker", d.docker === true, v => set(d, "docker", v)), "В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", true);
     c.style.marginTop = "2px";
   } else if (sel.kind === "service") {
@@ -358,8 +365,8 @@ async function removeSelected() {
 }
 
 // ---------------------------------------------------------------- запись файла
-const ROOT_ORDER = ["refresh", "title", "browser", "keys", "machines"];
-const NODE_ORDER = ["label", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "services", "tunnels"];
+const ROOT_ORDER = ["refresh", "title", "browser", "local", "keys", "machines"];
+const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "services", "tunnels"];
 const MAPS = ["keys", "machines", "services", "tunnels"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
