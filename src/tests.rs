@@ -81,6 +81,35 @@ fn this_computer_is_there_by_default() {
 }
 
 #[test]
+fn container_folders_are_found() {
+    use crate::poll::{apply_mounts, container_names, containers, host_path};
+    // Docker Desktop называет папки компьютера по-своему
+    assert_eq!(host_path("/run/desktop/mnt/host/c/Users/me/site", true).as_deref(), Some("C:\\Users\\me\\site"));
+    assert_eq!(host_path("/host_mnt/d/work", true).as_deref(), Some("D:\\work"));
+    assert_eq!(host_path("/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/x", true), None, "внутренности виртуальной машины не открыть");
+    assert_eq!(host_path("/var/lib/docker/volumes/v/_data", true), None);
+    assert_eq!(host_path("/host_mnt/Users/me/site", false).as_deref(), Some("/Users/me/site"));
+    assert_eq!(host_path("/home/me/site", false).as_deref(), Some("/home/me/site"));
+    assert_eq!(host_path("/home/me/a\"b", false), None);
+
+    let ps = r#"{"Names":"web","Image":"nginx","State":"running","Status":"Up 2 hours"}
+{"Names":"db","Image":"mysql","State":"exited","Status":"Exited (0) 1 day ago"}"#;
+    assert_eq!(container_names(ps), ["web", "db"]);
+    let mut list = containers(&ps.lines().collect::<Vec<_>>());
+    let dir = std::env::temp_dir().join(format!("trc-dirs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("one.conf");
+    std::fs::write(&file, "x").unwrap();
+    let answer = format!("/web\nbind|{}|/var/www\nbind|{}|/etc/one.conf\nvolume|/no/such/volume/_data|/data\n/db\n", dir.display(), file.display());
+    apply_mounts(&mut list, &answer);
+    let web = list.iter().find(|c| c.name == "web").unwrap();
+    assert_eq!(web.dirs.len(), 1, "папка и файл из неё же - один пункт; несуществующий том пропущен: {:?}", web.dirs);
+    assert_eq!(web.dirs[0], (dir.display().to_string(), "/var/www".to_string()));
+    assert!(list.iter().find(|c| c.name == "db").unwrap().dirs.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn dangerous_values_are_rejected() {
     let bad = [
         r#""host": "1.2.3.4 -oProxyCommand=calc", "user": "a""#,

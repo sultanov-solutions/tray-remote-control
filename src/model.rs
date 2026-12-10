@@ -231,7 +231,7 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
         } else {
             Color::GRAY
         };
-        let sub = vec![
+        let mut sub = vec![
             Item::info(format!("i:{i}:c:{}:img", c.name), c.image.clone()),
             Item::info(format!("i:{i}:c:{}:st", c.name), c.status.clone()),
             Item::sep(format!("s:{i}:c:{}:1", c.name)),
@@ -242,6 +242,10 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
             Item::action(id("shell"), "Открыть терминал в контейнере".into(), s.online() && c.running()),
             Item::action(id("logs"), "Показать журнал".into(), s.online()),
         ];
+        if !c.dirs.is_empty() {
+            let dirs = c.dirs.iter().enumerate().map(|(n, (here, inside))| Item::action(id(&format!("dir{n}")), format!("{inside}   →   {here}"), true)).collect();
+            sub.push(Item { id: format!("sub:{i}:c:{}:dirs", c.name), text: "Открыть папку".into(), enabled: true, kind: Kind::Sub(dirs), dot: None });
+        }
         items.push(Item { id: format!("sub:{i}:c:{}", c.name), text: format!("{} — {}", c.name, container_state(c)), enabled: true, kind: Kind::Sub(sub), dot: Some(color) });
     }
     let head = if !st.docker_error.is_empty() && list.is_empty() {

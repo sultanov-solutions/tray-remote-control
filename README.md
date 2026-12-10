@@ -122,6 +122,9 @@ OS, CPU, memory, disk and uptime; the container list appears on its own when `do
 - Rename or tune it: add a machine with `"local": true`, e.g.
   `"here": { "label": "My laptop", "local": true, "docker": true }` (on Linux it can have
   `services` too).
+- Containers on this computer get an *Open folder* submenu: the host folders mounted into the
+  container open in Explorer, Finder or your file manager. Docker volumes and anything that
+  lives inside the Docker Desktop virtual machine are not listed - they cannot be opened.
 - Hide it: put `"local": false` at the top level, next to `refresh`.
 
 ### Command

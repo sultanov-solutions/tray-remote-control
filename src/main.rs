@@ -226,8 +226,12 @@ impl App {
         self.states[i].refreshing = true;
         self.timing[i].last_refresh = Instant::now();
         let (proxy, gen) = (self.proxy.clone(), self.gen);
+        let folders = m.local && m.docker;
         std::thread::spawn(move || {
-            let out = ssh::run_program(&program, &args, Duration::from_secs(25));
+            let mut out = ssh::run_program(&program, &args, Duration::from_secs(25));
+            if folders {
+                ask_folders(&mut out);
+            }
             let _ = proxy.send_event(UserEvent::Poll { idx: i, gen, out });
         });
     }
@@ -396,6 +400,15 @@ impl App {
             return;
         }
         let title = format!("{} · {}", config::APP, m.label);
+        if let Some(n) = verb.strip_prefix("dir").and_then(|x| x.parse::<usize>().ok()) {
+            // папка контейнера на этом компьютере: открывается файловым менеджером системы
+            if let Some((here, _)) = c.dirs.get(n) {
+                if let Err(e) = platform::open(here) {
+                    notify("Не удалось открыть папку", &e.to_string());
+                }
+            }
+            return;
+        }
         match verb {
             "shell" | "logs" => {
                 // постоянная строка для оболочки ВНУТРИ контейнера: bash, если он там есть, иначе sh
@@ -698,9 +711,27 @@ impl App {
     }
 }
 
+/// Контейнеры этого компьютера: вторым вопросом к docker - какие папки к ним подключены. Ответ
+/// дописывается к ответу на опрос после отметки.
+fn ask_folders(out: &mut ssh::Output) {
+    let names = poll::container_names(&out.out);
+    if names.is_empty() {
+        return;
+    }
+    let more = ssh::run_program(std::path::Path::new("docker"), &poll::mounts_args(&names), Duration::from_secs(15));
+    if more.code == 0 {
+        out.out.push_str(poll::MOUNTS);
+        out.out.push_str(&more.out);
+    }
+}
+
 /// Состояние машины из ответа на опрос; `None` - ответ непонятен.
 fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> Option<poll::Status> {
-    let mut parsed = if m.local && cfg!(windows) { Some(poll::local_windows(m, out.code, &out.out, &out.err, prev)) } else { poll::parse(&out.out, m, prev) };
+    let (answer, mounts) = out.out.split_once(poll::MOUNTS).unwrap_or((&out.out, ""));
+    let mut parsed = if m.local && cfg!(windows) { Some(poll::local_windows(m, out.code, answer, &out.err, prev)) } else { poll::parse(answer, m, prev) };
+    if let Some(list) = parsed.as_mut().and_then(|st| st.containers.as_mut()) {
+        poll::apply_mounts(list, mounts);
+    }
     // встроенная запись «этот компьютер»: нет docker - нет и пункта с контейнерами, без жалоб
     if let (true, Some(st)) = (m.docker_auto, parsed.as_mut()) {
         if st.docker_error.contains("не найден") {
@@ -716,10 +747,13 @@ fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> O
 fn selftest_local(file: &str) -> i32 {
     let c = Config::load(std::path::Path::new("trc-selftest-no-such-file.json"), false);
     let Some(m) = c.machines.first().filter(|m| m.local) else { return 1 };
-    let out = match poll::local_command(m) {
+    let mut out = match poll::local_command(m) {
         Some((program, args)) => ssh::run_program(&program, &args, Duration::from_secs(25)),
         None => ssh::Output { code: 0, out: String::new(), err: String::new() },
     };
+    if m.docker {
+        ask_folders(&mut out);
+    }
     let status = status_from(m, &out, None);
     let ok = status.as_ref().map(|s| s.cpus > 0 && s.mem_gb > 0.0 && s.disk_gb > 0.0).unwrap_or(false);
     let states = vec![MState { answered: true, error: if status.is_some() { String::new() } else { format!("непонятный ответ: {}", ssh::first_line(&out.out)) }, status, last_ok: platform::clock(), ..Default::default() }];

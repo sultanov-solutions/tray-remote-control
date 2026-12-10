@@ -27,6 +27,14 @@ jobs:
         shell: bash
         run: |
           ./target/release/tray-remote-control --selftest-local local.txt && cat local.txt
+      - name: Folders of a local container are found
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name trc-ci -v "$PWD/assets:/data:ro" busybox sleep 600
+          ./target/release/tray-remote-control --selftest-local folders.txt
+          cat folders.txt
+          grep -F "/data   →   $PWD/assets" folders.txt
+          docker rm -f trc-ci
       - name: The macOS application bundle is assembled
         if: runner.os == 'macOS'
         run: |

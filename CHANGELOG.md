@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Containers on this computer: *Open folder* opens the host folders mounted into the container
+  in the system file manager.
+
 ## [0.1.0] - 2026-12-10
 
 First public release: the tray application rewritten in Rust.

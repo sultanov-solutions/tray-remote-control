@@ -24,6 +24,9 @@ pub struct Container {
     pub state: String,
     /// Как пишет docker: «Up 5 hours», «Exited (0) 5 weeks ago».
     pub status: String,
+    /// Папки контейнера, которые лежат на этом компьютере и открываются файловым менеджером:
+    /// (путь здесь, путь внутри контейнера). Только для контейнеров этого компьютера.
+    pub dirs: Vec<(String, String)>,
 }
 
 impl Container {
@@ -116,12 +119,12 @@ pub fn docker_problem(err: &str) -> String {
 }
 
 /// Список контейнеров из вывода `docker ps --format '{{json .}}'`: по объекту JSON на строку.
-fn containers(lines: &[&str]) -> Vec<Container> {
+pub fn containers(lines: &[&str]) -> Vec<Container> {
     let mut v: Vec<Container> = Vec::new();
     for line in lines {
         let Ok(serde_json::Value::Object(o)) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
         let get = |k: &str, max: usize| clean(o.get(k).and_then(|x| x.as_str()).unwrap_or(""), max);
-        let mut c = Container { name: get("Names", 128), image: get("Image", 120), state: get("State", 20), status: get("Status", 60) };
+        let mut c = Container { name: get("Names", 128), image: get("Image", 120), state: get("State", 20), status: get("Status", 60), dirs: Vec::new() };
         if c.state.is_empty() {
             // старые версии docker состояние отдельно не сообщают
             let t = c.status.to_lowercase();
@@ -175,6 +178,85 @@ echo @@disk; df -P -k /; echo @@os; echo "PRETTY_NAME=\"macOS $(sw_vers -product
         s += "; echo @@docker; docker ps -a --format='{{json .}}' 2>&1; echo @@rc $?";
     }
     s + "; echo @@end"
+}
+
+// ---------------------------------------------------------------- папки контейнеров этого компьютера
+
+/// Отметка, после которой в ответе на опрос идут сведения о папках контейнеров.
+pub const MOUNTS: &str = "\n@@mounts\n";
+
+/// Имена контейнеров из ответа `docker ps` - чтобы спросить у docker их папки.
+pub fn container_names(out: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in out.lines() {
+        if let Some(rest) = line.split("\"Names\":\"").nth(1) {
+            let name = rest.split('"').next().unwrap_or("");
+            if crate::config::safe_container(name) && names.len() < 200 {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Аргументы docker: какие папки компьютера подключены к контейнерам.
+pub fn mounts_args(names: &[String]) -> Vec<String> {
+    let mut a = vec!["inspect".to_string(), "--format".into(), "{{.Name}}{{range .Mounts}}{{println}}{{.Type}}|{{.Source}}|{{.Destination}}{{end}}".into()];
+    a.extend(names.iter().cloned());
+    a
+}
+
+/// Путь, который назвал docker, в виде пути этого компьютера. Docker Desktop держит контейнеры в
+/// виртуальной машине и называет папки компьютера по-своему: «/run/desktop/mnt/host/c/Users/...».
+pub fn host_path(source: &str, windows: bool) -> Option<String> {
+    if source.is_empty() || source.chars().any(|c| c == '"' || c == '%' || c.is_control()) {
+        return None;
+    }
+    let inner = ["/run/desktop/mnt/host/", "/host_mnt/"].iter().find_map(|p| source.strip_prefix(p));
+    if !windows {
+        return Some(match inner {
+            Some(rest) => format!("/{rest}"),
+            None => source.to_string(),
+        });
+    }
+    let drive_path = |rest: &str| {
+        let (drive, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        (drive.len() == 1 && drive.chars().all(|c| c.is_ascii_alphabetic())).then(|| format!("{}:\\{}", drive.to_ascii_uppercase(), tail.replace('/', "\\")))
+    };
+    match inner {
+        Some(rest) => drive_path(rest), // «wsl/...» и прочее внутри виртуальной машины отсюда не открыть
+        None if source.as_bytes().get(1) == Some(&b':') => Some(source.replace('/', "\\")),
+        None => None,
+    }
+}
+
+/// Разбирает ответ `docker inspect` и записывает контейнерам папки, которые на этом компьютере
+/// действительно есть (том под root или папка внутри виртуальной машины Docker сюда не попадут).
+pub fn apply_mounts(list: &mut [Container], out: &str) {
+    let mut current: Option<usize> = None;
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split('|').collect();
+        if parts.len() == 1 {
+            let name = line.trim().trim_start_matches('/');
+            current = list.iter().position(|c| c.name == name);
+            continue;
+        }
+        let (Some(i), [_, source, inside]) = (current, parts.as_slice()) else { continue };
+        let Some(path) = host_path(source, cfg!(windows)) else { continue };
+        let mut p = std::path::PathBuf::from(&path);
+        if p.is_file() {
+            // подключён отдельный файл: открывается папка, в которой он лежит
+            p = p.parent().map(|x| x.to_path_buf()).unwrap_or(p);
+        }
+        if !p.is_dir() {
+            continue;
+        }
+        let here = p.display().to_string();
+        let dirs = &mut list[i].dirs;
+        if dirs.len() < 12 && !dirs.iter().any(|(h, _)| *h == here) {
+            dirs.push((here, clean(inside, 120)));
+        }
+    }
 }
 
 /// Состояние этого компьютера под Windows: контейнеры из ответа docker (если их спрашивали) и
