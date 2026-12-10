@@ -23,6 +23,7 @@ First public release: the tray application rewritten in Rust.
 - Desktop notifications, start with the system, single instance, settings reload without restart.
 - Settings window: a separate program (`tray-remote-control-settings`) with a sidebar of keys, machines,
   services and tunnels and a form for the selected entry; validates before saving.
+- Optional `"editor"` setting: the program that opens the settings file for manual editing.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 

@@ -261,6 +261,8 @@ function renderForm() {
     rowText("Период опроса, секунд", () => str(root.refresh), v => set(root, "refresh", v, true), "От 10 до 600: как часто программа спрашивает машины об их состоянии.");
     form.append(el("div"));
     rowFile("Браузер для прокси-туннелей", () => str(root.browser), v => set(root, "browser", v), "Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.", true);
+    rowFile("Редактор для файла настроек", () => str(root.editor), v => set(root, "editor", v),
+      "Чем открывать файл настроек из меню значка, например Sublime Text или VS Code. Пусто - редактор системы.", true);
     cell(null, check("Показывать в меню этот компьютер", root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
       "Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", true);
   } else if (sel.kind === "key") {
@@ -365,7 +367,7 @@ async function removeSelected() {
 }
 
 // ---------------------------------------------------------------- запись файла
-const ROOT_ORDER = ["refresh", "browser", "local", "keys", "machines"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "local", "keys", "machines"];
 const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "services", "tunnels"];
 const MAPS = ["keys", "machines", "services", "tunnels"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }

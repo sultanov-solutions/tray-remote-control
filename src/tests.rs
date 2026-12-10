@@ -38,6 +38,9 @@ fn good_config_loads() {
     let c = load(GOOD);
     assert!(c.problems.is_empty(), "{:?}", c.problems);
     assert_eq!(c.refresh, 10, "период опроса не короче 10 секунд");
+    assert!(c.editor.is_empty());
+    let odd = load(r#"{ "editor": "C:/no/such/editor.exe", "browser": "bad%path" }"#);
+    assert_eq!(odd.problems.len(), 2, "несуществующий редактор и недопустимый путь - замечания: {:?}", odd.problems);
     assert_eq!(c.machines.len(), 3);
     assert!(c.machines[2].local && c.machines[2].docker, "этому компьютеру не нужны host и user");
     assert!(!crate::ssh::build_config(&c, std::path::Path::new("cfg")).contains("trc-here"), "этот компьютер в настройки ssh не попадает");

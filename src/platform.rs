@@ -107,7 +107,15 @@ pub fn open(target: &str) -> std::io::Result<()> {
 }
 
 /// Открывает текстовый файл для правки.
-pub fn edit(file: &Path) -> std::io::Result<()> {
+pub fn edit(file: &Path, editor: &str) -> std::io::Result<()> {
+    if !editor.is_empty() {
+        // свой редактор из настроек; на macOS программа - это папка .app, её открывает система
+        return if cfg!(target_os = "macos") && editor.ends_with(".app") {
+            Command::new("open").arg("-a").arg(editor).arg(file).spawn().map(|_| ())
+        } else {
+            Command::new(editor).arg(file).spawn().map(|_| ())
+        };
+    }
     if cfg!(windows) {
         Command::new("notepad.exe").arg(file).spawn().map(|_| ())
     } else if cfg!(target_os = "macos") {

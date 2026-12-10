@@ -610,7 +610,7 @@ impl App {
             }
             "settings" => self.settings(),
             "edit" => {
-                if let Err(e) = platform::edit(&self.cfg_file) {
+                if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
                     notify("Не удалось открыть настройки", &e.to_string());
                 }
             }
@@ -665,7 +665,7 @@ impl App {
                 });
             }
             Err(_) => {
-                if let Err(e) = platform::edit(&self.cfg_file) {
+                if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
                     notify("Не удалось открыть настройки", &e.to_string());
                 }
             }

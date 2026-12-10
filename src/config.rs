@@ -66,13 +66,15 @@ pub const APP: &str = "Tray Remote Control";
 pub struct Config {
     pub refresh: u64,
     pub browser: String,
+    /// Программа, которой открывается файл настроек для правки руками; пусто - редактор системы.
+    pub editor: String,
     pub machines: Vec<Machine>,
     pub problems: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, browser: String::new(), machines: Vec::new(), problems: Vec::new() }
+        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), problems: Vec::new() }
     }
 }
 
@@ -82,6 +84,10 @@ pub const TEMPLATE: &str = r#"{
 
   // Период опроса машин, секунд (10-600)
   "refresh": 30,
+
+  // Редактор для правки этого файла руками (пункт меню «Открыть файл настроек в редакторе»):
+  // полный путь к программе. Не задан - редактор системы.
+  // "editor": "C:/Program Files/Sublime Text/sublime_text.exe",
 
   // Ключи SSH: имя и путь к файлу. У машины в identity указывается имя ключа отсюда.
   "keys": {
@@ -297,6 +303,16 @@ impl Config {
                     _ if text(v).is_empty() => {}
                     Some(p) => c.browser = p,
                     None => c.problems.push("browser: нужен полный путь к программе браузера".into()),
+                },
+                "editor" => match local_path(&text(v)) {
+                    _ if text(v).is_empty() => {}
+                    Some(p) => {
+                        if !Path::new(&p).exists() {
+                            c.problems.push(format!("editor: программа не найдена: {p}"));
+                        }
+                        c.editor = p;
+                    }
+                    None => c.problems.push("editor: нужен полный путь к программе редактора".into()),
                 },
                 "keys" => match v {
                     Value::Object(m) => {

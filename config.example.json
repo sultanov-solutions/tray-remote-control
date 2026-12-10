@@ -9,6 +9,10 @@
   // Without it the first one found is used (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox).
   // "browser": "C:/Program Files/Mozilla Firefox/firefox.exe",
 
+  // Optional: the editor that opens this file from the tray menu ("Open the settings file in an editor").
+  // Without it the system default is used.
+  // "editor": "C:/Program Files/Sublime Text/sublime_text.exe",
+
   // This computer is always in the menu (system facts, local Docker containers if docker is found).
   // Uncomment to hide it; to rename or tune it add a machine with "local": true instead.
   // "local": false,

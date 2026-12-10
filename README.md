@@ -66,7 +66,9 @@ then in the per-user config directory:
 
 The file is created with a commented template on first start. *Settings…* in the menu opens the
 settings window (a separate small program, so its memory is used only while it is open); saving
-applies the changes at once. You can also edit the file by hand and choose *Reload settings*.
+applies the changes at once. You can also edit the file by hand and choose *Reload settings*; set `"editor"` (or pick one in
+the settings window) to open it in Sublime Text, VS Code or whatever you prefer instead of the
+system default.
 Lines starting with `//` are comments; the settings window does not keep them when it saves
 (the previous file stays next to it as `tray-remote-control.json.bak`).
 See [config.example.json](config.example.json) for a complete example.
