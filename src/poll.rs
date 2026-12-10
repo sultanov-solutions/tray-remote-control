@@ -188,7 +188,7 @@ echo @@disk; df -P -k /; echo @@os; echo "PRETTY_NAME=\"macOS $(sw_vers -product
 // ---------------------------------------------------------------- папки контейнеров этого компьютера
 
 /// Отметка, после которой в ответе на опрос идут сведения о папках контейнеров.
-pub const MOUNTS: &str = "\n@@mounts\n";
+pub const MOUNTS: &str = "\n@@local-folders\n";
 
 /// Имена контейнеров из ответа `docker ps` - чтобы спросить у docker их папки.
 pub fn container_names(out: &str) -> Vec<String> {

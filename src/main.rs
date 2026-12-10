@@ -748,9 +748,10 @@ fn ask_folders(out: &mut ssh::Output) {
 
 /// Состояние машины из ответа на опрос; `None` - ответ непонятен.
 fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> Option<poll::Status> {
-    let (answer, mounts) = out.out.split_once(poll::MOUNTS).unwrap_or((&out.out, ""));
+    // отметка с папками дописывается только к ответу этого компьютера; ответ удалённой машины целый
+    let (answer, mounts) = if m.local { out.out.split_once(poll::MOUNTS).unwrap_or((&out.out, "")) } else { (out.out.as_str(), "") };
     let mut parsed = if m.local && cfg!(windows) { Some(poll::local_windows(m, out.code, answer, &out.err, prev)) } else { poll::parse(answer, m, prev) };
-    if let Some(list) = parsed.as_mut().and_then(|st| st.containers.as_mut()) {
+    if let (true, Some(list)) = (m.local, parsed.as_mut().and_then(|st| st.containers.as_mut())) {
         poll::apply_mounts(list, mounts);
     }
     // встроенная запись «этот компьютер»: нет docker - нет и пункта с контейнерами, без жалоб
@@ -761,6 +762,43 @@ fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> O
         }
     }
     parsed
+}
+
+/// Проверка опроса удалённой машины на живой системе: опрашивает первую удалённую машину из настроек
+/// так же, как это делает программа, и пишет её меню в файл. Код 0 - машина ответила и ответ понят.
+fn selftest_remote(cfg_file: &str, file: &str) -> i32 {
+    let c = Config::load(std::path::Path::new(cfg_file), false);
+    let Ok(ssh_cfg) = ssh::write_config(&c) else { return 1 };
+    let mut states = Vec::new();
+    let mut ok = false;
+    let mut asked = false;
+    for m in &c.machines {
+        let mut st = MState::default();
+        if !m.local && !asked {
+            asked = true;
+            if let Some(args) = ssh::script_args(&ssh_cfg, m, &poll::script(m)) {
+                let out = ssh::run_program(&ssh::exe(), &args, Duration::from_secs(25));
+                st.status = status_from(m, &out, None);
+                st.answered = true;
+                st.last_ok = platform::clock();
+                ok = st.status.is_some();
+                if !ok {
+                    st.error = format!("непонятный ответ (код {}): {}", out.code, ssh::first_line(if out.err.is_empty() { &out.out } else { &out.err }));
+                }
+            }
+        }
+        states.push(st);
+    }
+    let mut text = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+    if std::fs::write(file, text).is_err() {
+        return 1;
+    }
+    if ok {
+        0
+    } else {
+        2
+    }
 }
 
 /// Проверка «этого компьютера» на живой системе: опрашивает его так же, как это делает программа, и
@@ -877,6 +915,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 4 && args[1] == "--selftest" {
         std::process::exit(selftest(&args[2], &args[3]));
+    }
+    if args.len() == 4 && args[1] == "--selftest-remote" {
+        std::process::exit(selftest_remote(&args[2], &args[3]));
     }
     if args.len() == 3 && args[1] == "--selftest-local" {
         std::process::exit(selftest_local(&args[2]));
