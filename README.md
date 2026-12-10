@@ -192,9 +192,9 @@ tray-remote-control --selftest tray-remote-control.json saved-answer.txt   # dum
 
 ## Status
 
-Early release. Developed and tested on Windows 10. The Linux build compiles and passes the tests
-but has not been tried on a real desktop yet; macOS has not been tried at all - both need
-testers. The interface is in Russian for now; translations are next.
+Early release. Developed and tested on Windows 10; the macOS build has been run on a real Mac.
+The Linux build compiles and passes the tests but has not been tried on a real desktop yet -
+testers are welcome. The interface is in Russian for now; translations are next.
 Issues and pull requests are welcome.
 
 ## License
