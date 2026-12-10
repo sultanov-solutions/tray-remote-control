@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-10
+
+First public release: the tray application rewritten in Rust.
+
+### Added
+- Tray icon drawn by the program: number of machines online, colour by overall state.
+- Per-machine menu: OS, CPU, memory, disk, uptime, address; shutdown and reboot with confirmation.
+- Services described in the configuration: systemd unit, network interface, custom on/off
+  commands; presets for NetBird, Kerio VPN and plain systemd units.
+- Tunnels: port forward with a page in the browser, SOCKS proxy with a browser in a separate
+  profile (Chromium family and Firefox).
+- Docker containers: list, start / stop / restart, shell inside a container, live logs.
+- Jump hosts and named SSH keys.
+- `sudo` password prompt in a terminal window when passwordless `sudo` is not allowed.
+- Desktop notifications, start with the system, single instance, settings reload without restart.
+- `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
+- Builds for Windows, Linux and macOS.
+
+[0.1.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.1.0

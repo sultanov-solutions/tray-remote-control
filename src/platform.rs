@@ -1,0 +1,320 @@
+//! Всё, что на Windows, Linux и macOS делается по-разному: вопросы «да / нет», окно терминала,
+//! открытие ссылок и файлов, поиск браузера, автозапуск, запрет второй копии, судьба дочерних
+//! процессов при выходе.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+
+// ---------------------------------------------------------------- вопросы
+
+/// Вопрос «Да / Нет»; кнопка по умолчанию - «Нет». `danger` - значок предупреждения.
+#[cfg(windows)]
+pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let flags = MB_YESNO | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND | if danger { MB_ICONWARNING } else { MB_ICONQUESTION };
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), flags) == IDYES }
+}
+
+#[cfg(target_os = "macos")]
+pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
+    // AppleScript: строки передаются аргументами, а не вставляются в текст сценария
+    let script = "on run argv\ndisplay dialog (item 2 of argv) with title (item 1 of argv) buttons {\"Нет\", \"Да\"} default button \"Нет\" with icon (item 3 of argv as integer)\nend run";
+    Command::new("osascript")
+        .args(["-e", script, title, text, if danger { "2" } else { "1" }])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("Да"))
+        .unwrap_or(false)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
+    let icon = if danger { "dialog-warning" } else { "dialog-question" };
+    let tries: [(&str, Vec<&str>); 2] = [
+        ("zenity", vec!["--question", "--default-cancel", "--no-markup", "--title", title, "--text", text, "--icon-name", icon]),
+        ("kdialog", vec!["--title", title, "--warningyesno", text]),
+    ];
+    for (exe, args) in tries {
+        if let Ok(st) = Command::new(exe).args(&args).status() {
+            return st.success();
+        }
+    }
+    false // спросить нечем - действие не выполняется
+}
+
+// ---------------------------------------------------------------- терминал
+
+/// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.
+/// `args` - программа и её аргументы; ничего из них не проходит через оболочку этого компьютера,
+/// кроме Windows, где строка собирается для cmd.exe и каждый аргумент берётся в кавычки.
+#[cfg(windows)]
+pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    // аргументы проверены при загрузке настроек: кавычек и знаков процента в них нет
+    let line: String = args.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
+    // cmd /k оставляет окно открытым; CREATE_NEW_CONSOLE даёт программе без консоли своё окно
+    Command::new("cmd.exe").raw_arg(format!("/k \"title {title} & {line}\"")).creation_flags(0x0000_0010).spawn().map(|_| ())
+}
+
+#[cfg(target_os = "macos")]
+pub fn terminal(_title: &str, args: &[String]) -> std::io::Result<()> {
+    let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
+    let script = "on run argv\ntell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run";
+    Command::new("osascript").args(["-e", script, &quoted]).spawn().map(|_| ())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
+    // после команды - обычная оболочка, чтобы окно не закрылось вместе с ошибкой
+    let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
+    let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
+    let tries: [(&str, Vec<&str>); 6] = [
+        ("x-terminal-emulator", vec!["-e", "sh", "-c", &run]),
+        ("gnome-terminal", vec!["--title", title, "--", "sh", "-c", &run]),
+        ("konsole", vec!["-e", "sh", "-c", &run]),
+        ("xfce4-terminal", vec!["--title", title, "-x", "sh", "-c", &run]),
+        ("kitty", vec!["sh", "-c", &run]),
+        ("xterm", vec!["-T", title, "-e", "sh", "-c", &run]),
+    ];
+    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "не найдена программа терминала");
+    for (exe, a) in tries {
+        match Command::new(exe).args(&a).spawn() {
+            Ok(_) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+// ---------------------------------------------------------------- открыть ссылку или файл
+
+/// Открывает ссылку в браузере по умолчанию (или файл - в программе по умолчанию).
+pub fn open(target: &str) -> std::io::Result<()> {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", target]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(target);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(target);
+        c
+    };
+    cmd.spawn().map(|_| ())
+}
+
+/// Открывает текстовый файл для правки.
+pub fn edit(file: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        Command::new("notepad.exe").arg(file).spawn().map(|_| ())
+    } else if cfg!(target_os = "macos") {
+        Command::new("open").arg("-t").arg(file).spawn().map(|_| ())
+    } else {
+        Command::new("xdg-open").arg(file).spawn().map(|_| ())
+    }
+}
+
+// ---------------------------------------------------------------- браузер для прокси
+
+pub struct Browser {
+    pub exe: PathBuf,
+    pub firefox: bool,
+}
+
+fn is_firefox(p: &Path) -> bool {
+    p.file_stem().map(|s| s.to_string_lossy().to_lowercase().contains("firefox")).unwrap_or(false)
+}
+
+/// Браузер для туннеля-прокси: указанный в настройках, а без него - первый найденный.
+pub fn browser(preferred: &str) -> Option<Browser> {
+    if !preferred.is_empty() {
+        let p = PathBuf::from(preferred);
+        return p.is_file().then(|| Browser { firefox: is_firefox(&p), exe: p });
+    }
+    let mut found: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        let roots: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var(v).ok()).collect();
+        for rel in [
+            "Google\\Chrome\\Application\\chrome.exe",
+            "Microsoft\\Edge\\Application\\msedge.exe",
+            "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+            "Chromium\\Application\\chrome.exe",
+            "Vivaldi\\Application\\vivaldi.exe",
+            "Mozilla Firefox\\firefox.exe",
+        ] {
+            found.extend(roots.iter().map(|r| PathBuf::from(r).join(rel)));
+        }
+    } else if cfg!(target_os = "macos") {
+        for app in ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Vivaldi", "Firefox"] {
+            let bin = if app == "Firefox" { "firefox" } else { app };
+            found.push(PathBuf::from(format!("/Applications/{app}.app/Contents/MacOS/{bin}")));
+        }
+    } else {
+        let dirs: Vec<PathBuf> = std::env::var("PATH").unwrap_or_default().split(':').map(PathBuf::from).collect();
+        for exe in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser", "vivaldi", "firefox"] {
+            found.extend(dirs.iter().map(|d| d.join(exe)));
+        }
+    }
+    found.into_iter().find(|p| p.is_file()).map(|p| Browser { firefox: is_firefox(&p), exe: p })
+}
+
+// ---------------------------------------------------------------- автозапуск
+
+fn own_exe() -> PathBuf {
+    std::env::current_exe().unwrap_or_default()
+}
+
+#[cfg(windows)]
+const RUN_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+#[cfg(windows)]
+pub fn autostart_enabled() -> bool {
+    let mut cmd = Command::new("reg.exe");
+    cmd.args(["query", RUN_KEY, "/v", "VmTray"]);
+    crate::ssh::quiet(&mut cmd).output().map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&own_exe().display().to_string().to_lowercase())).unwrap_or(false)
+}
+
+#[cfg(windows)]
+pub fn set_autostart(on: bool) -> std::io::Result<()> {
+    let mut cmd = Command::new("reg.exe");
+    if on {
+        cmd.args(["add", RUN_KEY, "/v", "VmTray", "/t", "REG_SZ", "/d", &format!("\"{}\"", own_exe().display()), "/f"]);
+    } else {
+        cmd.args(["delete", RUN_KEY, "/v", "VmTray", "/f"]);
+    }
+    crate::ssh::quiet(&mut cmd).status().map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn autostart_file() -> PathBuf {
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    if cfg!(target_os = "macos") {
+        home.join("Library/LaunchAgents/io.vmtray.plist")
+    } else {
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("autostart/vmtray.desktop")
+    }
+}
+
+#[cfg(not(windows))]
+pub fn autostart_enabled() -> bool {
+    std::fs::read_to_string(autostart_file()).map(|t| t.contains(&own_exe().display().to_string())).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn set_autostart(on: bool) -> std::io::Result<()> {
+    let file = autostart_file();
+    if !on {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let exe = own_exe().display().to_string();
+    let text = if cfg!(target_os = "macos") {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>io.vmtray</string>\n<key>ProgramArguments</key><array><string>{exe}</string></array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n"
+        )
+    } else {
+        format!("[Desktop Entry]\nType=Application\nName=VmTray\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
+    };
+    std::fs::write(file, text)
+}
+
+// ---------------------------------------------------------------- одна копия
+
+/// `false` - программа уже запущена. Пока значение живо, вторая копия не стартует.
+#[cfg(windows)]
+pub fn single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "VmTray_rs_single_instance\0".encode_utf16().collect();
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        !h.is_null() && GetLastError() != ERROR_ALREADY_EXISTS // дескриптор не закрываем: он держит имя до конца работы
+    }
+}
+
+#[cfg(not(windows))]
+pub fn single_instance() -> bool {
+    // файл с номером процесса: если тот процесс жив - мы вторые
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    let file = PathBuf::from(dir).join(format!("vmtray-{}.pid", std::env::var("USER").unwrap_or_default()));
+    if let Ok(pid) = std::fs::read_to_string(&file) {
+        let pid = pid.trim();
+        if !pid.is_empty() && pid != std::process::id().to_string() && Command::new("kill").args(["-0", pid]).status().map(|s| s.success()).unwrap_or(false) {
+            return false;
+        }
+    }
+    std::fs::write(&file, std::process::id().to_string()).is_ok()
+}
+
+// ---------------------------------------------------------------- дочерние процессы
+
+/// Привязывает процесс туннеля к жизни программы. На Windows это «задание», которое система закрывает
+/// вместе с программой, как бы та ни завершилась; иначе осиротевший ssh держал бы локальный порт.
+#[cfg(windows)]
+pub fn tie_to_us(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::JobObjects::*;
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
+        h as usize
+    });
+    unsafe {
+        AssignProcessToJobObject(job as _, child.as_raw_handle() as _);
+    }
+}
+
+/// На Linux и macOS туннели закрываются при выходе из программы; отдельной привязки пока нет.
+#[cfg(not(windows))]
+pub fn tie_to_us(_child: &Child) {}
+
+// ---------------------------------------------------------------- где лежат настройки
+
+/// Файл настроек: `vmtray.json` рядом с программой, если он там есть (переносной вариант),
+/// иначе - в папке настроек пользователя.
+pub fn config_file() -> PathBuf {
+    let beside = own_exe().with_file_name("vmtray.json");
+    if beside.is_file() {
+        return beside;
+    }
+    let dir = if cfg!(windows) {
+        PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("VmTray")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/VmTray")
+    } else {
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")).join("vmtray")
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("vmtray.json")
+}
+
+// ---------------------------------------------------------------- время
+
+/// Местное время «ЧЧ:ММ:СС» для строки «Проверено в …».
+#[cfg(windows)]
+pub fn clock() -> String {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    let mut t = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(not(windows))]
+pub fn clock() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&now, &mut tm) };
+    format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+}

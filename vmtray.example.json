@@ -1,0 +1,56 @@
+{
+  // VmTray settings. Lines starting with // are comments.
+  // After editing choose "Reload settings" in the tray menu.
+
+  // Poll period in seconds (10-600) and the name shown in the tooltip
+  "refresh": 30,
+  "title": "VmTray",
+
+  // Optional: full path to the browser used for SOCKS tunnels.
+  // Without it the first one found is used (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox).
+  // "browser": "C:/Program Files/Mozilla Firefox/firefox.exe",
+
+  // SSH keys: a name and a path. Machines refer to a key by name in "identity".
+  "keys": {
+    "work": "~/.ssh/id_ed25519"
+  },
+
+  "machines": {
+
+    "dev": {
+      "label": "Dev server",
+      "host": "10.0.0.15",
+      "port": 22,
+      "user": "admin",
+      "identity": "work",
+      "docker": true,
+
+      "services": {
+        // unit + interface: VmTray shows off / connecting / on and runs "sudo systemctl start|stop"
+        "vpn": { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" },
+
+        // custom commands; write sudo where it is needed, as in a terminal
+        "mesh": {
+          "label": "NetBird",
+          "systemctl": "netbird",
+          "iface": "wt0",
+          "toggle": { "on": "netbird up", "off": "netbird down" }
+        },
+
+        // short form for a plain systemd unit
+        "nginx": "unit:nginx"
+      },
+
+      "tunnels": {
+        // port forward: http://localhost:8080/admin -> 10.0.5.1:80 as seen from the machine
+        "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
+
+        // SOCKS proxy: a browser in a separate profile, everything goes through the machine
+        "wiki": { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com", "requires": ["vpn"] }
+      }
+    },
+
+    // a machine this computer cannot reach directly: connect through "dev"
+    "web1": { "label": "Web 1", "host": "10.0.0.21", "user": "deploy", "identity": "work", "jump": "dev", "docker": true }
+  }
+}

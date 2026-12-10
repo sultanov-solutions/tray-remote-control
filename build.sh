@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Builds VmTray inside the RUST_BUILDER container (see docker/) on a remote machine: sources go
+# there over ssh, results come back into ./dist. The machine you edit on does not need Rust.
+#
+#   ./build.sh user@host            build for Windows (dist/vmtray.exe)
+#   ./build.sh user@host linux      build for Linux   (dist/vmtray-linux-x86_64)
+#   ./build.sh user@host check      cargo clippy
+#   ./build.sh user@host test       cargo test
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")"
+
+HOST="${1:?where does the build container run? usage: ./build.sh user@host}"
+WHAT="${2:-windows}"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=8 $HOST"
+IN="docker exec -i RUST_BUILDER sh -c"
+
+tar -cf - --exclude=./target --exclude=./dist . |
+    $SSH "$IN 'mkdir -p /work/vmtray && cd /work/vmtray && find . -mindepth 1 -delete && tar -xf -'"
+
+case "$WHAT" in
+    windows) TARGET=x86_64-pc-windows-gnu;    FILE=vmtray.exe; OUT=vmtray.exe ;;
+    linux)   TARGET=x86_64-unknown-linux-gnu; FILE=vmtray;     OUT=vmtray-linux-x86_64 ;;
+    test)
+        $SSH "$IN 'cd /work/vmtray && cargo test --color never 2>&1'"
+        exit 0 ;;
+    check)
+        $SSH "$IN 'cd /work/vmtray && cargo clippy --target x86_64-pc-windows-gnu --color never 2>&1'"
+        exit 0 ;;
+    *) echo "unknown target: $WHAT"; exit 2 ;;
+esac
+
+$SSH "$IN 'cd /work/vmtray && cargo build --release --target $TARGET --color never 2>&1'"
+mkdir -p dist
+$SSH "docker exec RUST_BUILDER cat /work/target/$TARGET/release/$FILE" > "dist/$OUT"
+ls -l "dist/$OUT"

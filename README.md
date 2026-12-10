@@ -1,0 +1,156 @@
+# VmTray
+
+A tiny tray app that controls your remote Linux machines over plain SSH: see what is up, toggle
+services, open tunnels in one click, manage Docker containers, jump into a terminal.
+
+It lives in the system tray, takes about **3–4 MB of RAM**, ships as a **single ~700 KB file** and
+needs **nothing installed on the servers** — if you can `ssh` into a box, VmTray can manage it.
+
+> Русская версия описания: [README.ru.md](README.ru.md)
+
+## What it does
+
+- **Tray icon** with the number of machines online; turns amber or red when something is wrong.
+- **One menu entry per machine**: OS, CPU, memory, disk, uptime, address.
+- **Services** (VPN clients, any systemd unit): current state and the action that makes sense now.
+  State is read from the unit *and* from the network interface the service creates, so
+  "connecting" is told apart from "connected".
+- **Tunnels**: a port forward that opens a page in your browser, or a SOCKS proxy that launches a
+  browser in a separate profile where all traffic goes through the machine.
+- **Docker containers**: list, start / stop / restart, a shell inside the container, live logs.
+- **Jump hosts**: reach machines your computer cannot see directly through one that can.
+- **Shutdown / reboot** with confirmation. If `sudo` needs a password, VmTray opens a terminal
+  window and lets `sudo` ask for it — the app never sees or stores the password.
+- **Notifications** when a machine goes away or comes back and when an action finishes.
+
+## How it works
+
+VmTray listens on nothing and opens no ports. Every N seconds it runs **one** command on each
+machine through your system `ssh` client; that command prints system facts, interfaces, unit
+states and (optionally) the container list. Actions are ordinary commands too: `systemctl`,
+`docker`, or whatever you put into a service's `toggle`.
+
+Everything from the configuration file that ends up on a command line is validated when the file
+is loaded (names, hosts, ports, URLs, commands). From the machines' answers only container names
+are ever used in commands, and they are checked against a strict pattern.
+
+## Install
+
+Download the archive for your system from [Releases](../../releases), unpack and run `vmtray`.
+
+- **Windows 10/11** — OpenSSH client is built in. Nothing else is needed.
+- **Linux** — needs `ssh`, GTK 3 and an AppIndicator library (`libayatana-appindicator3`).
+  KDE, XFCE, Cinnamon and MATE show tray icons out of the box. **GNOME** needs the
+  *AppIndicator and KStatusNotifierItem Support* extension (enabled by default on Ubuntu).
+- **macOS** — the icon appears in the menu bar. The binary is not signed, so the first launch
+  needs *Open* from the context menu.
+
+Your key must log in **without prompts** (`ssh user@host` just works). A key with a passphrase has
+to be loaded into `ssh-agent`.
+
+## Configuration
+
+Settings live in `vmtray.json`. VmTray looks for it next to the executable first (portable mode),
+then in the per-user config directory:
+
+| System  | Path |
+|---------|------|
+| Windows | `%APPDATA%\VmTray\vmtray.json` |
+| Linux   | `~/.config/vmtray/vmtray.json` |
+| macOS   | `~/Library/Application Support/VmTray/vmtray.json` |
+
+The file is created with a commented template on first start. *Settings…* in the menu opens it in
+an editor, *Reload settings* applies the changes. Lines starting with `//` are comments.
+See [vmtray.example.json](vmtray.example.json) for a complete example.
+
+```json
+{
+  "refresh": 30,
+  "keys": { "work": "~/.ssh/id_ed25519" },
+  "machines": {
+    "dev": {
+      "label": "Dev server",
+      "host": "10.0.0.15",
+      "user": "admin",
+      "identity": "work",
+      "docker": true,
+      "services": {
+        "vpn":  { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" },
+        "mesh": { "label": "NetBird", "systemctl": "netbird", "iface": "wt0",
+                  "toggle": { "on": "netbird up", "off": "netbird down" } }
+      },
+      "tunnels": {
+        "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
+        "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+      }
+    },
+    "web1": { "host": "10.0.0.21", "user": "deploy", "jump": "dev" }
+  }
+}
+```
+
+### Machine
+
+| Key | Meaning |
+|-----|---------|
+| `host`, `user` | required |
+| `label` | name in the menu (defaults to the machine's key) |
+| `port` | SSH port, 22 by default |
+| `identity` | a name from `keys`, or a path to a private key; empty — let `ssh` choose |
+| `jump` | key of another machine to connect through |
+| `docker` | `true` to show and manage containers (the user must be in the `docker` group) |
+
+### Service
+
+| Key | Meaning |
+|-----|---------|
+| `systemctl` | systemd unit — tells whether the service is running |
+| `iface` | network interface the service creates: missing — off, no address — connecting, has address — on |
+| `toggle.on`, `toggle.off` | commands to switch it; default is `sudo systemctl start/stop <unit>` |
+| `type` | shortcut instead of the keys above: `netbird`, `kerio`, `unit:NAME` or `unit:NAME:IFACE` |
+
+At least one of `systemctl` / `iface` is required. Write `sudo` where it is needed, as you would
+in a terminal: VmTray tries without a password first and opens a terminal prompt otherwise.
+Commands may not contain quotes, `%` or backticks — put anything complex into a script on the
+machine and call it.
+
+If VmTray itself reaches the machine through the interface of a service, switching that service
+off would lock you out — the confirmation says so explicitly.
+
+### Tunnel
+
+| Key | Meaning |
+|-----|---------|
+| `port` | local port (1024+), bound to `127.0.0.1` only |
+| `to` | port forward: `host:port` as seen **from the machine** |
+| `path` | page to open, e.g. `/admin`; `http://localhost:<port>` is added automatically |
+| `https` | `true` if the far side speaks HTTPS |
+| `type: "socks"` + `url` | SOCKS proxy instead of a forward; `url` is the real site address |
+| `requires` | services that must be on, otherwise the entry is greyed out |
+| `browser`, `profile` | optional: a specific browser executable / profile directory name |
+
+## Build
+
+```sh
+cargo build --release
+```
+
+Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev`. The [docker](docker) folder
+has a ready build container (Linux and Windows targets) and `build.sh` drives it over SSH, so the
+machine you edit on does not need Rust at all.
+
+```sh
+cargo test                      # config validation, answer parsing, menu logic
+vmtray --selftest vmtray.json saved-answer.txt   # dumps the menu as text, no window, no network
+```
+
+## Status
+
+Early release. Developed and tested on Windows 10. The Linux build compiles and passes the tests
+but has not been tried on a real desktop yet; macOS has not been tried at all - both need
+testers. The interface is in Russian for now; translations and a settings window are next.
+Issues and pull requests are welcome.
+
+## License
+
+[MIT](LICENSE)

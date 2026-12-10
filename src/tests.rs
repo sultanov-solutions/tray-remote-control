@@ -1,0 +1,151 @@
+//! Проверки разбора настроек и ответа машины: то, что защищает командные строки от лишнего.
+
+use crate::config::Config;
+use crate::model::{self, MState};
+use crate::poll::{self, SvcState};
+
+fn load(json: &str) -> Config {
+    let file = std::env::temp_dir().join(format!("vmtray-test-{}-{:?}.json", std::process::id(), std::thread::current().id()));
+    std::fs::write(&file, json).unwrap();
+    let c = Config::load(&file, false);
+    let _ = std::fs::remove_file(&file);
+    c
+}
+
+const GOOD: &str = r#"{
+  // комментарий
+  "refresh": 5,
+  "machines": {
+    "dev": {
+      "label": "Dev server", "host": "10.0.0.15", "user": "admin", "docker": true,
+      "services": {
+        "vpn":  { "label": "VPN", "systemctl": "wg-quick@wg0", "iface": "wg0" },
+        "mesh": { "label": "Mesh", "systemctl": "netbird", "iface": "wt0", "toggle": { "on": "netbird up", "off": "sudo netbird down" } },
+        "dock": "unit:docker"
+      },
+      "tunnels": {
+        "admin": { "label": "Admin", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
+        "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+      }
+    },
+    "web1": { "host": "10.0.0.21", "user": "deploy", "jump": "dev" }
+  }
+}"#;
+
+#[test]
+fn good_config_loads() {
+    let c = load(GOOD);
+    assert!(c.problems.is_empty(), "{:?}", c.problems);
+    assert_eq!(c.refresh, 10, "период опроса не короче 10 секунд");
+    assert_eq!(c.machines.len(), 2);
+    let dev = &c.machines[0];
+    assert_eq!(dev.services.len(), 3);
+    assert_eq!(dev.services[0].on, "{SUDO} systemctl start wg-quick@wg0");
+    assert_eq!(dev.services[1].off, "{SUDO} netbird down", "sudo из настроек заменяется меткой");
+    assert_eq!(dev.tunnels[0].url, "http://localhost:8080/admin");
+    assert_eq!(c.machines[1].jump, "dev");
+}
+
+#[test]
+fn dangerous_values_are_rejected() {
+    let bad = [
+        r#""host": "1.2.3.4 -oProxyCommand=calc", "user": "a""#,
+        r#""host": "h", "user": "a b""#,
+        r#""host": "h", "user": "u", "services": { "x": { "systemctl": "--version" } }"#,
+        r#""host": "h", "user": "u", "services": { "x": { "systemctl": "a", "toggle": { "on": "sh -c 'rm -rf /'", "off": "true" } } }"#,
+        r#""host": "h", "user": "u", "services": { "x": { "systemctl": "a", "toggle": { "on": "echo \" & calc", "off": "true" } } }"#,
+        r#""host": "h", "user": "u", "services": { "x": { "toggle": { "on": "a", "off": "b" } } }"#,
+        r#""host": "h", "user": "u", "tunnels": { "t": { "type": "socks", "port": 80, "url": "https://example.com" } }"#,
+        r#""host": "h", "user": "u", "tunnels": { "t": { "port": 5000, "to": "10.0.0.1:80", "url": "http://evil.example.com/" } }"#,
+        r#""host": "h", "user": "u", "tunnels": { "t": { "type": "socks", "port": 5001, "url": "https://example.com/\" --flag \"" } }"#,
+        r#""host": "h", "user": "u", "tunnels": { "t": { "port": 5002, "to": "10.0.0.1;id:80" } }"#,
+        r#""host": "h", "user": "u", "tunnels": { "t": { "port": 5003, "to": "10.0.0.1:80", "path": "/a\" & calc" } }"#,
+    ];
+    for body in bad {
+        let c = load(&format!("{{ \"machines\": {{ \"m\": {{ {body} }} }} }}"));
+        assert!(!c.problems.is_empty(), "должно быть замечание: {body}");
+        let m = c.machines.first();
+        assert!(m.map(|m| m.services.is_empty() && m.tunnels.is_empty()).unwrap_or(true), "опасная запись не должна пройти: {body}");
+    }
+    assert!(load("{ \"machines\": { \"bad name!\": { \"host\": \"h\", \"user\": \"u\" } } }").machines.is_empty());
+    assert!(!load("{ \"machines\": { \"a\": { \"host\": \"h\" \"user\": \"u\" } } }").problems.is_empty(), "сломанная разметка - замечание, а не падение");
+}
+
+const ANSWER: &str = "@@host
+devbox
+@@cpu
+2
+cpu  180598 44 102236 3009975 23956 0 44253 0 0 0
+1.96 1.55 1.22 1/778 139325
+17603.72 30099.75
+@@mem
+MemTotal:        8132532 kB
+MemFree:          874664 kB
+MemAvailable:    4212584 kB
+@@disk
+Filesystem     1024-blocks     Used Available Capacity Mounted on
+/dev/sda2        103017920 42112088  56380884      43% /
+@@os
+PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"
+@@conn 10.0.0.2 64441 10.0.0.15 22
+@@addr
+1: lo    inet 127.0.0.1/8 scope host lo
+2: eth0    inet 10.0.0.15/24 brd 10.0.0.255 scope global eth0
+20: wt0    inet 100.96.1.2/16 brd 100.96.255.255 scope global wt0
+@@links
+eth0
+lo
+wg0
+wt0
+@@units
+active
+active
+inactive
+@@docker
+{\"Names\":\"web\",\"Image\":\"nginx\",\"State\":\"running\",\"Status\":\"Up 5 hours\"}
+{\"Names\":\"bad;rm -rf\",\"Image\":\"x\",\"State\":\"running\",\"Status\":\"Up\"}
+{\"Names\":\"old\",\"Image\":\"redis\",\"State\":\"exited\",\"Status\":\"Exited (0) 5 weeks ago\"}
+@@rc 0
+@@end
+";
+
+#[test]
+fn answer_is_parsed() {
+    let c = load(GOOD);
+    let dev = &c.machines[0];
+    let st = poll::parse(ANSWER, dev, None).expect("ответ должен разобраться");
+    assert_eq!(st.name, "devbox");
+    assert_eq!(st.cpus, 2);
+    assert_eq!(st.os, "Ubuntu 24.04.5 LTS");
+    assert_eq!(st.via_iface, "eth0");
+    assert_eq!(st.root_used_pct, Some(43));
+    assert_eq!(st.services["vpn"].state, SvcState::Starting, "интерфейс есть, адреса нет");
+    assert_eq!(st.services["mesh"].state, SvcState::On);
+    assert_eq!(st.services["mesh"].ip, "100.96.1.2");
+    assert_eq!(st.services["dock"].state, SvcState::Off);
+    let names: Vec<&str> = st.containers.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["web", "old"], "имя с лишними знаками отброшено, работающие идут первыми");
+    assert!(poll::parse("Welcome to Ubuntu", dev, None).is_none());
+}
+
+#[test]
+fn menu_follows_state() {
+    let c = load(GOOD);
+    let dev = &c.machines[0];
+    let mut states = vec![MState { answered: true, status: poll::parse(ANSWER, dev, None), ..Default::default() }, MState::default()];
+    let mut text = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+    assert!(text.contains("Dev server · devbox — работает"), "{text}");
+    assert!(text.contains("Admin: открыть страницу  (сначала включите: VPN)  [недоступно]"), "{text}");
+    assert!(text.contains("Mesh: включён (100.96.1.2)  →  выключить…"), "{text}");
+    assert!(text.contains("Контейнеры Docker: работает 1 из 2"), "{text}");
+    assert_eq!(model::badge(&c, &states).1, ".", "вторая машина ещё не ответила");
+    states[1].answered = true;
+    states[1].error = "машина не отвечает".into();
+    assert_eq!(model::badge(&c, &states).1, "1");
+    assert_eq!(model::cores(1), "1 ядро");
+    assert_eq!(model::cores(3), "3 ядра");
+    assert_eq!(model::cores(11), "11 ядер");
+    assert_eq!(model::num(3.0), "3");
+    assert_eq!(model::num(3.84), "3,8");
+}

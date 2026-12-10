@@ -1,0 +1,5 @@
+/target
+/dist
+# personal settings never belong in the repository
+vmtray.json
+*.menu.txt

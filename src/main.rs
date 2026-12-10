@@ -1,0 +1,746 @@
+// VmTray: значок в трее для управления машинами по SSH - службы, туннели, контейнеры.
+//
+// Программа ничего не слушает и портов не открывает: раз в N секунд выполняет на каждой машине
+// одну команду по ssh, а по щелчку в меню - соответствующее действие. На машины ничего ставить
+// не нужно. Вся связь идёт в фоновых потоках; состояние меняется только в главном потоке, куда
+// результаты приходят как события.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod config;
+mod icon;
+mod menu;
+mod model;
+mod platform;
+mod poll;
+mod ssh;
+#[cfg(test)]
+mod tests;
+
+use config::{Config, Machine, Tunnel};
+use model::MState;
+use poll::SvcState;
+use std::collections::HashMap;
+use std::io::Read;
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tao::event::{Event, StartCause};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tray_icon::menu::MenuEvent;
+use tray_icon::{TrayIcon, TrayIconBuilder};
+
+const TICK: Duration = Duration::from_secs(3);
+
+enum UserEvent {
+    Menu(MenuEvent),
+    /// Ответ машины на опрос. `gen` - поколение настроек: ответы на старые настройки отбрасываются.
+    Poll { idx: usize, gen: u64, out: ssh::Output },
+    Done(Done),
+    Tunnel { key: String, gen: u64, problem: Option<String> },
+}
+
+/// Итог действия со службой, питанием или контейнером.
+struct Done {
+    idx: usize,
+    gen: u64,
+    ok_text: String,
+    out: ssh::Output,
+    /// Сценарий для окна с запросом пароля sudo, если без пароля не вышло.
+    script: Option<String>,
+    /// `Some(reboot)` - это выключение или перезагрузка.
+    power: Option<bool>,
+    /// Действие выключает сеть, через которую программа ходит на машину.
+    lockout: bool,
+}
+
+/// Времена, от которых зависит расписание опроса машины.
+struct Timing {
+    last_refresh: Instant,
+    fast_until: Instant,
+    down_until: Instant,
+    saw_down: bool,
+}
+
+struct TunnelRun {
+    child: Arc<Mutex<Option<Child>>>,
+    label: String,
+    machine: String,
+    up: bool,
+}
+
+struct App {
+    cfg: Config,
+    cfg_file: PathBuf,
+    ssh_cfg: PathBuf,
+    start_problem: String,
+    gen: u64,
+    states: Vec<MState>,
+    timing: Vec<Timing>,
+    tunnels: HashMap<String, TunnelRun>,
+    view: menu::View,
+    tray: Option<TrayIcon>,
+    shown_badge: String,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+fn notify(title: &str, text: &str) {
+    let _ = notify_rust::Notification::new().appname("VmTray").summary(title).body(text).show();
+}
+
+fn port_open(port: u16) -> bool {
+    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(400)).is_ok()
+}
+
+fn kill(slot: &Arc<Mutex<Option<Child>>>) {
+    if let Ok(mut g) = slot.lock() {
+        if let Some(mut c) = g.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+impl App {
+    fn new(proxy: EventLoopProxy<UserEvent>) -> App {
+        let mut app = App {
+            cfg: Config::default(),
+            cfg_file: platform::config_file(),
+            ssh_cfg: ssh::config_path(),
+            start_problem: String::new(),
+            gen: 0,
+            states: Vec::new(),
+            timing: Vec::new(),
+            tunnels: HashMap::new(),
+            view: menu::View::default(),
+            tray: None,
+            shown_badge: String::new(),
+            proxy,
+        };
+        app.load();
+        app
+    }
+
+    /// Читает настройки заново. Открытые туннели закрываются: их машины могли измениться.
+    fn load(&mut self) {
+        for t in self.tunnels.values() {
+            kill(&t.child);
+        }
+        self.tunnels.clear();
+        self.gen += 1;
+        self.cfg = Config::load(&self.cfg_file, true);
+        self.start_problem = match ssh::write_config(&self.cfg) {
+            Ok(f) => {
+                self.ssh_cfg = f;
+                String::new()
+            }
+            Err(e) => format!("не удалось записать настройки ssh: {e}"),
+        };
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
+        self.states = self.cfg.machines.iter().map(|_| MState::default()).collect();
+        self.timing = self.cfg.machines.iter().map(|_| Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false }).collect();
+    }
+
+    // -------------------------------------------------------------- показ
+
+    fn render(&mut self) {
+        let open: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.up).map(|(k, _)| k.clone()).collect();
+        let starting: Vec<String> = self.tunnels.iter().filter(|(_, t)| !t.up).map(|(k, _)| k.clone()).collect();
+        let mut items = model::build(&self.cfg, &self.states, &open, &starting, platform::autostart_enabled());
+        if !self.start_problem.is_empty() {
+            items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
+        }
+        let rebuilt = self.view.apply(&items);
+        let (color, sign) = model::badge(&self.cfg, &self.states);
+        let tip = if self.cfg.machines.is_empty() {
+            format!("{}: машины не заданы", self.cfg.title)
+        } else if self.states.iter().any(|s| !s.answered) {
+            format!("{}: проверка…", self.cfg.title)
+        } else {
+            model::summary(&self.cfg, &self.states)
+        };
+        let badge = format!("{}{}{}{sign}{tip}", color.0, color.1, color.2);
+        match &self.tray {
+            None => {
+                let menu = rebuilt.unwrap_or_default();
+                self.tray = TrayIconBuilder::new()
+                    .with_menu(Box::new(menu))
+                    .with_menu_on_left_click(true)
+                    .with_tooltip(&tip)
+                    .with_icon(icon::badge(color, &sign))
+                    .build()
+                    .ok();
+                self.shown_badge = badge;
+            }
+            Some(tray) => {
+                if let Some(menu) = rebuilt {
+                    tray.set_menu(Some(Box::new(menu)));
+                }
+                if badge != self.shown_badge {
+                    let _ = tray.set_icon(Some(icon::badge(color, &sign)));
+                    let _ = tray.set_tooltip(Some(&tip));
+                    self.shown_badge = badge;
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- опрос
+
+    fn tick(&mut self) {
+        let now = Instant::now();
+        for i in 0..self.cfg.machines.len() {
+            let period = if now < self.timing[i].fast_until { TICK } else { Duration::from_secs(self.cfg.refresh) };
+            if now.duration_since(self.timing[i].last_refresh) >= period {
+                self.refresh(i);
+            }
+        }
+        self.prune_tunnels();
+    }
+
+    /// Один запрос состояния на машину одновременно; ssh работает в фоне.
+    fn refresh(&mut self, i: usize) {
+        if self.states[i].refreshing {
+            return;
+        }
+        let m = &self.cfg.machines[i];
+        let Some(args) = ssh::script_args(&self.ssh_cfg, m, &poll::script(m)) else { return };
+        self.states[i].refreshing = true;
+        self.timing[i].last_refresh = Instant::now();
+        let (proxy, gen) = (self.proxy.clone(), self.gen);
+        std::thread::spawn(move || {
+            let out = ssh::run(&args, Duration::from_secs(25));
+            let _ = proxy.send_event(UserEvent::Poll { idx: i, gen, out });
+        });
+    }
+
+    fn on_poll(&mut self, i: usize, out: ssh::Output) {
+        let m = &self.cfg.machines[i];
+        let parsed = poll::parse(&out.out, m, self.states[i].status.as_ref());
+        let (s, t) = (&mut self.states[i], &mut self.timing[i]);
+        s.refreshing = false;
+        t.last_refresh = Instant::now();
+        let was_error = !s.error.is_empty();
+        match parsed {
+            Some(st) => {
+                s.error.clear();
+                s.status = Some(st);
+                s.last_ok = platform::clock();
+                // после нашей команды машина ещё несколько секунд отвечает: пометку снимаем, только когда
+                // она успела пропасть и вернуться, либо так и не пропала за отведённое время
+                if !s.down_note.is_empty() && (t.saw_down || Instant::now() > t.down_until) {
+                    s.down_note.clear();
+                }
+                if was_error && s.answered {
+                    notify(&m.label, "Снова на связи");
+                }
+            }
+            None => {
+                let err = if !out.err.is_empty() {
+                    ssh::explain(&out.err)
+                } else if !out.out.trim().is_empty() {
+                    format!("непонятный ответ машины: {}", ssh::first_line(&out.out))
+                } else {
+                    format!("вход не удался, код {}", out.code)
+                };
+                if !was_error && s.down_note.is_empty() {
+                    notify(&format!("{}: нет связи", m.label), &err);
+                }
+                if !s.down_note.is_empty() {
+                    t.saw_down = true;
+                    if s.down_note == "выключается" {
+                        s.down_note = "выключена".into();
+                    }
+                }
+                s.error = err;
+            }
+        }
+        s.answered = true;
+        self.render();
+    }
+
+    // -------------------------------------------------------------- действия
+
+    /// Сценарий на машине в фоне: сначала без вопросов (`sudo -n`).
+    fn run_action(&mut self, i: usize, script: String, ok_text: String, power: Option<bool>, lockout: bool) {
+        let m = &self.cfg.machines[i];
+        let Some(args) = ssh::script_args(&self.ssh_cfg, m, &script.replace("{SUDO}", "sudo -n")) else { return };
+        self.states[i].busy = true;
+        self.render();
+        let (proxy, gen) = (self.proxy.clone(), self.gen);
+        std::thread::spawn(move || {
+            let out = ssh::run(&args, Duration::from_secs(120));
+            let _ = proxy.send_event(UserEvent::Done(Done { idx: i, gen, ok_text, out, script: Some(script), power, lockout }));
+        });
+    }
+
+    fn on_done(&mut self, d: Done) {
+        let i = d.idx;
+        let label = self.cfg.machines[i].label.clone();
+        let e = d.out.err.to_lowercase();
+        let need_sudo = d.out.code != 0 && (e.contains("password is required") || e.contains("a terminal is required"));
+        let ssh_failed = d.out.code == 255 || d.out.code < 0;
+        let dropped = ssh_failed && (ssh::connection_dropped(&d.out.err) || d.out.err.is_empty());
+        self.states[i].busy = false;
+        self.timing[i].fast_until = Instant::now() + Duration::from_secs(60); // минуту следим за машиной чаще
+
+        if need_sudo {
+            // машина требует пароль: открываем окно терминала, где sudo спросит его сам
+            if let Some(script) = &d.script {
+                let m = &self.cfg.machines[i];
+                let args = vec![
+                    ssh::exe().display().to_string(),
+                    "-F".into(),
+                    self.ssh_cfg.display().to_string(),
+                    "-t".into(),
+                    m.alias(),
+                    format!("sh -c 'export LC_ALL=C; {}'", script.replace("{SUDO}", "sudo")),
+                ];
+                match platform::terminal(&format!("{} sudo", m.alias()), &args) {
+                    Ok(()) => notify(&label, "Нужен пароль sudo: введите его в открывшемся окне. Программа пароль не видит и не хранит."),
+                    Err(err) => notify(&label, &format!("Не удалось открыть окно для пароля sudo: {err}")),
+                }
+            }
+        } else if d.out.code == 0 || (dropped && (d.power.is_some() || d.lockout)) {
+            // связь оборвалась раньше ответа - при выключении это и есть успех
+            if let Some(reboot) = d.power {
+                self.states[i].down_note = if reboot { "перезагружается" } else { "выключается" }.into();
+                self.timing[i].saw_down = false;
+                self.timing[i].down_until = Instant::now() + Duration::from_secs(120);
+            }
+            let text = if d.out.code == 0 { d.ok_text } else { "Команда отправлена, связь с машиной оборвалась".into() };
+            notify(&format!("Готово · {label}"), &text);
+        } else {
+            let raw = if d.out.err.is_empty() { d.out.out.trim().to_string() } else { d.out.err.clone() };
+            let text = if raw.is_empty() { format!("команда завершилась с кодом {}", d.out.code) } else { ssh::explain(&raw) };
+            notify(&format!("Не получилось · {label}"), &text);
+        }
+        self.refresh(i);
+        self.render();
+    }
+
+    fn power(&mut self, i: usize, reboot: bool) {
+        let (m, s) = (&self.cfg.machines[i], &self.states[i]);
+        if s.busy || !s.online() {
+            return;
+        }
+        let question = if reboot {
+            format!("Перезагрузить {}?\n\nМашина будет недоступна около минуты, все соединения с ней оборвутся.", m.label)
+        } else {
+            format!("Выключить {}?\n\nСистема завершит работу штатно, все службы в ней остановятся.\n\nВключить машину обратно из этой программы НЕЛЬЗЯ: она управляется только по SSH.", m.label)
+        };
+        if !platform::confirm(&format!("{} · {}", self.cfg.title, m.label), &question, !reboot) {
+            return;
+        }
+        let key = m.id.clone();
+        self.close_tunnels_of(&key);
+        let (script, text) = if reboot { ("{SUDO} systemctl reboot", "Машина перезагружается") } else { ("{SUDO} systemctl poweroff", "Машина выключается") };
+        self.run_action(i, script.into(), text.into(), Some(reboot), false);
+    }
+
+    fn service(&mut self, i: usize, id: &str) {
+        let (m, s) = (&self.cfg.machines[i], &self.states[i]);
+        let Some(svc) = m.services.iter().find(|x| x.id == id) else { return };
+        let Some((state, _)) = model::svc_state(s, svc) else { return };
+        if s.busy || !s.online() {
+            return;
+        }
+        let on = state == SvcState::Off;
+        let via = s.status.as_ref().map(|st| st.via_iface.as_str()).unwrap_or("");
+        let lockout = !on && !svc.iface.is_empty() && svc.iface == via;
+        if !on {
+            let question = if lockout {
+                format!(
+                    "Выключить {} на {}?\n\nЭта программа ходит на {} именно через сеть этой службы ({}). После выключения связь пропадёт, и включить службу обратно отсюда будет НЕЛЬЗЯ - только с консоли машины или по другому адресу.\n\nТочно выключить?",
+                    svc.label, m.label, m.label, svc.iface
+                )
+            } else {
+                format!("Выключить {} на {}?\n\nСоединения и туннели, которые идут через эту службу, оборвутся. Включить обратно можно здесь же.", svc.label, m.label)
+            };
+            if !platform::confirm(&format!("{} · {}", self.cfg.title, m.label), &question, lockout) {
+                return;
+            }
+        }
+        let script = if on { svc.on.clone() } else { svc.off.clone() };
+        let text = format!("{}: {}", svc.label, if on { "включён" } else { "выключен" });
+        self.run_action(i, script, text, None, lockout);
+    }
+
+    fn container(&mut self, i: usize, verb: &str, name: &str) {
+        let (m, s) = (&self.cfg.machines[i], &self.states[i]);
+        // имя пришло от машины: в командную строку идёт только то, что есть в её же списке и прошло проверку
+        let Some(c) = s.status.as_ref().and_then(|st| st.containers.as_ref()).and_then(|l| l.iter().find(|c| c.name == name)) else { return };
+        if !config::safe_container(name) || !s.online() {
+            return;
+        }
+        let title = format!("{} · {}", self.cfg.title, m.label);
+        match verb {
+            "shell" | "logs" => {
+                let remote = if verb == "logs" {
+                    format!("docker logs --tail 200 -f {name}")
+                } else {
+                    // постоянная строка для оболочки ВНУТРИ контейнера: bash, если он там есть, иначе sh
+                    format!("docker exec -it {name} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'")
+                };
+                let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote];
+                if let Err(e) = platform::terminal(&format!("{} {name}", m.alias()), &args) {
+                    notify("Не удалось открыть терминал", &e.to_string());
+                }
+            }
+            "start" | "stop" | "restart" => {
+                if s.busy {
+                    return;
+                }
+                let question = match verb {
+                    "stop" => Some(format!("Остановить контейнер {name} на {}?\n\nВсё, что в нём работает, станет недоступно.", m.label)),
+                    "restart" => Some(format!("Перезапустить контейнер {name} на {}?\n\nОн будет недоступен несколько секунд.", m.label)),
+                    _ => None,
+                };
+                if let Some(q) = question {
+                    if !platform::confirm(&title, &q, false) {
+                        return;
+                    }
+                }
+                let real = if verb == "start" && c.state == "paused" { "unpause" } else { verb };
+                let done = match verb {
+                    "start" => "запущен",
+                    "stop" => "остановлен",
+                    _ => "перезапущен",
+                };
+                let args = ssh::command_args(&self.ssh_cfg, m, &format!("docker {real} {name}"));
+                let ok_text = format!("Контейнер {name} {done}");
+                self.states[i].busy = true;
+                self.render();
+                let (proxy, gen) = (self.proxy.clone(), self.gen);
+                std::thread::spawn(move || {
+                    let out = ssh::run(&args, Duration::from_secs(120));
+                    let _ = proxy.send_event(UserEvent::Done(Done { idx: i, gen, ok_text, out, script: None, power: None, lockout: false }));
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn terminal(&mut self, i: usize) {
+        let m = &self.cfg.machines[i];
+        let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
+        if let Err(e) = platform::terminal(&m.alias(), &args) {
+            notify("Не удалось открыть терминал", &e.to_string());
+        }
+    }
+
+    // -------------------------------------------------------------- туннели
+
+    fn close_tunnels_of(&mut self, machine: &str) {
+        let keys: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.machine == machine).map(|(k, _)| k.clone()).collect();
+        for k in keys {
+            if let Some(t) = self.tunnels.remove(&k) {
+                kill(&t.child);
+            }
+        }
+    }
+
+    fn prune_tunnels(&mut self) {
+        let dead: Vec<String> = self
+            .tunnels
+            .iter()
+            .filter(|(_, t)| t.up && t.child.lock().map(|mut g| g.as_mut().map(|c| c.try_wait().map(|x| x.is_some()).unwrap_or(true)).unwrap_or(true)).unwrap_or(true))
+            .map(|(k, _)| k.clone())
+            .collect();
+        if dead.is_empty() {
+            return;
+        }
+        for k in dead {
+            if let Some(t) = self.tunnels.remove(&k) {
+                kill(&t.child);
+                notify(&t.label, "Туннель закрылся сам (пропала связь с машиной?)");
+            }
+        }
+        self.render();
+    }
+
+    /// Щелчок по пункту туннеля: открытый закрывается, закрытый открывается.
+    fn tunnel(&mut self, i: usize, id: &str) {
+        let m = &self.cfg.machines[i];
+        let Some(t) = m.tunnels.iter().find(|x| x.id == id) else { return };
+        let key = format!("{}/{}", m.id, t.id);
+        if let Some(run) = self.tunnels.remove(&key) {
+            kill(&run.child);
+            if run.up {
+                notify(&run.label, "Туннель закрыт");
+            }
+            self.render();
+            return;
+        }
+        let s = &self.states[i];
+        if !s.online() || s.busy || !model::missing(m, s, t).is_empty() {
+            return;
+        }
+        let forward = if t.socks { format!("127.0.0.1:{}", t.port) } else { format!("127.0.0.1:{}:{}:{}", t.port, t.remote_host, t.remote_port) };
+        let args: Vec<String> = [
+            "-F", &self.ssh_cfg.display().to_string(), "-N", "-T", if t.socks { "-D" } else { "-L" }, &forward,
+            "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", &m.alias(),
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        let slot = Arc::new(Mutex::new(None));
+        self.tunnels.insert(key.clone(), TunnelRun { child: slot.clone(), label: format!("{} · {}", t.label, m.label), machine: m.id.clone(), up: false });
+        let (proxy, gen, port) = (self.proxy.clone(), self.gen, t.port);
+        self.render();
+        // ssh без окна → ждём локальный порт → убеждаемся, что жив именно наш процесс
+        std::thread::spawn(move || {
+            let problem = (|| {
+                if port_open(port) {
+                    return Some(format!("локальный порт {port} уже занят другой программой"));
+                }
+                let mut cmd = Command::new(ssh::exe());
+                cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+                let child = match ssh::quiet(&mut cmd).spawn() {
+                    Ok(c) => c,
+                    Err(e) => return Some(format!("не удалось запустить ssh: {e}")),
+                };
+                platform::tie_to_us(&child);
+                *slot.lock().ok()? = Some(child);
+                for _ in 0..40 {
+                    let exited = {
+                        let mut g = slot.lock().ok()?;
+                        match g.as_mut() {
+                            None => return Some(String::new()), // отменили, пока поднимался
+                            Some(c) => c.try_wait().ok().flatten().is_some(),
+                        }
+                    };
+                    if exited {
+                        let mut err = String::new();
+                        if let Some(mut c) = slot.lock().ok()?.take() {
+                            if let Some(mut pipe) = c.stderr.take() {
+                                let _ = pipe.read_to_string(&mut err);
+                            }
+                        }
+                        return Some(ssh::explain(&err));
+                    }
+                    if port_open(port) {
+                        std::thread::sleep(Duration::from_millis(400)); // слушать должен наш ssh, а не чужой процесс
+                        let alive = slot.lock().ok()?.as_mut().map(|c| c.try_wait().ok().flatten().is_none()).unwrap_or(false);
+                        return if alive { None } else { Some("туннель сразу закрылся".into()) };
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                Some("туннель не поднялся за 20 секунд".into())
+            })();
+            let _ = proxy.send_event(UserEvent::Tunnel { key, gen, problem });
+        });
+    }
+
+    fn on_tunnel(&mut self, key: String, problem: Option<String>) {
+        let Some(run) = self.tunnels.get_mut(&key) else { return };
+        if let Some(p) = problem {
+            let label = run.label.clone();
+            if let Some(run) = self.tunnels.remove(&key) {
+                kill(&run.child);
+            }
+            if !p.is_empty() {
+                notify(&format!("{label}: не получилось"), &p);
+            }
+            self.render();
+            return;
+        }
+        run.up = true;
+        let label = run.label.clone();
+        let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| format!("{}/{}", m.id, t.id) == key).map(|t| (m, t)));
+        if let Some((m, t)) = found {
+            match open_page(&self.cfg, m, t) {
+                Ok(()) => notify(&label, if t.socks { "Прокси открыт, браузер запущен в отдельном профиле. Когда закончите - закройте туннель в меню." } else { "Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню." }),
+                Err(e) => notify(&label, &format!("Туннель открыт, но браузер не запустился: {e}")),
+            }
+        }
+        self.render();
+    }
+
+    // -------------------------------------------------------------- меню
+
+    /// Щелчок по пункту меню. Возвращает `true`, если нужно выйти.
+    fn on_menu(&mut self, id: &str) -> bool {
+        self.view.restore_check(id);
+        match id {
+            "quit" => return true,
+            "refresh" => {
+                for i in 0..self.cfg.machines.len() {
+                    self.refresh(i);
+                }
+                self.render();
+            }
+            "autostart" => {
+                if let Err(e) = platform::set_autostart(!platform::autostart_enabled()) {
+                    notify("Автозапуск", &e.to_string());
+                }
+                self.render();
+            }
+            "settings" => {
+                if let Err(e) = platform::edit(&self.cfg_file) {
+                    notify("Не удалось открыть настройки", &e.to_string());
+                }
+            }
+            "reload" => {
+                self.load();
+                self.render();
+                self.tick();
+            }
+            _ => {
+                // m:<номер машины>:<действие>[:<что>...]
+                let parts: Vec<&str> = id.splitn(4, ':').collect();
+                let (Some(&"m"), Some(i)) = (parts.first(), parts.get(1).and_then(|x| x.parse::<usize>().ok())) else { return false };
+                if i >= self.cfg.machines.len() {
+                    return false;
+                }
+                match (parts.get(2).copied(), parts.get(3).copied()) {
+                    (Some("stop"), _) => self.power(i, false),
+                    (Some("reboot"), _) => self.power(i, true),
+                    (Some("term"), _) => self.terminal(i),
+                    (Some("svc"), Some(svc)) => self.service(i, svc),
+                    (Some("tun"), Some(t)) => self.tunnel(i, t),
+                    (Some("ctr"), Some(rest)) => {
+                        if let Some((verb, name)) = rest.split_once(':') {
+                            self.container(i, verb, name);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
+    fn quit(&mut self) {
+        for t in self.tunnels.values() {
+            kill(&t.child);
+        }
+        self.tunnels.clear();
+        self.tray.take();
+    }
+}
+
+/// Открывает страницу туннеля: для проброса - обычная ссылка, для прокси - браузер в отдельном
+/// профиле, где все запросы (и имена сайтов) идут через прокси.
+fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
+    let preferred = if t.browser.is_empty() { &c.browser } else { &t.browser };
+    if !t.socks {
+        if t.browser.is_empty() {
+            return platform::open(&t.url);
+        }
+        let b = platform::browser(&t.browser).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("не найден браузер {}", t.browser)))?;
+        return Command::new(b.exe).arg(&t.url).spawn().map(|_| ());
+    }
+    let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "не найден подходящий браузер (Chrome, Edge, Brave, Firefox)"))?;
+    let name = if t.profile.is_empty() { format!("vmtray-{}-{}", m.id, t.id) } else { t.profile.clone() };
+    let dir = std::env::temp_dir().join(if b.firefox { format!("{name}-firefox") } else { name });
+    let mut cmd = Command::new(&b.exe);
+    if b.firefox {
+        // Firefox не принимает прокси из командной строки: настройки кладутся в отдельный профиль
+        std::fs::create_dir_all(&dir)?;
+        let prefs = format!(
+            "user_pref(\"network.proxy.type\", 1);\nuser_pref(\"network.proxy.socks\", \"127.0.0.1\");\nuser_pref(\"network.proxy.socks_port\", {});\nuser_pref(\"network.proxy.socks_version\", 5);\nuser_pref(\"network.proxy.socks_remote_dns\", true);\nuser_pref(\"network.proxy.no_proxies_on\", \"\");\nuser_pref(\"network.trr.mode\", 5);\n",
+            t.port
+        );
+        std::fs::write(dir.join("user.js"), prefs)?;
+        cmd.arg("-no-remote").arg("-profile").arg(&dir).arg(&t.url);
+    } else {
+        cmd.arg(format!("--user-data-dir={}", dir.display())).arg(format!("--proxy-server=socks5://127.0.0.1:{}", t.port)).arg(&t.url);
+    }
+    cmd.spawn().map(|_| ())
+}
+
+/// Самопроверка без окна и сети: читает файл настроек и сохранённый ответ машины на опрос, печатает
+/// рядом с ответом меню текстом, сценарий опроса и файл настроек ssh. Код: 0 - ответ хороший,
+/// 2 - ответ с ошибкой или мусор, 1 - сбой.
+fn selftest(cfg_file: &str, answer_file: &str) -> i32 {
+    let c = Config::load(std::path::Path::new(cfg_file), false);
+    let Ok(answer) = std::fs::read(answer_file) else { return 1 };
+    let answer = String::from_utf8_lossy(&answer);
+    let mut all_ok = true;
+    let states: Vec<MState> = c
+        .machines
+        .iter()
+        .map(|m| {
+            let mut s = MState { answered: true, ..Default::default() };
+            match poll::parse(&answer, m, None) {
+                Some(st) => {
+                    s.status = Some(st);
+                    s.last_ok = "12:00:00".into();
+                }
+                None => {
+                    s.error = format!("непонятный ответ машины: {}", ssh::first_line(&answer));
+                    all_ok = false;
+                }
+            }
+            s
+        })
+        .collect();
+    let mut out = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut out);
+    let ssh_cfg = ssh::config_path();
+    for m in &c.machines {
+        out.push_str(&format!("\n--- опрос {}\nssh {:?}\n", m.id, ssh::script_args(&ssh_cfg, m, &poll::script(m)).unwrap_or_default()));
+        for s in &m.services {
+            out.push_str(&format!("служба {}: on = {} | off = {}\n", s.id, s.on, s.off));
+        }
+    }
+    out.push_str(&format!("\n--- {}\n{}", ssh_cfg.display(), ssh::build_config(&c, &ssh_cfg)));
+    if std::fs::write(format!("{answer_file}.menu.txt"), out).is_err() {
+        return 1;
+    }
+    if all_ok {
+        0
+    } else {
+        2
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 4 && args[1] == "--selftest" {
+        std::process::exit(selftest(&args[2], &args[3]));
+    }
+    if !platform::single_instance() {
+        return;
+    }
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    // щелчки по пунктам меню приходят из другого потока - пересылаем их в цикл сообщений
+    let menu_proxy = Mutex::new(event_loop.create_proxy());
+    MenuEvent::set_event_handler(Some(Arc::new(move |e| {
+        if let Ok(p) = menu_proxy.lock() {
+            let _ = p.send_event(UserEvent::Menu(e));
+        }
+    })));
+
+    let mut app = App::new(event_loop.create_proxy());
+    event_loop.run(move |event, _, control_flow| {
+        match event {
+            // значок создаётся, когда цикл сообщений уже работает (так требует macOS)
+            Event::NewEvents(StartCause::Init) => {
+                app.render();
+                app.tick();
+                if app.cfg.machines.is_empty() {
+                    notify(&app.cfg.title, "Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».");
+                }
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
+            Event::UserEvent(UserEvent::Menu(e)) => {
+                if app.on_menu(&e.id.0) {
+                    app.quit();
+                    *control_flow = ControlFlow::Exit;
+                    return;
+                }
+            }
+            Event::UserEvent(UserEvent::Poll { idx, gen, out }) if gen == app.gen => app.on_poll(idx, out),
+            Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
+            Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
+            _ => {}
+        }
+        if *control_flow != ControlFlow::Exit {
+            *control_flow = ControlFlow::WaitUntil(Instant::now() + TICK);
+        }
+    });
+}

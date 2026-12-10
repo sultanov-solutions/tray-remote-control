@@ -1,0 +1,370 @@
+//! Что показать в меню: чистая функция от настроек и состояния машин. Отдельно от самого меню,
+//! чтобы тексты и доступность пунктов можно было проверить без окна (режим `--selftest`).
+
+use crate::config::{Config, Machine, Service, Tunnel};
+use crate::icon::Color;
+use crate::poll::{Container, Status, SvcState};
+
+/// Состояние одной машины во время работы.
+#[derive(Default)]
+pub struct MState {
+    /// Последний удачный ответ.
+    pub status: Option<Status>,
+    /// Почему нет связи; пусто - связь есть.
+    pub error: String,
+    /// «выключается» / «выключена» / «перезагружается» после нашей же команды.
+    pub down_note: String,
+    pub refreshing: bool,
+    pub busy: bool,
+    pub answered: bool,
+    /// Время последнего удачного опроса, как показать в меню.
+    pub last_ok: String,
+}
+
+impl MState {
+    pub fn online(&self) -> bool {
+        self.answered && self.error.is_empty() && self.status.is_some() && self.down_note.is_empty()
+    }
+}
+
+pub enum Kind {
+    /// Серая строка со сведениями.
+    Info,
+    Action,
+    Check(bool),
+    Separator,
+    Sub(Vec<Item>),
+}
+
+pub struct Item {
+    /// Что сделать по щелчку (разбирается в `app`), для строк сведений - просто уникальная метка.
+    pub id: String,
+    pub text: String,
+    pub enabled: bool,
+    pub kind: Kind,
+    pub dot: Option<Color>,
+}
+
+impl Item {
+    fn info(id: String, text: String) -> Item {
+        Item { id, text, enabled: false, kind: Kind::Info, dot: None }
+    }
+    fn action(id: String, text: String, enabled: bool) -> Item {
+        Item { id, text, enabled, kind: Kind::Action, dot: None }
+    }
+    fn sep(id: String) -> Item {
+        Item { id, text: String::new(), enabled: false, kind: Kind::Separator, dot: None }
+    }
+}
+
+// ---------------------------------------------------------------- тексты
+
+/// Число с запятой и одним знаком после неё, без лишнего нуля.
+pub fn num(v: f64) -> String {
+    let s = format!("{:.1}", v);
+    s.strip_suffix(".0").unwrap_or(&s).replace('.', ",")
+}
+
+pub fn cores(n: u32) -> String {
+    let (a, b) = (n % 10, n % 100);
+    let w = if a == 1 && b != 11 {
+        "ядро"
+    } else if (2..=4).contains(&a) && !(12..=14).contains(&b) {
+        "ядра"
+    } else {
+        "ядер"
+    };
+    format!("{n} {w}")
+}
+
+fn uptime(s: u64) -> String {
+    let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60);
+    if d > 0 {
+        format!("{d} дн {h} ч")
+    } else if h > 0 {
+        format!("{h} ч {m} мин")
+    } else {
+        format!("{m} мин")
+    }
+}
+
+pub fn state_text(s: &MState) -> &str {
+    if !s.down_note.is_empty() {
+        &s.down_note
+    } else if s.online() {
+        "работает"
+    } else if !s.error.is_empty() {
+        "недоступна"
+    } else {
+        "проверяется…"
+    }
+}
+
+pub fn title(m: &Machine, s: &MState) -> String {
+    let host = match &s.status {
+        Some(st) if !st.name.is_empty() && !st.name.eq_ignore_ascii_case(&m.label) => format!(" · {}", st.name),
+        _ => String::new(),
+    };
+    format!("{}{} — {}", m.label, host, state_text(s))
+}
+
+fn address(m: &Machine) -> String {
+    format!("{}@{}{}", m.user, m.host, if m.port != 22 { format!(":{}", m.port) } else { String::new() })
+}
+
+fn info_lines(m: &Machine, s: &MState) -> Vec<String> {
+    let mut l = Vec::new();
+    if let Some(st) = &s.status {
+        if st.cpus > 0 {
+            if !st.os.is_empty() {
+                l.push(st.os.clone());
+            }
+            let load = st.cpu_pct.map(|p| format!(", загрузка {p} %")).unwrap_or_default();
+            l.push(format!("ЦП: {}{}, нагрузка {}", cores(st.cpus), load, num(st.load1)));
+            l.push(format!("Память: занято {} из {} ГБ", num((st.mem_gb - st.mem_free_gb).max(0.0)), num(st.mem_gb)));
+            let used = st.root_used_pct.map(|p| format!(" (занят на {p} %)")).unwrap_or_default();
+            l.push(format!("Диск «/»: свободно {} из {} ГБ{}", num(st.disk_free_gb), num(st.disk_gb), used));
+            if let Some(u) = st.uptime_s {
+                l.push(format!("Без перезагрузки: {}", uptime(u)));
+            }
+        }
+    }
+    let via = if m.jump.is_empty() { String::new() } else { format!(" (вход через {})", m.jump) };
+    l.push(format!("Адрес: {}{}", address(m), via));
+    if !s.last_ok.is_empty() {
+        l.push(format!("Проверено в {}", s.last_ok));
+    }
+    l
+}
+
+pub fn svc_state(s: &MState, svc: &Service) -> Option<(SvcState, String)> {
+    s.status.as_ref().and_then(|st| st.services.get(&svc.id)).map(|x| (x.state, x.ip.clone()))
+}
+
+fn svc_text(svc: &Service, state: Option<(SvcState, String)>) -> String {
+    match state {
+        None => format!("⚠ {}: машина не сообщила состояние", svc.label),
+        Some((st, ip)) => {
+            let word = match st {
+                SvcState::On => "включён",
+                SvcState::Starting => "подключается",
+                SvcState::Off => "выключен",
+            };
+            let addr = if st == SvcState::On && !ip.is_empty() { format!(" ({ip})") } else { String::new() };
+            format!("{}: {}{}  →  {}", svc.label, word, addr, if st == SvcState::Off { "включить" } else { "выключить…" })
+        }
+    }
+}
+
+/// Названия служб, которые нужно включить для туннеля; пусто - всё готово.
+pub fn missing(m: &Machine, s: &MState, t: &Tunnel) -> Vec<String> {
+    t.requires
+        .iter()
+        .filter_map(|id| match m.services.iter().find(|x| x.id == *id) {
+            None => Some(id.clone()),
+            Some(svc) => match svc_state(s, svc) {
+                Some((SvcState::On, _)) => None,
+                _ => Some(svc.label.clone()),
+            },
+        })
+        .collect()
+}
+
+pub fn container_state(c: &Container) -> &str {
+    match c.state.as_str() {
+        "running" => "работает",
+        "exited" => "остановлен",
+        "created" => "создан, не запускался",
+        "paused" => "на паузе",
+        "restarting" => "перезапускается",
+        "dead" => "сбой",
+        "" => "состояние неизвестно",
+        other => other,
+    }
+}
+
+pub fn summary(c: &Config, states: &[MState]) -> String {
+    format!("{}: работает {} из {}", c.title, states.iter().filter(|s| s.online()).count(), c.machines.len())
+}
+
+// ---------------------------------------------------------------- меню
+
+fn machine_color(s: &MState) -> Color {
+    if s.busy {
+        Color::AMBER
+    } else if !s.down_note.is_empty() {
+        if s.down_note == "выключена" {
+            Color::GRAY
+        } else {
+            Color::AMBER
+        }
+    } else if s.online() {
+        Color::GREEN
+    } else if s.error.is_empty() {
+        Color::GRAY
+    } else {
+        Color::RED
+    }
+}
+
+fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
+    let can = s.online() && !s.busy;
+    let mut items = Vec::new();
+    if !st.docker_error.is_empty() {
+        items.push(Item::info(format!("i:{i}:dk:err"), format!("⚠ {}", st.docker_error)));
+    } else if list.is_empty() {
+        items.push(Item::info(format!("i:{i}:dk:none"), "Контейнеров нет".into()));
+    }
+    for c in list {
+        let id = |verb: &str| format!("m:{i}:ctr:{verb}:{}", c.name);
+        let color = if c.running() {
+            Color::GREEN
+        } else if c.state == "restarting" || c.state == "paused" {
+            Color::AMBER
+        } else if c.state == "dead" {
+            Color::RED
+        } else {
+            Color::GRAY
+        };
+        let sub = vec![
+            Item::info(format!("i:{i}:c:{}:img", c.name), c.image.clone()),
+            Item::info(format!("i:{i}:c:{}:st", c.name), c.status.clone()),
+            Item::sep(format!("s:{i}:c:{}:1", c.name)),
+            Item::action(id("start"), "▶  Запустить".into(), can && !c.running()),
+            Item::action(id("stop"), "■  Остановить…".into(), can && c.state != "exited" && c.state != "created"),
+            Item::action(id("restart"), "↻  Перезапустить…".into(), can && c.running()),
+            Item::sep(format!("s:{i}:c:{}:2", c.name)),
+            Item::action(id("shell"), "Открыть терминал в контейнере".into(), s.online() && c.running()),
+            Item::action(id("logs"), "Показать журнал".into(), s.online()),
+        ];
+        items.push(Item { id: format!("sub:{i}:c:{}", c.name), text: format!("{} — {}", c.name, container_state(c)), enabled: true, kind: Kind::Sub(sub), dot: Some(color) });
+    }
+    let head = if !st.docker_error.is_empty() && list.is_empty() {
+        "Контейнеры Docker: нет данных".to_string()
+    } else {
+        format!("Контейнеры Docker: работает {} из {}", list.iter().filter(|c| c.running()).count(), list.len())
+    };
+    Item { id: format!("sub:{i}:docker"), text: head, enabled: true, kind: Kind::Sub(items), dot: None }
+}
+
+fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], starting: &[String]) -> Item {
+    let mut items = Vec::new();
+    if !s.error.is_empty() {
+        items.push(Item::info(format!("i:{i}:err"), format!("⚠ {}", s.error)));
+        if s.status.is_some() {
+            items.push(Item::info(format!("i:{i}:stale"), "Ниже - данные последней удачной проверки".into()));
+        }
+    }
+    for (n, l) in info_lines(m, s).into_iter().enumerate() {
+        items.push(Item::info(format!("i:{i}:l{n}"), l));
+    }
+    items.push(Item::sep(format!("s:{i}:1")));
+    let can = s.online() && !s.busy;
+    items.push(Item::action(format!("m:{i}:stop"), "■  Выключить…".into(), can));
+    items.push(Item::action(format!("m:{i}:reboot"), "↻  Перезагрузить…".into(), can));
+
+    if !m.services.is_empty() || !m.tunnels.is_empty() {
+        items.push(Item::sep(format!("s:{i}:2")));
+    }
+    for svc in &m.services {
+        let state = svc_state(s, svc);
+        let color = match state {
+            None => Color::RED,
+            Some((SvcState::On, _)) => Color::GREEN,
+            Some((SvcState::Starting, _)) => Color::AMBER,
+            Some((SvcState::Off, _)) => Color::GRAY,
+        };
+        items.push(Item { id: format!("m:{i}:svc:{}", svc.id), text: svc_text(svc, state.clone()), enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) });
+    }
+    for t in &m.tunnels {
+        let key = format!("{}/{}", m.id, t.id);
+        let id = format!("m:{i}:tun:{}", t.id);
+        if open_tunnels.contains(&key) {
+            let text = format!("{}: {}  →  закрыть", t.label, if t.socks { "прокси открыт" } else { "туннель открыт" });
+            items.push(Item { id, text, enabled: true, kind: Kind::Check(true), dot: None });
+        } else if starting.contains(&key) {
+            items.push(Item { id, text: format!("{}: открывается…", t.label), enabled: false, kind: Kind::Check(false), dot: None });
+        } else {
+            let miss = missing(m, s, t);
+            let what = if t.socks { "открыть в браузере через прокси" } else { "открыть страницу" };
+            let need = if miss.is_empty() { String::new() } else { format!("  (сначала включите: {})", miss.join(", ")) };
+            items.push(Item { id, text: format!("{}: {what}{need}", t.label), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
+        }
+    }
+    if let Some(st) = &s.status {
+        if let Some(list) = &st.containers {
+            items.push(Item::sep(format!("s:{i}:3")));
+            items.push(docker_menu(i, s, st, list));
+        }
+    }
+    items.push(Item::sep(format!("s:{i}:4")));
+    let via = if m.jump.is_empty() { String::new() } else { format!(" (через {})", m.jump) };
+    items.push(Item::action(format!("m:{i}:term"), format!("Открыть SSH-терминал{via}"), true));
+
+    let busy = if s.busy { " (выполняется…)" } else { "" };
+    Item { id: format!("sub:{i}"), text: format!("{}{busy}", title(m, s)), enabled: true, kind: Kind::Sub(items), dot: Some(machine_color(s)) }
+}
+
+/// Всё меню целиком.
+pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &[String], autostart: bool) -> Vec<Item> {
+    let mut items = vec![Item::info("i:summary".into(), summary(c, states))];
+    for (n, p) in c.problems.iter().take(8).enumerate() {
+        items.push(Item::info(format!("i:problem:{n}"), format!("⚠ vmtray.json: {p}")));
+    }
+    if c.problems.len() > 8 {
+        items.push(Item::info("i:problem:more".into(), format!("⚠ …и ещё замечаний: {}", c.problems.len() - 8)));
+    }
+    if c.machines.is_empty() {
+        items.push(Item::info("i:empty".into(), "Машины не заданы: откройте «Настройки», затем «Перечитать настройки»".into()));
+    }
+    items.push(Item::sep("s:top".into()));
+    for (i, m) in c.machines.iter().enumerate() {
+        items.push(machine_menu(i, m, &states[i], open_tunnels, starting));
+    }
+    if !c.machines.is_empty() {
+        items.push(Item::sep("s:machines".into()));
+    }
+    let all_busy = !states.is_empty() && states.iter().all(|s| s.refreshing);
+    items.push(Item::action("refresh".into(), if all_busy { "Обновляется…".into() } else { "Обновить сейчас".into() }, !all_busy && !c.machines.is_empty()));
+    items.push(Item::sep("s:tools".into()));
+    items.push(Item { id: "autostart".into(), text: "Запускать вместе с системой".into(), enabled: true, kind: Kind::Check(autostart), dot: None });
+    items.push(Item::action("settings".into(), "Настройки (vmtray.json)…".into(), true));
+    items.push(Item::action("reload".into(), "Перечитать настройки".into(), true));
+    items.push(Item::action("quit".into(), "Выход".into(), true));
+    items
+}
+
+/// Значок: цвет и знак по общему состоянию.
+pub fn badge(c: &Config, states: &[MState]) -> (Color, String) {
+    let online = states.iter().filter(|s| s.online()).count();
+    let pending = states.iter().any(|s| !s.answered);
+    let lost = states.iter().any(|s| s.answered && !s.error.is_empty() && s.down_note.is_empty());
+    if states.iter().any(|s| s.busy) {
+        (Color::AMBER, ".".into())
+    } else if c.machines.is_empty() {
+        (Color::GRAY, "?".into())
+    } else if pending {
+        (Color::GRAY, ".".into())
+    } else if lost && online == 0 {
+        (Color::RED, "!".into())
+    } else {
+        (if lost { Color::AMBER } else { Color::GREEN }, online.to_string())
+    }
+}
+
+/// Меню обычным текстом - для самопроверки.
+pub fn dump(items: &[Item], depth: usize, out: &mut String) {
+    for it in items {
+        let pad = "   ".repeat(depth);
+        match &it.kind {
+            Kind::Separator => out.push_str(&format!("{pad}---\n")),
+            Kind::Sub(sub) => {
+                out.push_str(&format!("{pad}[{}]\n", it.text));
+                dump(sub, depth + 1, out);
+            }
+            Kind::Info => out.push_str(&format!("{pad}{}\n", it.text)),
+            Kind::Check(on) => out.push_str(&format!("{pad}({}) {}{}   <{}>\n", if *on { "x" } else { " " }, it.text, if it.enabled { "" } else { "  [недоступно]" }, it.id)),
+            Kind::Action => out.push_str(&format!("{pad}{}{}   <{}>\n", it.text, if it.enabled { "" } else { "  [недоступно]" }, it.id)),
+        }
+    }
+}
