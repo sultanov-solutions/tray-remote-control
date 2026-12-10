@@ -4,7 +4,7 @@ FROM rust:1-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
-        libgtk-3-dev libxdo-dev libayatana-appindicator3-dev pkg-config \
+        libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev pkg-config \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add x86_64-pc-windows-gnu \
     && rustup component add clippy rustfmt

@@ -3,7 +3,7 @@
 A tiny tray app that controls your remote Linux machines over plain SSH: see what is up, toggle
 services, open tunnels in one click, manage Docker containers, jump into a terminal.
 
-It lives in the system tray, takes about **3–4 MB of RAM**, ships as a **single ~700 KB file** and
+It lives in the system tray, takes about **3–4 MB of RAM**, is a **~700 KB executable** and
 needs **nothing installed on the servers** — if you can `ssh` into a box, VmTray can manage it.
 
 > Русская версия описания: [README.ru.md](README.ru.md)
@@ -37,9 +37,12 @@ are ever used in commands, and they are checked against a strict pattern.
 ## Install
 
 Download the archive for your system from [Releases](../../releases), unpack and run `vmtray`.
+Keep `vmtray-settings` next to it: that is the settings window the tray menu opens.
 
-- **Windows 10/11** — OpenSSH client is built in. Nothing else is needed.
-- **Linux** — needs `ssh`, GTK 3 and an AppIndicator library (`libayatana-appindicator3`).
+- **Windows 10/11** — OpenSSH client is built in. The settings window uses the WebView2 runtime,
+  which ships with Windows 11 and with Microsoft Edge on Windows 10.
+- **Linux** — needs `ssh`, GTK 3 and an AppIndicator library (`libayatana-appindicator3`);
+  the settings window additionally needs WebKitGTK (`libwebkit2gtk-4.1`).
   KDE, XFCE, Cinnamon and MATE show tray icons out of the box. **GNOME** needs the
   *AppIndicator and KStatusNotifierItem Support* extension (enabled by default on Ubuntu).
 - **macOS** — the icon appears in the menu bar. The binary is not signed, so the first launch
@@ -59,8 +62,11 @@ then in the per-user config directory:
 | Linux   | `~/.config/vmtray/vmtray.json` |
 | macOS   | `~/Library/Application Support/VmTray/vmtray.json` |
 
-The file is created with a commented template on first start. *Settings…* in the menu opens it in
-an editor, *Reload settings* applies the changes. Lines starting with `//` are comments.
+The file is created with a commented template on first start. *Settings…* in the menu opens the
+settings window (a separate small program, so its memory is used only while it is open); saving
+applies the changes at once. You can also edit the file by hand and choose *Reload settings*.
+Lines starting with `//` are comments; the settings window does not keep them when it saves
+(the previous file stays next to it as `vmtray.json.bak`).
 See [vmtray.example.json](vmtray.example.json) for a complete example.
 
 ```json
@@ -135,7 +141,7 @@ off would lock you out — the confirmation says so explicitly.
 cargo build --release
 ```
 
-Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev`. The [docker](docker) folder
+Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev`. The [docker](docker) folder
 has a ready build container (Linux and Windows targets) and `build.sh` drives it over SSH, so the
 machine you edit on does not need Rust at all.
 
@@ -148,7 +154,7 @@ vmtray --selftest vmtray.json saved-answer.txt   # dumps the menu as text, no wi
 
 Early release. Developed and tested on Windows 10. The Linux build compiles and passes the tests
 but has not been tried on a real desktop yet; macOS has not been tried at all - both need
-testers. The interface is in Russian for now; translations and a settings window are next.
+testers. The interface is in Russian for now; translations are next.
 Issues and pull requests are welcome.
 
 ## License

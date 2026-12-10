@@ -19,6 +19,8 @@ First public release: the tray application rewritten in Rust.
 - Jump hosts and named SSH keys.
 - `sudo` password prompt in a terminal window when passwordless `sudo` is not allowed.
 - Desktop notifications, start with the system, single instance, settings reload without restart.
+- Settings window: a separate program (`vmtray-settings`) with a sidebar of keys, machines,
+  services and tunnels and a form for the selected entry; validates before saving.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 

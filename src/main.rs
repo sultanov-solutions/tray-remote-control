@@ -24,6 +24,7 @@ use std::io::Read;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
@@ -39,6 +40,8 @@ enum UserEvent {
     Poll { idx: usize, gen: u64, out: ssh::Output },
     Done(Done),
     Tunnel { key: String, gen: u64, problem: Option<String> },
+    /// Окно настроек сохранило файл.
+    Reload,
 }
 
 /// Итог действия со службой, питанием или контейнером.
@@ -82,6 +85,7 @@ struct App {
     view: menu::View,
     tray: Option<TrayIcon>,
     shown_badge: String,
+    settings_open: Arc<AtomicBool>,
     proxy: EventLoopProxy<UserEvent>,
 }
 
@@ -116,6 +120,7 @@ impl App {
             view: menu::View::default(),
             tray: None,
             shown_badge: String::new(),
+            settings_open: Arc::new(AtomicBool::new(false)),
             proxy,
         };
         app.load();
@@ -577,7 +582,8 @@ impl App {
                 }
                 self.render();
             }
-            "settings" => {
+            "settings" => self.settings(),
+            "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file) {
                     notify("Не удалось открыть настройки", &e.to_string());
                 }
@@ -610,6 +616,34 @@ impl App {
             }
         }
         false
+    }
+
+    /// Окно настроек - отдельная программа рядом с этой: её память занята, только пока окно открыто.
+    /// Код завершения 0 значит «сохранено» - тогда настройки перечитываются. Нет программы окна -
+    /// файл открывается в редакторе.
+    fn settings(&mut self) {
+        if self.settings_open.load(Ordering::SeqCst) {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "vmtray-settings.exe" } else { "vmtray-settings" });
+        match Command::new(&exe).arg(&self.cfg_file).spawn() {
+            Ok(mut child) => {
+                let (flag, proxy) = (self.settings_open.clone(), self.proxy.clone());
+                flag.store(true, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let saved = child.wait().map(|s| s.code() == Some(0)).unwrap_or(false);
+                    flag.store(false, Ordering::SeqCst);
+                    if saved {
+                        let _ = proxy.send_event(UserEvent::Reload);
+                    }
+                });
+            }
+            Err(_) => {
+                if let Err(e) = platform::edit(&self.cfg_file) {
+                    notify("Не удалось открыть настройки", &e.to_string());
+                }
+            }
+        }
     }
 
     fn quit(&mut self) {
@@ -737,6 +771,12 @@ fn main() {
             Event::UserEvent(UserEvent::Poll { idx, gen, out }) if gen == app.gen => app.on_poll(idx, out),
             Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
+            Event::UserEvent(UserEvent::Reload) => {
+                app.load();
+                app.render();
+                app.tick();
+                notify(&app.cfg.title, "Настройки сохранены и применены");
+            }
             _ => {}
         }
         if *control_flow != ControlFlow::Exit {

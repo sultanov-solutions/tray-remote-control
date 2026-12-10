@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>VmTray - настройки</title>
+<style>
+  :root {
+    --bg: #18191c; --side: #111214; --input: #212327; --border: #36393f; --border-hover: #4e525c; --line: #26282d;
+    --accent: #5c8def; --accent-hover: #6e9cf6; --accent-down: #4674d0; --ink: #ecedf0; --muted: #989da7; --faint: #70757f;
+    --danger: #f07066; --row-hover: #1a1b1f; --row-sel: #23262d; --pop: #26282d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 13px Verdana, "DejaVu Sans", "Segoe UI", sans-serif; display: flex; overflow: hidden; user-select: none; cursor: default; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #3a3d44; border-radius: 4px; } ::-webkit-scrollbar-track { background: transparent; }
+
+  /* боковая панель */
+  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--side); overflow-y: auto; padding: 10px 0; flex: none; }
+  #grip { width: 6px; flex: none; background: var(--side); border-right: 1px solid var(--line); cursor: col-resize; }
+  body.noside #side, body.noside #grip { display: none; }
+  .section { display: flex; align-items: center; margin: 14px 16px 4px 24px; color: var(--faint); font-size: 10.5px; font-weight: bold; letter-spacing: .3px; }
+  .section span { flex: 1; }
+  .item { position: relative; display: flex; align-items: center; height: 32px; margin: 1px 10px; padding: 0 12px 0 14px; border-radius: 7px; cursor: pointer; color: var(--ink); }
+  .item.child { padding-left: 32px; color: var(--muted); }
+  .item:hover { background: var(--row-hover); }
+  .item.sel { background: var(--row-sel); color: var(--ink); }
+  .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .tag { color: var(--faint); font-size: 11px; margin-left: 8px; }
+  .chev { width: 20px; height: 32px; margin: 0 2px 0 -6px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .adds { margin: 0 10px 4px 42px; height: 30px; display: flex; align-items: center; gap: 18px; color: var(--faint); }
+  .adds span { cursor: pointer; } .adds span:hover { color: var(--ink); }
+  svg.ico { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+
+  /* правая часть */
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #scroll { flex: 1; overflow-y: auto; padding: 22px 36px 8px; }
+  #form { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  .wide { grid-column: 1 / 3; }
+  .head { display: flex; align-items: flex-start; margin-bottom: 22px; }
+  .head .names { flex: 1; min-width: 0; }
+  .head h1 { margin: 0; font-size: 21px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head .sub { color: var(--faint); font-size: 12px; margin: 5px 0 0 1px; }
+  .cell { margin-bottom: 16px; min-width: 0; }
+  .cell label.cap { display: block; color: var(--muted); font-size: 12px; margin: 0 0 7px 1px; }
+  input[type=text], select { width: 100%; height: 36px; padding: 0 10px; background: var(--input); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; font: inherit; outline: none; user-select: text; }
+  input[type=text]:hover, select:hover { border-color: var(--border-hover); }
+  input[type=text]:focus, select:focus { border-color: var(--accent); }
+  select { appearance: none; cursor: pointer; padding-right: 32px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23989da7' stroke-width='1.5' fill='none'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+  select option { background: var(--pop); color: var(--ink); }
+  .file { display: flex; gap: 8px; } .file input { flex: 1; min-width: 0; }
+  .check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; margin: 2px 22px 6px 0; }
+  .check input { display: none; }
+  .check i { width: 18px; height: 18px; border-radius: 5px; background: var(--input); border: 1px solid var(--border-hover); flex: none; display: flex; align-items: center; justify-content: center; }
+  .check input:checked + i { background: var(--accent); border-color: var(--accent); }
+  .check i svg { display: none; stroke: #fff; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .check input:checked + i svg { display: block; }
+  .none { color: var(--faint); }
+
+  button { font: inherit; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
+  button:hover { background: #26282e; color: var(--ink); } button:active { background: #30333a; }
+  button.outline { border-color: var(--border); color: #c8ccd4; }
+  button.primary { background: var(--accent); color: #fff; padding: 0 20px; }
+  button.primary:hover { background: var(--accent-hover); } button.primary:active { background: var(--accent-down); }
+  button.icon { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  button.plus { width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #burger { margin: 0 8px 0 -8px; flex: none; }
+
+  #bar { height: 66px; flex: none; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 36px; gap: 8px; }
+  #help { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; line-height: 17px; max-height: 34px; overflow: hidden; margin-right: 12px; }
+  #help.bad { color: var(--danger); }
+
+  /* вопрос поверх окна */
+  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
+  #ask.on { display: flex; }
+  #ask .box { background: var(--pop); border: 1px solid #3a3d44; border-radius: 10px; padding: 22px 24px 18px; max-width: 520px; min-width: 320px; }
+  #ask .text { white-space: pre-wrap; line-height: 19px; user-select: text; max-height: 50vh; overflow-y: auto; }
+  #ask .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div id="side"></div>
+<div id="grip"></div>
+<div id="main">
+  <div id="scroll"><div id="form"></div></div>
+  <div id="bar">
+    <div id="help"></div>
+    <button id="cancel">Отмена</button>
+    <button id="save" class="primary">Сохранить</button>
+  </div>
+</div>
+<div id="ask"><div class="box"><div class="text"></div><div class="btns"></div></div></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- связь с программой
+// Страница сама к файлам не обращается: загрузку, проверку, сохранение и выбор файла делает
+// программа окна. Без неё (страница открыта в обычном браузере) подставляются пробные данные.
+const pending = new Map();
+let nextId = 1;
+window.__reply = (id, value) => { const f = pending.get(id); pending.delete(id); if (f) f(value); };
+function call(cmd, args) {
+  if (!window.ipc) return Promise.resolve(mock(cmd, args));
+  return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
+}
+function mock(cmd) {
+  if (cmd === "load") return { text: JSON.stringify({ refresh: 30, title: "VmTray", keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
+    dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
+      services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
+      tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
+    web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
+    db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } } }) };
+  if (cmd === "check") return { problems: [] };
+  if (cmd === "pick") return { path: "" };
+  return {};
+}
+
+// ---------------------------------------------------------------- состояние
+let root = {};
+let sel = { kind: "general" };          // что выбрано: kind, name, machine (имя машины для службы и туннеля)
+const open = new Set();                 // раскрытые машины
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
+const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
+const obj = (parent, key) => { if (typeof parent[key] !== "object" || parent[key] === null || Array.isArray(parent[key])) parent[key] = {}; return parent[key]; };
+const str = v => v == null || typeof v === "object" ? "" : String(v);
+const titleOf = (name, d) => str(d && d.label) || name;
+const safeName = s => /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(s);
+
+function help(text, bad) { $("help").textContent = text || ""; $("help").className = bad ? "bad" : ""; }
+function hint(node, text) { if (!text) return; const show = () => help(text); node.addEventListener("focusin", show); node.addEventListener("mouseenter", show); }
+
+/** Заменяет ключ в объекте, сохраняя порядок записей. */
+function renameKey(o, from, to) { const items = Object.entries(o); for (const k of Object.keys(o)) delete o[k]; for (const [k, v] of items) o[k === from ? to : k] = v; }
+function set(o, key, value, number) {
+  if (value === "" || value == null || value === false) delete o[key];
+  else if (number && /^\d+$/.test(value)) o[key] = Number(value);
+  else o[key] = value;
+}
+function requiresOf(d) { const r = d.requires; return Array.isArray(r) ? r.map(str) : typeof r === "string" ? r.split(",").map(x => x.trim()).filter(Boolean) : []; }
+
+// ---------------------------------------------------------------- боковой список
+function renderSide() {
+  const side = $("side"); side.textContent = "";
+  const item = (text, tag, cls, target, chev) => {
+    const isSel = sel.kind === target.kind && sel.name === target.name && sel.machine === target.machine;
+    const row = el("div", { className: "item " + cls + (isSel ? " sel" : "") });
+    if (chev !== undefined) {
+      const c = el("div", { className: "chev" }, svg(10, 10, chev ? "M1 3l4 4 4-4" : "M3 1l4 4-4 4"));
+      c.onclick = e => { e.stopPropagation(); open.has(target.name) ? open.delete(target.name) : open.add(target.name); renderSide(); };
+      row.append(c);
+    }
+    row.append(el("span", { className: "name", textContent: text }));
+    if (tag) row.append(el("span", { className: "tag", textContent: tag }));
+    row.onclick = () => { if (target.kind === "machine") open.add(target.name); select(target); };
+    side.append(row);
+  };
+  const section = (text, add, tip) => {
+    const b = el("button", { className: "plus", title: tip }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = add;
+    side.append(el("div", { className: "section" }, el("span", { textContent: text.toUpperCase() }), b));
+  };
+  item("Общие", "", "", { kind: "general" });
+  section("Ключи SSH", addKey, "Добавить ключ");
+  for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
+  section("Машины", addMachine, "Добавить машину");
+  for (const [name, m] of Object.entries(obj(root, "machines"))) {
+    if (typeof m !== "object" || m === null) continue;
+    const isOpen = open.has(name);
+    item(titleOf(name, m), "", "", { kind: "machine", name }, isOpen);
+    if (!isOpen) continue;
+    for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
+      if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
+      item(titleOf(sid, m.services[sid]), "служба", "child", { kind: "service", name: sid, machine: name });
+    }
+    for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
+      if (typeof t === "object" && t !== null) item(titleOf(tid, t), t.type === "socks" ? "прокси" : "туннель", "child", { kind: "tunnel", name: tid, machine: name });
+    const a1 = el("span", { textContent: "+ служба" }), a2 = el("span", { textContent: "+ туннель" });
+    a1.onclick = () => addChild(name, "services", "service", "Новая служба");
+    a2.onclick = () => addChild(name, "tunnels", "tunnel", "Новый туннель");
+    side.append(el("div", { className: "adds" }, a1, a2));
+  }
+}
+function select(target) { sel = target; renderSide(); renderForm(); }
+
+// ---------------------------------------------------------------- поля
+let form, titleNode;
+function cell(label, node, text, wide) {
+  const c = el("div", { className: "cell" + (wide ? " wide" : "") });
+  if (label) c.append(el("label", { className: "cap", textContent: label }));
+  c.append(node); hint(c, text); form.append(c); return c;
+}
+function rowText(label, get, put, text, wide) {
+  const i = el("input", { type: "text", value: get(), spellcheck: false });
+  i.oninput = () => put(i.value.trim());
+  cell(label, i, text, wide); return i;
+}
+function rowPick(label, options, get, put, text, wide) {      // options: [значение, подпись]
+  const s = el("select");
+  const cur = get();
+  if (!options.some(o => o[0] === cur)) options = options.concat([[cur, cur]]);   // значение, которого нет в списке, остаётся доступным
+  for (const [v, t] of options) s.append(el("option", { value: v, textContent: t, selected: v === cur }));
+  s.onchange = () => put(s.value);
+  cell(label, s, text, wide);
+}
+function check(label, on, put) {
+  const i = el("input", { type: "checkbox", checked: on });
+  i.onchange = () => put(i.checked);
+  return el("label", { className: "check" }, i, el("i", null, svg(18, 18, "M4 9l3.3 3.2L13 5.6", "tick")), el("span", { textContent: label }));
+}
+function rowFile(label, get, put, text, exe) {
+  const i = el("input", { type: "text", value: get(), spellcheck: false });
+  i.oninput = () => put(i.value.trim());
+  const b = el("button", { className: "outline", textContent: "Обзор…" });
+  b.onclick = async () => { const r = await call("pick", { exe: !!exe, current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
+  cell(label, el("div", { className: "file" }, i, b), text, true);
+}
+function head(title, sub, deletable) {
+  const burger = el("button", { id: "burger", className: "icon" }, svg(16, 12, "M0 1h16M0 6h16M0 11h16"));
+  burger.onclick = () => { document.body.classList.toggle("noside"); savePrefs(); };
+  hint(burger, "Спрятать или показать боковую панель. Её ширину можно менять, потянув за правый край.");
+  titleNode = el("h1", { textContent: title });
+  const h = el("div", { className: "head wide" }, burger, el("div", { className: "names" }, titleNode, el("div", { className: "sub", textContent: sub })));
+  if (deletable) { const d = el("button", { className: "outline", textContent: "Удалить" }); d.style.height = "34px"; d.onclick = removeSelected; h.append(d); }
+  form.append(h);
+}
+/** Поле «Имя»: переименование записи в её списке с обновлением ссылок на неё. */
+function rowName(map, text) {
+  const i = el("input", { type: "text", value: sel.name, spellcheck: false });
+  i.onchange = () => {
+    const n = i.value.trim(), old = sel.name;
+    if (n === old) return;
+    if (!safeName(n)) { i.value = old; return help("Имя: только латинские буквы, цифры, точка, дефис и подчёркивание", true); }
+    if (Object.keys(map).some(k => k.toLowerCase() === n.toLowerCase())) { i.value = old; return help("Имя «" + n + "» уже занято", true); }
+    renameKey(map, old, n);
+    const machines = obj(root, "machines");
+    for (const m of Object.values(machines)) {
+      if (typeof m !== "object" || m === null) continue;
+      if (sel.kind === "key" && m.identity === old) m.identity = n;
+      if (sel.kind === "machine" && m.jump === old) m.jump = n;
+    }
+    if (sel.kind === "machine" && open.delete(old)) open.add(n);
+    if (sel.kind === "service")
+      for (const t of Object.values(machines[sel.machine].tunnels || {})) { const r = requiresOf(t); if (r.includes(old)) t.requires = r.map(x => x === old ? n : x); }
+    sel = Object.assign({}, sel, { name: n });
+    help(""); renderSide(); renderForm();
+  };
+  cell("Имя", i, text);
+}
+function rowLabel(d) {
+  rowText("Название в меню", () => str(d.label), v => { set(d, "label", v); titleNode.textContent = titleOf(sel.name, d); renderSide(); },
+    "Как запись называется в меню значка. Пусто - показывается имя.");
+}
+
+function renderForm() {
+  form = $("form"); form.textContent = ""; help("");
+  const machines = obj(root, "machines"), keys = obj(root, "keys");
+  if (sel.kind === "general") {
+    head("Общие", "Настройки программы", false);
+    rowText("Период опроса, секунд", () => str(root.refresh), v => set(root, "refresh", v, true), "От 10 до 600: как часто программа спрашивает машины об их состоянии.");
+    rowText("Название", () => str(root.title), v => set(root, "title", v), "Показывается в подсказке значка и в шапке меню.");
+    rowFile("Браузер для прокси-туннелей", () => str(root.browser), v => set(root, "browser", v), "Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.", true);
+  } else if (sel.kind === "key") {
+    head(sel.name, "Ключ SSH", true);
+    rowName(keys, "По этому имени на ключ ссылаются машины.");
+    form.append(el("div"));
+    rowFile("Файл ключа", () => str(keys[sel.name]), v => { keys[sel.name] = v; }, "Файл закрытого ключа (не .pub и не .ppk).", false);
+  } else if (sel.kind === "machine") {
+    const d = machines[sel.name];
+    head(titleOf(sel.name, d), "Машина", true);
+    rowName(machines, "Короткое обозначение латиницей; видно в заголовке окна терминала.");
+    rowLabel(d);
+    rowText("Адрес", () => str(d.host), v => set(d, "host", v), "Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
+    rowText("Порт SSH", () => str(d.port), v => set(d, "port", v, true), "Пусто - 22.");
+    rowText("Пользователь", () => str(d.user), v => set(d, "user", v), "Под кем входить на машину.");
+    rowPick("Ключ SSH", [["", "не задан"]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), "Ключ из раздела «Ключи SSH». Не задан - ssh выберет ключ сам.");
+    rowPick("Входить через", [["", "напрямую"]].concat(Object.keys(machines).filter(k => k !== sel.name).map(k => [k, titleOf(k, machines[k])])),
+      () => str(d.jump), v => set(d, "jump", v), "Машина, через которую идёт вход, если этот компьютер сам сюда не достаёт.");
+    form.append(el("div"));
+    const c = cell(null, check("Показывать контейнеры Docker", d.docker === true, v => set(d, "docker", v)), "В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", true);
+    c.style.marginTop = "2px";
+  } else if (sel.kind === "service") {
+    const d = machines[sel.machine].services[sel.name];
+    const tg = k => str(d.toggle && d.toggle[k]);
+    const ts = (k, v) => { const t = obj(d, "toggle"); set(t, k, v); if (!Object.keys(t).length) delete d.toggle; };
+    head(titleOf(sel.name, d), "Служба", true);
+    rowName(machines[sel.machine].services, "На это имя ссылаются туннели («нужны службы»).");
+    rowLabel(d);
+    rowText("Служба systemd", () => str(d.systemctl), v => set(d, "systemctl", v), "Например netbird или wg-quick@wg0. По ней видно, запущена ли служба.");
+    rowText("Сетевой интерфейс", () => str(d.iface), v => set(d, "iface", v), "Например wt0. Нет интерфейса - выключена; есть без адреса - подключается; с адресом - работает.");
+    rowText("Команда «включить»", () => tg("on"), v => ts("on", v), "Например netbird up. Пусто - sudo systemctl start <служба>. Кавычки и знак % нельзя.", true);
+    rowText("Команда «выключить»", () => tg("off"), v => ts("off", v), "Пусто - sudo systemctl stop <служба>. Кавычки и знак % нельзя.", true);
+    rowPick("Готовое описание", [["", "не задан"], ["netbird", "netbird"], ["kerio", "kerio"]], () => str(d.type), v => set(d, "type", v), "Вместо четырёх полей выше. Выбирайте либо его, либо заполняйте поля.");
+  } else if (sel.kind === "tunnel") {
+    const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
+    head(titleOf(sel.name, d), socks ? "Туннель · прокси" : "Туннель · проброс порта", true);
+    rowName(m.tunnels, "Короткое обозначение латиницей.");
+    rowLabel(d);
+    rowPick("Вид", [["", "Проброс порта - одна страница или порт"], ["socks", "Прокси - сайт целиком, в отдельном браузере"]], () => socks ? "socks" : "",
+      v => { set(d, "type", v); renderSide(); renderForm(); }, "Проброс - когда нужна одна страница. Прокси - когда нужен сайт со своим именем и HTTPS.", true);
+    rowText("Порт на этом компьютере", () => str(d.port), v => set(d, "port", v, true), "Любой свободный от 1024, у каждого туннеля свой.");
+    if (!socks) {
+      rowText("Куда (адрес:порт)", () => str(d.to), v => set(d, "to", v), "Куда машина перенаправит соединение - как этот адрес видит сама машина.");
+      rowText("Страница", () => str(d.path), v => set(d, "path", v), "Что открыть в браузере, например /admin. Пусто - корень.");
+      form.append(el("div"));
+      cell(null, check("На той стороне HTTPS", d.https === true, v => set(d, "https", v)), "Страница откроется как https://localhost:порт.", true);
+    } else {
+      rowText("Папка профиля браузера", () => str(d.profile), v => set(d, "profile", v), "Необязательно: имя отдельного профиля браузера.");
+      rowText("Адрес сайта", () => str(d.url), v => set(d, "url", v), "Настоящий адрес, например https://gitlab.example.com.", true);
+    }
+    const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
+    const box = el("div");
+    if (!names.length) box.append(el("span", { className: "none", textContent: "у машины пока нет служб" }));
+    for (const n of names)
+      box.append(check(n, requiresOf(d).includes(n), on => { const r = requiresOf(d).filter(x => x !== n); if (on) r.push(n); set(d, "requires", r.length ? r : ""); }));
+    cell("Нужны службы", box, "Пока отмеченные службы не включены, пункт туннеля в меню серый.", true);
+    rowFile("Браузер", () => str(d.browser), v => set(d, "browser", v), "Необязательно: свой браузер именно для этого туннеля.", true);
+  }
+}
+
+// ---------------------------------------------------------------- добавить и удалить
+function freeName(map, stem) { for (let i = 1; ; i++) if (!(stem + i in map)) return stem + i; }
+function addMachine() {
+  const machines = obj(root, "machines"), name = freeName(machines, "machine");
+  machines[name] = { label: "Новая машина", host: "", user: "" };
+  open.add(name); select({ kind: "machine", name });
+}
+function addChild(machine, mapKey, kind, label) {
+  const map = obj(obj(root, "machines")[machine], mapKey), name = freeName(map, kind);
+  map[name] = kind === "tunnel" ? { label, port: 8080 } : { label };
+  open.add(machine); select({ kind, name, machine });
+}
+async function addKey() {
+  const r = await call("pick", { exe: false, keys: true });
+  if (!r || !r.path) return;
+  const keys = obj(root, "keys");
+  let stem = r.path.replace(/\\/g, "/").split("/").pop().replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9._-]/g, "");
+  if (!safeName(stem) || stem in keys) stem = freeName(keys, "key");
+  keys[stem] = r.path; select({ kind: "key", name: stem });
+}
+function ask(text, buttons) {       // buttons: [подпись, класс, значение]
+  return new Promise(done => {
+    const a = $("ask"); a.querySelector(".text").textContent = text;
+    const row = a.querySelector(".btns"); row.textContent = "";
+    for (const [label, cls, value] of buttons) { const b = el("button", { textContent: label, className: cls }); b.onclick = () => { a.classList.remove("on"); done(value); }; row.append(b); }
+    a.classList.add("on");
+  });
+}
+async function removeSelected() {
+  const what = { machine: "машину", service: "службу", tunnel: "туннель", key: "ключ" }[sel.kind];
+  if (!what || !await ask("Удалить " + what + " «" + sel.name + "»?", [["Нет", "outline", false], ["Удалить", "primary", true]])) return;
+  const machines = obj(root, "machines");
+  if (sel.kind === "key") delete obj(root, "keys")[sel.name];
+  else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); }
+  else delete machines[sel.machine][sel.kind === "service" ? "services" : "tunnels"][sel.name];
+  select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
+}
+
+// ---------------------------------------------------------------- запись файла
+const ROOT_ORDER = ["refresh", "title", "browser", "keys", "machines"];
+const NODE_ORDER = ["label", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "services", "tunnels"];
+const MAPS = ["keys", "machines", "services", "tunnels"];
+function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
+/** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
+function members(items, depth, mode) {
+  items = items.filter(([k, v]) => mode === 1 || !(v && typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length && MAPS.includes(k)));
+  const pad = "  ".repeat(depth);
+  return items.map(([k, v]) => pad + JSON.stringify(k) + ": " + value(k, v, depth, mode)).join(",\n") + "\n";
+}
+function value(key, v, depth, parentMode) {
+  if (Array.isArray(v)) return "[" + v.map(x => JSON.stringify(x)).join(", ") + "]";
+  if (v && typeof v === "object") {
+    if (!Object.keys(v).length) return "{}";
+    const isMap = parentMode !== 1 && MAPS.includes(key);
+    return "{\n" + members(isMap ? Object.entries(v) : sorted(v, NODE_ORDER), depth + 1, isMap ? 1 : 2) + "  ".repeat(depth) + "}";
+  }
+  return JSON.stringify(v);
+}
+function write() {
+  return "{\n  // Настройки VmTray. Сохранено окном настроек; описание полей - в README.\n  // Строки, которые начинаются с //, - комментарии.\n" + members(sorted(root, ROOT_ORDER), 1, 0) + "}\n";
+}
+
+async function save() {
+  if (document.activeElement) document.activeElement.blur();      // чтобы поле «Имя» успело примениться
+  const text = write();
+  const r = await call("check", { text });
+  if (r.problems && r.problems.length) {
+    const list = r.problems.slice(0, 12).map(p => "• " + p).join("\n") + (r.problems.length > 12 ? "\n…" : "");
+    if (!await ask("В настройках есть замечания:\n\n" + list + "\n\nСохранить всё равно?", [["Нет", "outline", false], ["Сохранить", "primary", true]])) return;
+  }
+  const s = await call("save", { text });
+  if (s && s.error) help("Не удалось сохранить: " + s.error, true);
+}
+
+/** Ширина и видимость боковой панели запоминаются программой окна. */
+function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 280, noside: document.body.classList.contains("noside") }); }
+
+// ---------------------------------------------------------------- запуск
+(async function () {
+  // ширина боковой панели: тянется за правый край, запоминается
+  const side = $("side"), grip = $("grip");
+  grip.onmousedown = e => {
+    e.preventDefault();
+    const move = ev => { side.style.width = Math.max(210, Math.min(520, ev.clientX)) + "px"; };
+    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); savePrefs(); };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  };
+  grip.ondblclick = () => { document.body.classList.add("noside"); savePrefs(); };
+  $("save").onclick = save;
+  $("cancel").onclick = () => call("close");
+  addEventListener("keydown", e => { if (e.key === "Escape") { if ($("ask").classList.contains("on")) return; call("close"); } });
+  addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
+
+  const r = await call("load");
+  if (r.error) { help(r.error, true); return; }
+  const prefs = r.prefs || {};
+  if (prefs.side >= 210 && prefs.side <= 520) side.style.width = prefs.side + "px";
+  if (prefs.noside) document.body.classList.add("noside");
+  try { root = JSON.parse(r.text); } catch (e) { help("Файл настроек не разбирается: " + e.message, true); return; }
+  if (typeof root !== "object" || root === null || Array.isArray(root)) root = {};
+  const first = Object.keys(obj(root, "machines"))[0]; if (first) open.add(first);
+  const want = new URLSearchParams(location.search).get("show");     // для снимков при проверке: ?show=machine|tunnel|service|key
+  if (want === "machine" && first) sel = { kind: "machine", name: first };
+  if ((want === "tunnel" || want === "service") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
+  if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
+  renderSide(); renderForm();
+  if (want === "machine") help("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
+  if (r.auto) save();      // проверка без человека: загрузили - сохранили
+})();
+</script>
+</body>
+</html>

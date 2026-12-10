@@ -328,7 +328,8 @@ pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &
     items.push(Item::action("refresh".into(), if all_busy { "Обновляется…".into() } else { "Обновить сейчас".into() }, !all_busy && !c.machines.is_empty()));
     items.push(Item::sep("s:tools".into()));
     items.push(Item { id: "autostart".into(), text: "Запускать вместе с системой".into(), enabled: true, kind: Kind::Check(autostart), dot: None });
-    items.push(Item::action("settings".into(), "Настройки (vmtray.json)…".into(), true));
+    items.push(Item::action("settings".into(), "Настройки…".into(), true));
+    items.push(Item::action("edit".into(), "Открыть vmtray.json в редакторе".into(), true));
     items.push(Item::action("reload".into(), "Перечитать настройки".into(), true));
     items.push(Item::action("quit".into(), "Выход".into(), true));
     items

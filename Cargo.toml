@@ -12,6 +12,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tao = "0.38"
 tray-icon = "0.28"
 notify-rust = "4"
+rfd = "0.18"
+wry = "0.58"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [

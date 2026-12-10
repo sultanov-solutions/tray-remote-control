@@ -32,5 +32,14 @@ esac
 
 $SSH "$IN 'cd /work/vmtray && cargo build --release --target $TARGET --color never 2>&1'"
 mkdir -p dist
-$SSH "docker exec RUST_BUILDER cat /work/target/$TARGET/release/$FILE" > "dist/$OUT"
-ls -l "dist/$OUT"
+for pair in "$FILE:$OUT" "${FILE/vmtray/vmtray-settings}:${OUT/vmtray/vmtray-settings}"; do
+    $SSH "docker exec RUST_BUILDER cat /work/target/$TARGET/release/${pair%%:*}" > "dist/${pair##*:}"
+    ls -l "dist/${pair##*:}"
+done
+
+# A mingw build of the settings window loads WebView2Loader.dll at run time (release builds made by
+# CI use the MSVC toolchain, which links the loader statically and needs no extra file).
+if [ "$WHAT" = "windows" ]; then
+    $SSH "docker exec RUST_BUILDER sh -c 'cat /usr/local/cargo/registry/src/*/webview2-com-sys-*/x64/WebView2Loader.dll'" > dist/WebView2Loader.dll
+    ls -l dist/WebView2Loader.dll
+fi
