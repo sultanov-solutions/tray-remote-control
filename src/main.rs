@@ -26,6 +26,8 @@ mod poll;
 mod ssh;
 #[cfg(test)]
 mod tests;
+#[allow(dead_code)] // скачивание и замену делает процесс обновления, значку они не нужны
+mod update;
 
 use config::{Cluster, Config, Machine, Tunnel};
 use model::{KState, MState};
@@ -55,6 +57,10 @@ enum UserEvent {
     Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
     /// Уведомление из фонового потока.
     Note(String, String),
+    /// Итог проверки обновлений; `manual` - проверку попросили из меню.
+    Update { manual: bool, res: Result<Option<update::Release>, String> },
+    /// Закрыться: процесс обновления готов заменить файлы.
+    Quit,
 }
 
 /// Прокси через машину для входа в кластеры: один на машину, поднимается при первой надобности.
@@ -110,6 +116,13 @@ struct App {
     kube_last: Vec<Instant>,
     /// Прокси SOCKS по машинам (ключ - имя машины).
     socks: HashMap<String, SocksSlot>,
+    /// Найденная новая версия; проверка идёт; скачивание и замена идут; когда проверять снова.
+    update: Option<update::Release>,
+    update_checking: bool,
+    updating: bool,
+    update_due: Instant,
+    /// Процесс обновления, пока он скачивает: упал без отметки - значок не должен ждать вечно.
+    update_child: Option<Child>,
     view: menu::View,
     tray: Option<TrayIcon>,
     shown_badge: String,
@@ -157,6 +170,11 @@ impl App {
             kube: Vec::new(),
             kube_last: Vec::new(),
             socks: HashMap::new(),
+            update: None,
+            update_checking: false,
+            updating: false,
+            update_due: Instant::now() + Duration::from_secs(60),
+            update_child: None,
             view: menu::View::default(),
             tray: None,
             shown_badge: String::new(),
@@ -164,6 +182,13 @@ impl App {
             proxy,
         };
         app.load();
+        // прошлое обновление не удалось: процесс обновления запустил прежнюю версию и оставил причину
+        if let Ok(state) = std::fs::read_to_string(update::state_file()) {
+            let _ = std::fs::remove_file(update::state_file());
+            if let Some(why) = state.trim().strip_prefix("error: ") {
+                notify(crate::lang::t("Обновление не удалось", "The update failed"), why);
+            }
+        }
         app
     }
 
@@ -297,6 +322,19 @@ impl App {
             items.insert(at + 1, model::Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: model::Kind::Check(agents::enabled_for(&self.cfg_file)), dot: None });
             items.insert(at + 2, model::Item { id: "mcplog".into(), text: crate::lang::t("Журнал агентов…", "Agent log…").into(), enabled: true, kind: model::Kind::Action, dot: None });
         }
+        // обновление программы - перед «Выход»
+        if let Some(at) = items.iter().position(|it| it.id == "quit") {
+            let (id, text, enabled) = if self.updating {
+                ("update-wait", crate::lang::t("Обновление скачивается…", "Downloading the update…").to_string(), false)
+            } else if let Some(r) = &self.update {
+                ("update", tr!("Обновить до {}…", "Update to {}…", r.version), true)
+            } else if self.update_checking {
+                ("update-check", crate::lang::t("Проверяю обновления…", "Checking for updates…").to_string(), false)
+            } else {
+                ("update-check", crate::lang::t("Проверить обновления", "Check for updates").to_string(), true)
+            };
+            items.insert(at, model::Item { id: id.into(), text, enabled, kind: model::Kind::Action, dot: None });
+        }
         if !self.start_problem.is_empty() {
             items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
         }
@@ -352,6 +390,116 @@ impl App {
             }
         }
         self.prune_tunnels();
+        if self.cfg.updates && !self.update_checking && !self.updating && now >= self.update_due {
+            self.check_update(false);
+        }
+        if self.updating {
+            self.watch_update();
+        }
+    }
+
+    // -------------------------------------------------------------- обновление программы
+
+    /// Спрашивает GitHub о новом выпуске в фоне; следующая сама собой - через сутки.
+    fn check_update(&mut self, manual: bool) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.update_due = Instant::now() + Duration::from_secs(24 * 3600);
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let res = update::check();
+            let _ = proxy.send_event(UserEvent::Update { manual, res });
+        });
+        self.render();
+    }
+
+    fn on_update(&mut self, manual: bool, res: Result<Option<update::Release>, String>) {
+        self.update_checking = false;
+        match res {
+            Ok(Some(r)) => {
+                if manual {
+                    notify(config::APP, &tr!("Есть версия {}: пункт «Обновить до {}…» в меню", "Version {} is available: \"Update to {}…\" in the menu", r.version, r.version));
+                }
+                self.update = Some(r);
+            }
+            Ok(None) => {
+                self.update = None;
+                if manual {
+                    notify(config::APP, &tr!("Установлена последняя версия ({})", "You have the latest version ({})", update::current()));
+                }
+            }
+            Err(e) => {
+                if manual {
+                    notify(crate::lang::t("Проверка обновлений", "Update check"), &e);
+                }
+            }
+        }
+        self.render();
+    }
+
+    /// Щелчок «Обновить до …»: вопрос со списком изменений, затем процесс обновления.
+    fn start_update(&mut self) {
+        let Some(r) = self.update.clone() else { return };
+        let mut notes: String = r.notes.trim().chars().take(1500).collect();
+        if r.notes.trim().chars().count() > 1500 {
+            notes.push('…');
+        }
+        let question = tr!(
+            "Установить версию {} (сейчас {})?\n\n{}\n\nЗначок закроется на пару секунд и запустится уже новой версии. Настройки не меняются; прежняя версия останется в папке .trc-previous.",
+            "Install version {} (now {})?\n\n{}\n\nThe tray icon closes for a couple of seconds and starts again as the new version. Settings are not changed; the previous version stays in the .trc-previous folder.",
+            r.version, update::current(), notes
+        );
+        if !platform::confirm(&format!("{} · {}", config::APP, crate::lang::t("обновление", "update")), &question, false) {
+            return;
+        }
+        let Some(dir) = update::install_dir() else { return };
+        if !update::writable(&dir) {
+            notify(crate::lang::t("Обновление не началось", "The update did not start"), &tr!("нет прав на запись в папку программы {} - скачайте выпуск со страницы Releases вручную", "no write access to the program folder {} - download the release from the Releases page by hand", dir.display()));
+            return;
+        }
+        let _ = std::fs::remove_file(update::state_file());
+        let started = update::stage_updater().and_then(|exe| {
+            Command::new(exe)
+                .arg("--update")
+                .arg(std::process::id().to_string())
+                .arg(&dir)
+                .args([&r.archive_url, &r.sum_url, &r.archive_name])
+                .spawn()
+                .map_err(|e| e.to_string())
+        });
+        match started {
+            Ok(child) => {
+                self.update_child = Some(child);
+                self.updating = true;
+                self.render();
+            }
+            Err(e) => notify(crate::lang::t("Обновление не началось", "The update did not start"), &e),
+        }
+    }
+
+    /// Пока идёт скачивание: процесс обновления оставляет отметку - готово или ошибка.
+    fn watch_update(&mut self) {
+        let Ok(state) = std::fs::read_to_string(update::state_file()) else {
+            // процесс обновления закрылся, ничего не сказав: упал или его закрыли
+            let gone = self.update_child.as_mut().map(|c| c.try_wait().map(|x| x.is_some()).unwrap_or(true)).unwrap_or(true);
+            if gone {
+                self.updating = false;
+                self.update_child = None;
+                notify(crate::lang::t("Обновление не удалось", "The update failed"), &tr!("процесс обновления закрылся без результата; подробности - {}", "the update process closed without a result; details - {}", update::log_file().display()));
+                self.render();
+            }
+            return;
+        };
+        let _ = std::fs::remove_file(update::state_file());
+        if state.trim() == "ready" {
+            let _ = self.proxy.send_event(UserEvent::Quit);
+        } else {
+            self.updating = false;
+            notify(crate::lang::t("Обновление не удалось", "The update failed"), state.trim().trim_start_matches("error: "));
+            self.render();
+        }
     }
 
     // -------------------------------------------------------------- кластеры
@@ -936,6 +1084,8 @@ impl App {
                     notify(crate::lang::t("Не удалось открыть журнал", "Could not open the log"), &e.to_string());
                 }
             }
+            "update-check" => self.check_update(true),
+            "update" => self.start_update(),
             "settings" => self.settings(),
             "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
@@ -1289,6 +1439,12 @@ fn main() {
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
+            Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),
+            Event::UserEvent(UserEvent::Quit) => {
+                app.quit();
+                *control_flow = ControlFlow::Exit;
+                return;
+            }
             _ => {}
         }
         if *control_flow != ControlFlow::Exit {

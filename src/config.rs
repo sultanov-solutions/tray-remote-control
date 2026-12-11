@@ -169,6 +169,8 @@ pub struct Config {
     pub editor: String,
     pub machines: Vec<Machine>,
     pub clusters: Vec<Cluster>,
+    /// Раз в день проверять, нет ли новой версии (запрос к GitHub).
+    pub updates: bool,
     pub problems: Vec<String>,
     /// Файл не прочитан или не разобран: машин в нём не видно вовсе (а не «их нет»).
     pub unreadable: bool,
@@ -176,7 +178,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), clusters: Vec::new(), problems: Vec::new(), unreadable: false }
+        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), clusters: Vec::new(), updates: true, problems: Vec::new(), unreadable: false }
     }
 }
 
@@ -536,6 +538,7 @@ impl Config {
                 },
                 "machines" | "clusters" => {}
                 "local" => show_local = v.as_bool().unwrap_or(true),
+                "updates" => c.updates = v.as_bool().unwrap_or(true),
                 "language" => {
                     if !matches!(text(v).as_str(), "auto" | "ru" | "en" | "") {
                         c.problems.push(tr!("language: допустимо auto, ru или en", "language: use auto, ru or en"));

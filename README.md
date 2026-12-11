@@ -33,6 +33,7 @@ Windows tray executable is about 1 MB.
 | Console | A terminal inside the file window running your own shell with your startup files; it and the file list follow each other from folder to folder. |
 | Kubernetes | Pods by namespace with state, readiness, restarts, age and node; live logs; a console in a container; the container's files. All pods or chosen namespaces with pod name filters. A cluster can be reached through a machine. |
 | AI agents | An MCP server: agents (Claude Code and others) do the same through tools, only where you allowed it; every call is logged. |
+| Updates | A new release appears in the menu; one click downloads it, checks its SHA-256 and replaces the program in a couple of seconds. |
 | Languages | English and Russian, the system language by default. |
 
 ## Screenshots
@@ -149,6 +150,7 @@ Complete example: [config.example.json](config.example.json).
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
 | `keys` | Named SSH private keys: `"name": "path"`. |
 | `local` | `false` removes "This computer" from the menu. |
+| `updates` | `false` - do not check for new versions once a day. |
 
 ### Machine (`machines.<name>`)
 
@@ -264,6 +266,21 @@ Each pod in the menu has:
 A pod with several containers asks which one. The console and the files are available while the
 pod is Running (or NotReady) and need `sh` in the image; whole folders need `tar`. Logs are always
 available. A cluster answer with more than 3000 pods is cut, with a warning in the menu.
+
+## Updates
+
+Once a day the tray asks GitHub for the latest release (one small request through the system
+`curl`; turn it off with `"updates": false` or in *Settings → General*). A newer version
+appears in the menu as *Update to X.Y.Z…*; *Check for updates* asks right away. Nothing is
+downloaded until you confirm.
+
+After you confirm, a separate update process downloads the archive for your system, checks it
+against the release's `.sha256` file and only then lets the tray close. It replaces the program
+files, keeps the previous ones in the `.trc-previous` folder next to the program and starts the
+tray again - the icon is gone for a second or two. If anything fails, the previous files are put
+back and the previous version starts. Only the program's own files are replaced: settings, logs and
+other files in the same folder are not touched (in a shared folder such as `~/bin` only the
+executables and kubectl are replaced). The update log is `update/update.log` in the program's cache folder.
 
 ## AI agents (MCP)
 

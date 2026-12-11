@@ -20,6 +20,8 @@ mod files;
 mod mcp;
 #[path = "../poll.rs"]
 mod poll;
+#[path = "../update.rs"]
+mod update;
 #[path = "../kube.rs"]
 mod kube;
 #[path = "../term.rs"]
@@ -521,6 +523,10 @@ fn main() {
     if (args.len() == 2 || args.len() == 3) && args[1] == "--mcp" {
         let file = args.get(2).map(PathBuf::from).unwrap_or_else(platform::config_file);
         std::process::exit(mcp::run(&file.display().to_string()));
+    }
+    // процесс обновления: запускается значком из временной копии этой программы
+    if args.len() == 7 && args[1] == "--update" {
+        std::process::exit(update::run(&args[2], &args[3], &args[4], &args[5], &args[6]));
     }
     if args.len() == 7 && args[1] == "--pod" {
         std::process::exit(pod_window(&args[2], &args[3], &args[4], &args[5], &args[6]));

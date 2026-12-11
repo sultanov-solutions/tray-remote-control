@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Updates from the tray: a daily check of the latest GitHub release (`"updates": false` turns it
+  off), *Update to X.Y.Z…* in the menu, download checked against the release's `.sha256`, file
+  replacement while the tray is closed for a second, the previous version kept in `.trc-previous` and
+  restored if anything fails; only the program's own files are replaced. Release archives now come with `.sha256` files.
 - MCP server for AI agents (`tray-remote-control-settings --mcp`): agents such as Claude Code
   look at machines and clusters (status, files, container and pod logs, workloads with
   `rollout_complete`, events) and act on them (commands, file writes, container and service

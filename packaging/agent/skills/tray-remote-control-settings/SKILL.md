@@ -52,6 +52,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `editor` | full path | Program (no arguments) that opens the settings file and files from the file window; a missing file gives a warning. Empty: Notepad (Windows), TextEdit (macOS), `xdg-open` (Linux). On macOS an `.app` path works. |
 | `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
 | `local` | `false` | Hides the built-in "This computer" entry. |
+| `updates` | `false` | Do not check GitHub for new versions once a day (default: check). |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
 

@@ -763,7 +763,7 @@ static MCP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn mcp_protocol_and_access() {
     use crate::mcp::Server;
     use serde_json::json;
-    crate::lang::pin("en");
+    crate::lang::pin("ru"); // язык общий на все тесты, они идут параллельно
     let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = std::env::temp_dir().join(format!("trc-mcp-{}.json", std::process::id()));
     let kc = std::env::temp_dir().join(format!("trc-mcp-{}.yaml", std::process::id()));
@@ -833,7 +833,7 @@ fn mcp_protocol_and_access() {
 fn mcp_actions_need_act() {
     use crate::mcp::Server;
     use serde_json::json;
-    crate::lang::pin("en");
+    crate::lang::pin("ru"); // язык общий на все тесты, они идут параллельно
     let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let file = std::env::temp_dir().join(format!("trc-mcp-act-{}.json", std::process::id()));
     let kc = std::env::temp_dir().join(format!("trc-mcp-act-{}.yaml", std::process::id()));
@@ -880,7 +880,7 @@ fn mcp_actions_need_act() {
 fn mcp_review_fixes() {
     use crate::mcp::Server;
     use serde_json::json;
-    crate::lang::pin("en");
+    crate::lang::pin("ru"); // язык общий на все тесты, они идут параллельно
     let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir();
     let (a, b) = (dir.join(format!("trc-mcp-a-{}.json", std::process::id())), dir.join(format!("trc-mcp-b-{}.json", std::process::id())));
@@ -935,4 +935,109 @@ fn files_read_head_and_upload_bytes() {
     assert!(files::read_head(&r, "/dev/zero", 100).is_err());
     assert!(files::read_head(&r, &work.display().to_string(), 100).is_err());
     let _ = std::fs::remove_dir_all(&work);
+}
+
+// ---------------------------------------------------------------- обновление программы
+
+#[test]
+fn update_sha256_and_versions() {
+    use crate::update::{hex, parse_version, sha256};
+    assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    assert_eq!(hex(&sha256(&vec![b'a'; 1_000_000])), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    assert!(parse_version("v0.10.0") > parse_version("0.9.9"));
+    assert!(parse_version("1.0.0") > parse_version("0.99.99"));
+    assert_eq!(parse_version("v0.3.0"), parse_version("0.3.0"));
+    assert_eq!(parse_version("garbage"), (0, 0, 0));
+}
+
+#[test]
+fn update_release_answer() {
+    use crate::update::{archive_name, parse_latest};
+    crate::lang::pin("ru"); // язык общий на все тесты, они идут параллельно
+    let name = archive_name("v0.4.0");
+    let rel = |tag: &str, extra: &str, assets: &str| format!(r#"{{ "tag_name": "{tag}", "body": "notes\n- one", {extra} "assets": [{assets}] }}"#);
+    let both = format!(r#"{{ "name": "{name}", "browser_download_url": "https://example.com/a.zip" }}, {{ "name": "{name}.sha256", "browser_download_url": "https://example.com/a.sha256" }}"#);
+    let r = parse_latest(&rel("v0.4.0", "", &both), "0.3.0").unwrap().unwrap();
+    assert_eq!((r.version.as_str(), r.archive_url.as_str(), r.sum_url.as_str()), ("0.4.0", "https://example.com/a.zip", "https://example.com/a.sha256"));
+    assert!(r.notes.contains("- one"));
+    // не новее, черновик, предварительный - обновления нет
+    assert_eq!(parse_latest(&rel("v0.3.0", "", &both), "0.3.0").unwrap(), None);
+    assert_eq!(parse_latest(&rel("v0.2.9", "", &both), "0.3.0").unwrap(), None);
+    assert_eq!(parse_latest(&rel("v0.4.0", r#""draft": true,"#, &both), "0.3.0").unwrap(), None);
+    assert_eq!(parse_latest(&rel("v0.4.0", r#""prerelease": true,"#, &both), "0.3.0").unwrap(), None);
+    // без архива для этой системы или без суммы - понятная ошибка, не скачивание
+    assert!(parse_latest(&rel("v0.4.0", "", ""), "0.3.0").unwrap_err().contains("нет архива"));
+    let only = format!(r#"{{ "name": "{name}", "browser_download_url": "https://example.com/a.zip" }}"#);
+    assert!(parse_latest(&rel("v0.4.0", "", &only), "0.3.0").unwrap_err().contains("нет контрольной суммы"));
+    assert!(parse_latest("not json", "0.3.0").is_err());
+}
+
+/// Полный путь обновления в Linux: «выпуск» по file://, скачивание со сверкой суммы, замена файлов.
+#[cfg(unix)]
+#[test]
+fn update_download_and_apply() {
+    use crate::update::{apply, download, hex, sha256, Release};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    crate::lang::pin("ru"); // язык общий на все тесты, они идут параллельно
+    let base = std::env::temp_dir().join(format!("trc-upd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    // новый выпуск: папка верхнего уровня с программой (значок - сценарий, который сразу выходит)
+    let rel = base.join("build").join("tray-remote-control-v9.9.9-linux-x86_64");
+    std::fs::create_dir_all(rel.join("skills").join("x")).unwrap();
+    std::fs::write(rel.join("tray-remote-control"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(rel.join("tray-remote-control"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(rel.join("README.md"), "new readme").unwrap();
+    std::fs::write(rel.join("skills").join("x").join("SKILL.md"), "new skill").unwrap();
+    let archive = base.join("tray-remote-control-v9.9.9-linux-x86_64.tar.gz");
+    assert!(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(base.join("build")).arg("tray-remote-control-v9.9.9-linux-x86_64").status().unwrap().success());
+    let sum = base.join("sum.sha256");
+    std::fs::write(&sum, format!("{}  x.tar.gz\n", hex(&sha256(&std::fs::read(&archive).unwrap())))).unwrap();
+    let url = |p: &std::path::Path| format!("file://{}", p.display());
+    // адреса file:// разрешены только в проверочном режиме
+    let mut r = Release { version: "9.9.9".into(), tag: "v9.9.9".into(), notes: String::new(), archive_url: url(&archive), sum_url: url(&sum), archive_name: "tray-remote-control-v9.9.9-linux-x86_64.tar.gz".into() };
+    std::env::remove_var("TRC_UPDATE_URL");
+    assert!(download(&r).unwrap_err().contains("не из выпусков"));
+    std::env::set_var("TRC_UPDATE_URL", "file:///nowhere");
+    // подменённая сумма - отказ, архив не остаётся
+    let bad = base.join("bad.sha256");
+    std::fs::write(&bad, format!("{}  x\n", "0".repeat(64))).unwrap();
+    let good_sum = std::mem::replace(&mut r.sum_url, url(&bad));
+    assert!(download(&r).unwrap_err().contains("контрольная сумма"));
+    r.sum_url = good_sum;
+    let (got, sum) = download(&r).unwrap();
+    // установленная «старая» версия в своей папке: файлы программы и настройки пользователя
+    let dir = base.join("tray-remote-control-v0.3.0-linux-x86_64");
+    std::fs::create_dir_all(dir.join("skills").join("old")).unwrap();
+    std::fs::write(dir.join("tray-remote-control"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::write(dir.join("README.md"), "old readme").unwrap();
+    std::fs::write(dir.join("tray-remote-control.json"), "{ \"refresh\": 30 }").unwrap();
+    let text = apply(&got, &sum, &dir, 0).unwrap();
+    assert!(text.contains(".trc-previous"), "{text}");
+    assert_eq!(std::fs::read_to_string(dir.join("README.md")).unwrap(), "new readme");
+    assert_eq!(std::fs::read_to_string(dir.join("skills").join("x").join("SKILL.md")).unwrap(), "new skill");
+    assert_eq!(std::fs::read_to_string(dir.join(".trc-previous").join("README.md")).unwrap(), "old readme");
+    assert!(dir.join(".trc-previous").join("skills").join("old").is_dir());
+    assert!(!dir.join(".trc-new").exists());
+    // настройки не тронуты и не перенесены
+    assert_eq!(std::fs::read_to_string(dir.join("tray-remote-control.json")).unwrap(), "{ \"refresh\": 30 }");
+    assert!(!dir.join(".trc-previous").join("tray-remote-control.json").exists());
+    // общая папка (как ~/bin): заменяется только сама программа, чужой README не трогается
+    std::fs::write(base.join("again.tar.gz"), std::fs::read(&archive).unwrap()).ok();
+    let shared = base.join("bin");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("README.md"), "someone else's readme").unwrap();
+    std::fs::write(shared.join("tray-remote-control"), "old").unwrap();
+    let again = base.join("again.tar.gz");
+    let s2 = crate::update::hex(&sha256(&std::fs::read(&again).unwrap()));
+    apply(&again, &s2, &shared, 0).unwrap();
+    assert_eq!(std::fs::read_to_string(shared.join("README.md")).unwrap(), "someone else's readme");
+    assert!(!shared.join("NEW.txt").exists() && !shared.join("skills").exists());
+    assert!(std::fs::read_to_string(shared.join("tray-remote-control")).unwrap().starts_with("#!/bin/sh"));
+    // архив, изменившийся после проверки, не распаковывается
+    assert!(apply(&again, &"0".repeat(64), &shared, 0).is_err());
+    std::env::remove_var("TRC_UPDATE_URL");
+    let _ = std::fs::remove_dir_all(&base);
 }

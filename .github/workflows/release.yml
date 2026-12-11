@@ -71,6 +71,11 @@ jobs:
           else
             tar -czf "$dir.tar.gz" "$dir"
           fi
+          # контрольная сумма архива: её проверяет обновление внутри программы
+          for a in "$dir".zip "$dir".tar.gz; do
+            [ -f "$a" ] || continue
+            if command -v sha256sum > /dev/null; then sha256sum "$a" > "$a.sha256"; else shasum -a 256 "$a" > "$a.sha256"; fi
+          done
       - name: Add the archive to the release
         shell: bash
         env:
