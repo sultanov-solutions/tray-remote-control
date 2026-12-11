@@ -101,10 +101,14 @@ fn fetch(url: &str, to: Option<&Path>, timeout: u64) -> Result<Vec<u8>, String> 
     crate::ssh::quiet(&mut cmd);
     let out = crate::ssh::run_limited(cmd, Duration::from_secs(timeout + 5), 4 << 20);
     if out.code != 0 {
+        let err = crate::ssh::first_line(&out.err);
         return Err(if out.code == -1 && out.err.is_empty() {
             crate::lang::t("не удалось запустить curl", "could not start curl").into()
+        } else if err.ends_with("error: 403") || err.ends_with("error: 429") {
+            // без входа GitHub даёт 60 запросов в час на внешний адрес, общий для всей сети
+            crate::lang::t("GitHub временно ограничил запросы с вашего адреса - попробуйте через час", "GitHub has temporarily limited requests from your address - try again in an hour").into()
         } else {
-            tr!("сеть: {}", "network: {}", crate::ssh::first_line(&out.err))
+            tr!("сеть: {}", "network: {}", err)
         });
     }
     Ok(out.out.into_bytes())

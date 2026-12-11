@@ -130,8 +130,40 @@ struct App {
     proxy: EventLoopProxy<UserEvent>,
 }
 
+/// Свой AppUserModelID для уведомлений Windows: без него они подписаны «Windows PowerShell».
+#[cfg(windows)]
+const WIN_APP_ID: &str = "SultanovSolutions.TrayRemoteControl";
+#[cfg(windows)]
+static WIN_APP_ID_OK: AtomicBool = AtomicBool::new(false);
+
+/// Регистрирует WIN_APP_ID (имя и значок) в HKCU, как это делают неустановленные программы.
+/// Не вышло - уведомления остаются под PowerShell, но не пропадают.
+#[cfg(windows)]
+fn register_app_id() {
+    let icon = ssh::config_path().with_file_name("icon.png");
+    let _ = std::fs::create_dir_all(icon.parent().unwrap_or(&icon));
+    if std::fs::write(&icon, include_bytes!("../assets/icon.png")).is_err() {
+        return;
+    }
+    let key = format!("HKCU\\Software\\Classes\\AppUserModelId\\{WIN_APP_ID}");
+    let add = |name: &str, value: &str| {
+        let mut cmd = Command::new("reg.exe");
+        cmd.args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", value, "/f"]);
+        ssh::quiet(&mut cmd).status().map(|s| s.success()).unwrap_or(false)
+    };
+    if add("DisplayName", config::APP) && add("IconUri", &icon.display().to_string()) {
+        WIN_APP_ID_OK.store(true, Ordering::Relaxed);
+    }
+}
+
 fn notify(title: &str, text: &str) {
-    let _ = notify_rust::Notification::new().appname("Tray Remote Control").summary(title).body(text).show();
+    let mut n = notify_rust::Notification::new();
+    n.appname(config::APP).summary(title).body(text);
+    #[cfg(windows)]
+    if WIN_APP_ID_OK.load(Ordering::Relaxed) {
+        n.app_id(WIN_APP_ID);
+    }
+    let _ = n.show();
 }
 
 fn port_open(port: u16) -> bool {
@@ -1398,6 +1430,8 @@ fn main() {
     if !platform::single_instance() {
         return;
     }
+    #[cfg(windows)]
+    register_app_id();
 
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

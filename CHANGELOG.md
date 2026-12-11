@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Windows notifications are signed *Tray Remote Control* with the program's icon instead of
+  *Windows PowerShell* (an AppUserModelID registered under `HKCU\Software\Classes\AppUserModelId`).
+- Update check: when GitHub limits requests (403/429, 60 an hour per address without sign-in),
+  the message says so instead of showing the curl error.
+
 ## [0.4.0] - 2026-12-11
 
 Updates from the tray, an MCP server for AI agents, a smaller tray with Kubernetes clusters.
