@@ -293,7 +293,7 @@ fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
 }
 
 pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str) {
-    run_remote(Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string(), pod: None }, title, start, cfg_file, false, alias);
+    run_remote(Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string(), pod: None }, title, start, cfg_file, alias);
 }
 
 /// Закрывает прокси окна пода (если он есть): выход через process::exit деструкторы не вызывает.
@@ -312,9 +312,8 @@ fn risky(local: &Path) -> bool {
     local.extension().and_then(|e| e.to_str()).map(|e| RISKY.contains(&e.to_ascii_lowercase().as_str())).unwrap_or(false)
 }
 
-/// Окно с файлами машины или контейнера пода; `console` - сразу открыть консоль на всё окно.
-/// `recent` - чьи «недавние» папки показывать.
-pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, console: bool, recent: &str) {
+/// Окно с файлами машины или контейнера пода; `recent` - чьи «недавние» папки показывать.
+pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, recent: &str) {
     let recent = recent.to_string();
     // те же настройки, с которыми работает значок: язык и редактор берутся из них
     let editor = config::Config::load(Path::new(cfg_file), false).editor;
@@ -462,7 +461,7 @@ pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, cons
                         let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
-                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "pod": remote.pod.is_some(), "console": console })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "pod": remote.pod.is_some() })),
                     "close" => {
                         term = None;
                         stop_proxy(&remote);

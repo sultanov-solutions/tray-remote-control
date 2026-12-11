@@ -404,38 +404,52 @@ impl App {
         found && kube::label_ok(ns) && kube::name_ok(pod) && kube::label_ok(container)
     }
 
-    /// Окно с файлами контейнера пода или его консолью: та же программа окна, что и для машин.
-    fn pod_window(&mut self, k: usize, ns: &str, pod: &str, container: &str, mode: &str) {
+    /// Окно с файлами контейнера пода: та же программа окна, что и для машин.
+    fn pod_window(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
         if !self.pod_known(k, ns, pod, container) {
             return;
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         let id = self.cfg.clusters[k].id.clone();
-        if let Err(e) = Command::new(&exe).arg("--pod").arg(&self.cfg_file).args([id.as_str(), ns, pod, container, mode]).spawn() {
+        if let Err(e) = Command::new(&exe).arg("--pod").arg(&self.cfg_file).args([id.as_str(), ns, pod, container]).spawn() {
             notify(crate::lang::t("Не удалось открыть окно пода", "Could not open the pod window"), &format!("{}: {e}", exe.display()));
         }
     }
 
     /// Журнал контейнера пода в окне терминала: `kubectl logs -f`.
     fn pod_logs(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
+        let tail = vec!["logs".into(), "-f".into(), "--tail=500".into(), "-n".into(), ns.into(), pod.into(), "-c".into(), container.into()];
+        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("Журнал пода не открыт", "Pod logs not opened"));
+    }
+
+    /// Консоль в контейнере пода - обычное окно терминала, как SSH-терминал у машин:
+    /// `kubectl exec -it`, внутри bash, если он есть в образе, иначе sh.
+    fn pod_console(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
+        const INNER: &str = "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi";
+        let tail = ["exec", "-it", "-n", ns, pod, "-c", container, "--", "sh", "-c", INNER].iter().map(|x| x.to_string()).collect();
+        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("Консоль пода не открыта", "Pod console not opened"));
+    }
+
+    /// Окно терминала с kubectl для контейнера пода; прокси через машину поднимается в фоне.
+    fn pod_terminal(&mut self, k: usize, ns: &str, pod: &str, container: &str, tail: Vec<String>, failed: &'static str) {
         if !self.pod_known(k, ns, pod, container) {
             return;
         }
         let c = self.cfg.clusters[k].clone();
         let via = self.via(&c);
         let (proxy, ssh_cfg) = (self.proxy.clone(), self.ssh_cfg.clone());
-        let (ns, pod, container) = (ns.to_string(), pod.to_string(), container.to_string());
+        let pod = pod.to_string();
         std::thread::spawn(move || {
             let port = match Self::port_for(&via, &ssh_cfg) {
                 Ok(p) => p,
                 Err(e) => {
-                    let _ = proxy.send_event(UserEvent::Note(crate::lang::t("Журнал пода не открыт", "Pod logs not opened").into(), e));
+                    let _ = proxy.send_event(UserEvent::Note(failed.into(), e));
                     return;
                 }
             };
             let mut args = vec![kube::kubectl().display().to_string()];
             args.extend(kube::base_args(&c));
-            args.extend(["logs".into(), "-f".into(), "--tail=500".into(), "-n".into(), ns, pod.clone(), "-c".into(), container]);
+            args.extend(tail);
             let (set, unset) = kube::proxy_env(port);
             if let Err(e) = platform::terminal_env(&format!("{} {pod}", c.id), &args, &set, &unset) {
                 let _ = proxy.send_event(UserEvent::Note(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal").into(), e.to_string()));
@@ -917,8 +931,8 @@ impl App {
                         if k < self.cfg.clusters.len() {
                             match *verb {
                                 "log" => self.pod_logs(k, ns, pod, container),
-                                "con" => self.pod_window(k, ns, pod, container, "console"),
-                                "fil" => self.pod_window(k, ns, pod, container, "files"),
+                                "con" => self.pod_console(k, ns, pod, container),
+                                "fil" => self.pod_window(k, ns, pod, container),
                                 _ => {}
                             }
                         }

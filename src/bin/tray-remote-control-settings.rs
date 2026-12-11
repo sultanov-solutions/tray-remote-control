@@ -250,9 +250,9 @@ fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
     }
 }
 
-/// Окно файлов (или консоли) контейнера пода. Кластер берётся из настроек значка по имени; имена
+/// Окно файлов контейнера пода. Кластер берётся из настроек значка по имени; имена
 /// пространства имён, пода и контейнера пришли из меню значка и проверяются заново.
-fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &str, mode: &str) -> i32 {
+fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &str) -> i32 {
     let c = config::Config::load(Path::new(cfg_file), false);
     let Some(k) = c.clusters.iter().find(|k| k.id == cluster).cloned() else { return 1 };
     if !kube::label_ok(ns) || !kube::name_ok(pod) || !kube::label_ok(container) {
@@ -276,8 +276,7 @@ fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &st
     };
     let target = files::PodTarget { cluster: k, ns: ns.into(), pod: pod.into(), container: container.into(), socks };
     let remote = files::Remote { ssh_cfg: ssh::config_path(), alias, pod: Some(target) };
-    let title = if mode == "console" { format!("{pod} · {container}") } else { pod.to_string() };
-    files_window::run_remote(remote, &title, "~", cfg_file, mode == "console", &recent);
+    files_window::run_remote(remote, pod, "~", cfg_file, &recent);
     0
 }
 
@@ -505,8 +504,8 @@ fn main() {
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }
-    if args.len() == 8 && args[1] == "--pod" {
-        std::process::exit(pod_window(&args[2], &args[3], &args[4], &args[5], &args[6], &args[7]));
+    if args.len() == 7 && args[1] == "--pod" {
+        std::process::exit(pod_window(&args[2], &args[3], &args[4], &args[5], &args[6]));
     }
     if args.len() == 5 && args[1] == "--kube-check" {
         std::process::exit(kube_check(&args[2], &args[3], &args[4]));

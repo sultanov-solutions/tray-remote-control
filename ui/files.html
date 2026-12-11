@@ -849,7 +849,6 @@ function consoleKeys(ev) {
   document.title = init.title + " - " + t("файлы", "files");
   buttons(); $("list").focus();
   if (!await go(init.path || "~") && init.path !== "~") await go("~");
-  if (init.console) { await showConsole(true); setMax(true); }          // «Консоль в поде»: сразу терминал на всё окно
   call("places", { paths: PLACE_PATHS }).then(r => { if (Array.isArray(r.found)) { placesFound = r.found; places(); } });
   if (QUERY.get("view")) { view = QUERY.get("view"); render(); }
   if (QUERY.get("only")) { only = QUERY.get("only"); render(); }

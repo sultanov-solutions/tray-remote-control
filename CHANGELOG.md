@@ -15,9 +15,10 @@ All notable changes to this project are documented here. The format follows
   there). kubectl ships with the program as a pinned release checked by its SHA-256; the
   kubeconfig is only read, and kubectl keeps its cache in the program's own folder. Clusters send
   no notifications.
-- Pods: *Console in pod* (your shell inside the container - bash when it is there - in the built-in
-  terminal, filling the window) and *Pod files* (the file window, with its console, working inside
-  the container through `kubectl exec`; the start folder is the container's working directory).
+- Pods: *Console in pod* (a terminal window with a shell inside the container - bash when the image
+  has it - like the SSH terminal of a machine) and *Pod files* (the file window, with its console,
+  working inside the container through `kubectl exec`; the start folder is the container's working
+  directory).
   Nothing is installed in the container; images without `sh` get a clear message.
 - File window: a console - your own shell on the machine (bash, zsh, fish... with your startup
   files, aliases and history) in a real terminal under the file list, or filling the window
