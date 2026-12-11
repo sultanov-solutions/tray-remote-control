@@ -44,8 +44,9 @@ fn load(file: &Path) -> Value {
             "text": config::strip_comments(text.trim_start_matches('\u{feff}')),
             "prefs": prefs,
             "auto": std::env::var("TRC_SETTINGS_TEST").is_ok(),
+            "lang": lang::code(),
         }),
-        Err(e) => json!({ "error": format!("Файл настроек не читается: {e}") }),
+        Err(e) => json!({ "error": tr!("Файл настроек не читается: {e}", "The settings file cannot be read: {e}") }),
     }
 }
 
@@ -54,7 +55,7 @@ fn check(text: &str) -> Value {
     let tmp = std::env::temp_dir().join(format!("trc-check-{}.json", std::process::id()));
     let problems = match std::fs::write(&tmp, text) {
         Ok(()) => config::Config::load(&tmp, false).problems,
-        Err(e) => vec![format!("не удалось проверить настройки: {e}")],
+        Err(e) => vec![tr!("не удалось проверить настройки: {e}", "could not check the settings: {e}")],
     };
     let _ = std::fs::remove_file(&tmp);
     json!({ "problems": problems })
@@ -73,7 +74,7 @@ fn save(file: &Path, text: &str) -> Result<(), String> {
 fn pick(args: &Value) -> Value {
     let mut dlg = rfd::FileDialog::new();
     if args["exe"].as_bool() == Some(true) && cfg!(windows) {
-        dlg = dlg.add_filter("Программы", &["exe"]);
+        dlg = dlg.add_filter(lang::t("Программы", "Programs"), &["exe"]);
     }
     let current = PathBuf::from(args["current"].as_str().unwrap_or(""));
     if let Some(dir) = current.parent().filter(|d| d.is_dir()) {
@@ -176,7 +177,7 @@ fn main() {
         event_loop.set_activation_policy(ActivationPolicy::Regular);
     }
     let window = WindowBuilder::new()
-        .with_title("Tray Remote Control - настройки")
+        .with_title(lang::t("Tray Remote Control - настройки", "Tray Remote Control - settings"))
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
         .with_min_inner_size(LogicalSize::new(700.0, 460.0))
         .with_theme(Some(Theme::Dark))

@@ -86,8 +86,8 @@
   <div id="scroll"><div id="form"></div></div>
   <div id="bar">
     <div id="help"></div>
-    <button id="cancel">Отмена</button>
-    <button id="save" class="primary">Сохранить</button>
+    <button id="cancel" data-en="Cancel">Отмена</button>
+    <button id="save" class="primary" data-en="Save">Сохранить</button>
   </div>
 </div>
 <div id="ask"><div class="box"><div class="text"></div><div class="btns"></div></div></div>
@@ -100,12 +100,24 @@
 const pending = new Map();
 let nextId = 1;
 window.__reply = (id, value) => { const f = pending.get(id); pending.delete(id); if (f) f(value); };
+// язык приходит от программы в ответе load; до него и в обычном браузере - по параметру ?lang или языку браузера
+let LANG = "ru"; const tx = (ru, en) => LANG === "en" ? en : ru;
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.title = "Tray Remote Control - " + tx("настройки", "settings");
+  for (const e of document.querySelectorAll("[data-en]")) {
+    const n = [...e.childNodes].find(x => x.nodeType === 3 && x.data.trim());
+    if (!n) continue;
+    if (e.dataset.ru == null) e.dataset.ru = n.data;
+    n.data = LANG === "en" ? e.dataset.en : e.dataset.ru;
+  }
+}
 function call(cmd, args) {
   if (!window.ipc) return Promise.resolve(mock(cmd, args));
   return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
 }
 function mock(cmd) {
-  if (cmd === "load") return { text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
+  if (cmd === "load") return { lang: new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en"), text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
       services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
       commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
@@ -162,10 +174,10 @@ function renderSide() {
     const b = el("button", { className: "plus", title: tip }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = add;
     side.append(el("div", { className: "section" }, el("span", { textContent: text.toUpperCase() }), b));
   };
-  item("Общие", "", "", { kind: "general" });
-  section("Ключи SSH", addKey, "Добавить ключ");
+  item(tx("Общие", "General"), "", "", { kind: "general" });
+  section(tx("Ключи SSH", "SSH keys"), addKey, tx("Добавить ключ", "Add key"));
   for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
-  section("Машины", addMachine, "Добавить машину");
+  section(tx("Машины", "Machines"), addMachine, tx("Добавить машину", "Add machine"));
   for (const [name, m] of Object.entries(obj(root, "machines"))) {
     if (typeof m !== "object" || m === null) continue;
     const isOpen = open.has(name);
@@ -173,18 +185,18 @@ function renderSide() {
     if (!isOpen) continue;
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
-      item(titleOf(sid, m.services[sid]), "служба", "child", { kind: "service", name: sid, machine: name });
+      item(titleOf(sid, m.services[sid]), tx("служба", "service"), "child", { kind: "service", name: sid, machine: name });
     }
     for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
-      if (typeof t === "object" && t !== null) item(titleOf(tid, t), t.type === "socks" ? "прокси" : "туннель", "child", { kind: "tunnel", name: tid, machine: name });
+      if (typeof t === "object" && t !== null) item(titleOf(tid, t), t.type === "socks" ? tx("прокси", "proxy") : tx("туннель", "tunnel"), "child", { kind: "tunnel", name: tid, machine: name });
     for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
       if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
-      item(titleOf(cid, m.commands[cid]), "команда", "child", { kind: "command", name: cid, machine: name });
+      item(titleOf(cid, m.commands[cid]), tx("команда", "command"), "child", { kind: "command", name: cid, machine: name });
     }
-    const a1 = el("span", { textContent: "+ служба" }), a2 = el("span", { textContent: "+ туннель" }), a3 = el("span", { textContent: "+ команда" });
-    a3.onclick = () => addChild(name, "commands", "command", "Новая команда");
-    a1.onclick = () => addChild(name, "services", "service", "Новая служба");
-    a2.onclick = () => addChild(name, "tunnels", "tunnel", "Новый туннель");
+    const a1 = el("span", { textContent: tx("+ служба", "+ service") }), a2 = el("span", { textContent: tx("+ туннель", "+ tunnel") }), a3 = el("span", { textContent: tx("+ команда", "+ command") });
+    a3.onclick = () => addChild(name, "commands", "command", tx("Новая команда", "New command"));
+    a1.onclick = () => addChild(name, "services", "service", tx("Новая служба", "New service"));
+    a2.onclick = () => addChild(name, "tunnels", "tunnel", tx("Новый туннель", "New tunnel"));
     side.append(el("div", { className: "adds" }, a1, a2, a3));
   }
 }
@@ -218,17 +230,17 @@ function check(label, on, put) {
 function rowFile(label, get, put, text, exe) {
   const i = el("input", { type: "text", value: get(), spellcheck: false });
   i.oninput = () => put(i.value.trim());
-  const b = el("button", { className: "outline", textContent: "Обзор…" });
+  const b = el("button", { className: "outline", textContent: tx("Обзор…", "Browse…") });
   b.onclick = async () => { const r = await call("pick", { exe: !!exe, current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
   cell(label, el("div", { className: "file" }, i, b), text, true);
 }
 function head(title, sub, deletable) {
   const burger = el("button", { id: "burger", className: "icon" }, svg(16, 12, "M0 1h16M0 6h16M0 11h16"));
   burger.onclick = () => { document.body.classList.toggle("noside"); savePrefs(); };
-  hint(burger, "Спрятать или показать боковую панель. Её ширину можно менять, потянув за правый край.");
+  hint(burger, tx("Спрятать или показать боковую панель. Её ширину можно менять, потянув за правый край.", "Hide or show the side panel. Drag its right edge to change the width."));
   titleNode = el("h1", { textContent: title });
   const h = el("div", { className: "head wide" }, burger, el("div", { className: "names" }, titleNode, el("div", { className: "sub", textContent: sub })));
-  if (deletable) { const d = el("button", { className: "outline", textContent: "Удалить" }); d.style.height = "34px"; d.onclick = removeSelected; h.append(d); }
+  if (deletable) { const d = el("button", { className: "outline", textContent: tx("Удалить", "Delete") }); d.style.height = "34px"; d.onclick = removeSelected; h.append(d); }
   form.append(h);
 }
 /** Поле «Имя»: переименование записи в её списке с обновлением ссылок на неё. */
@@ -237,8 +249,8 @@ function rowName(map, text) {
   i.onchange = () => {
     const n = i.value.trim(), old = sel.name;
     if (n === old) return;
-    if (!safeName(n)) { i.value = old; return help("Имя: только латинские буквы, цифры, точка, дефис и подчёркивание", true); }
-    if (Object.keys(map).some(k => k.toLowerCase() === n.toLowerCase())) { i.value = old; return help("Имя «" + n + "» уже занято", true); }
+    if (!safeName(n)) { i.value = old; return help(tx("Имя: только латинские буквы, цифры, точка, дефис и подчёркивание", "Name: only Latin letters, digits, dot, hyphen and underscore"), true); }
+    if (Object.keys(map).some(k => k.toLowerCase() === n.toLowerCase())) { i.value = old; return help(tx("Имя «" + n + "» уже занято", "The name \u201c" + n + "\u201d is already taken"), true); }
     renameKey(map, old, n);
     const machines = obj(root, "machines");
     for (const m of Object.values(machines)) {
@@ -252,92 +264,93 @@ function rowName(map, text) {
     sel = Object.assign({}, sel, { name: n });
     help(""); renderSide(); renderForm();
   };
-  cell("Имя", i, text);
+  cell(tx("Имя", "Name"), i, text);
 }
 function rowLabel(d) {
-  rowText("Название в меню", () => str(d.label), v => { set(d, "label", v); titleNode.textContent = titleOf(sel.name, d); renderSide(); },
-    "Как запись называется в меню значка. Пусто - показывается имя.");
+  rowText(tx("Название в меню", "Menu title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = titleOf(sel.name, d); renderSide(); },
+    tx("Как запись называется в меню значка. Пусто - показывается имя.", "How the entry is named in the tray menu. Empty - the name is shown."));
 }
 
 function renderForm() {
   form = $("form"); form.textContent = ""; help("");
   const machines = obj(root, "machines"), keys = obj(root, "keys");
   if (sel.kind === "general") {
-    head("Общие", "Настройки программы", false);
-    rowText("Период опроса, секунд", () => str(root.refresh), v => set(root, "refresh", v, true), "От 10 до 600: как часто программа спрашивает машины об их состоянии.");
-    form.append(el("div"));
-    rowFile("Браузер для прокси-туннелей", () => str(root.browser), v => set(root, "browser", v), "Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.", true);
-    rowFile("Редактор для файла настроек", () => str(root.editor), v => set(root, "editor", v),
-      "Чем открывать файл настроек из меню значка, например Sublime Text или VS Code. Пусто - редактор системы.", true);
-    cell(null, check("Показывать в меню этот компьютер", root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
-      "Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", true);
+    head(tx("Общие", "General"), tx("Настройки программы", "Application settings"), false);
+    rowText(tx("Период опроса, секунд", "Polling interval, seconds"), () => str(root.refresh), v => set(root, "refresh", v, true), tx("От 10 до 600: как часто программа спрашивает машины об их состоянии.", "From 10 to 600: how often the program asks the machines for their state."));
+    rowPick("Язык / Language", [["", "Как в системе / System"], ["ru", "Русский"], ["en", "English"]], () => str(root.language), v => set(root, "language", v),
+      "Язык меню значка и окон. Меню значка меняется сразу после сохранения, окна - когда их откроют в следующий раз. / The language of the tray menu and windows. The tray menu changes right after saving; windows pick it up the next time they are opened.");
+    rowFile(tx("Браузер для прокси-туннелей", "Browser for proxy tunnels"), () => str(root.browser), v => set(root, "browser", v), tx("Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.", "Full path to the browser. Empty - the first one found: Chrome, Edge, Brave, Firefox."), true);
+    rowFile(tx("Редактор для файла настроек", "Editor for the settings file"), () => str(root.editor), v => set(root, "editor", v),
+      tx("Чем открывать файл настроек из меню значка, например Sublime Text или VS Code. Пусто - редактор системы.", "What opens the settings file from the tray menu, for example Sublime Text or VS Code. Empty - the system editor."), true);
+    cell(null, check(tx("Показывать в меню этот компьютер", "Show this computer in the menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
+      tx("Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", "This computer is in the menu even without an entry in the settings: system information and Docker containers, if docker is installed. To rename or configure it, add a machine and tick \u201cThis is this computer\u201d."), true);
   } else if (sel.kind === "key") {
-    head(sel.name, "Ключ SSH", true);
-    rowName(keys, "По этому имени на ключ ссылаются машины.");
+    head(sel.name, tx("Ключ SSH", "SSH key"), true);
+    rowName(keys, tx("По этому имени на ключ ссылаются машины.", "Machines refer to the key by this name."));
     form.append(el("div"));
-    rowFile("Файл ключа", () => str(keys[sel.name]), v => { keys[sel.name] = v; }, "Файл закрытого ключа (не .pub и не .ppk).", false);
+    rowFile(tx("Файл ключа", "Key file"), () => str(keys[sel.name]), v => { keys[sel.name] = v; }, tx("Файл закрытого ключа (не .pub и не .ppk).", "The private key file (not .pub or .ppk)."), false);
   } else if (sel.kind === "machine") {
     const d = machines[sel.name];
-    head(titleOf(sel.name, d), "Машина", true);
-    rowName(machines, "Короткое обозначение латиницей; видно в заголовке окна терминала.");
+    head(titleOf(sel.name, d), tx("Машина", "Machine"), true);
+    rowName(machines, tx("Короткое обозначение латиницей; видно в заголовке окна терминала.", "A short identifier in Latin letters; shown in the terminal window title."));
     rowLabel(d);
     const local = d.local === true;
-    cell(null, check("Это этот компьютер (без SSH)", local, v => { set(d, "local", v); renderForm(); }),
-      "Команды выполняются прямо здесь: удобно, если контейнеры Docker запущены на этом же компьютере.", true);
+    cell(null, check(tx("Это этот компьютер (без SSH)", "This is this computer (no SSH)"), local, v => { set(d, "local", v); renderForm(); }),
+      tx("Команды выполняются прямо здесь: удобно, если контейнеры Docker запущены на этом же компьютере.", "Commands run right here: handy when Docker containers run on this same computer."), true);
     if (!local) {
-      rowText("Адрес", () => str(d.host), v => set(d, "host", v), "Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
-      rowText("Порт SSH", () => str(d.port), v => set(d, "port", v, true), "Пусто - 22.");
-      rowText("Пользователь", () => str(d.user), v => set(d, "user", v), "Под кем входить на машину.");
-      rowPick("Ключ SSH", [["", "не задан"]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), "Ключ из раздела «Ключи SSH». Не задан - ssh выберет ключ сам.");
-      rowPick("Входить через", [["", "напрямую"]].concat(Object.keys(machines).filter(k => k !== sel.name && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
-        () => str(d.jump), v => set(d, "jump", v), "Машина, через которую идёт вход, если этот компьютер сам сюда не достаёт.");
+      rowText(tx("Адрес", "Address"), () => str(d.host), v => set(d, "host", v), tx("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.", "Address or name. If you log in through another machine - as that machine sees it."));
+      rowText(tx("Порт SSH", "SSH port"), () => str(d.port), v => set(d, "port", v, true), tx("Пусто - 22.", "Empty - 22."));
+      rowText(tx("Пользователь", "User"), () => str(d.user), v => set(d, "user", v), tx("Под кем входить на машину.", "Which user to log in as."));
+      rowPick(tx("Ключ SSH", "SSH key"), [["", tx("не задан", "not set")]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), tx("Ключ из раздела «Ключи SSH». Не задан - ssh выберет ключ сам.", "A key from the \u201cSSH keys\u201d section. Not set - ssh picks a key itself."));
+      rowPick(tx("Входить через", "Log in via"), [["", tx("напрямую", "directly")]].concat(Object.keys(machines).filter(k => k !== sel.name && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
+        () => str(d.jump), v => set(d, "jump", v), tx("Машина, через которую идёт вход, если этот компьютер сам сюда не достаёт.", "The machine to log in through, if this computer cannot reach it directly."));
       form.append(el("div"));
     }
-    const c = cell(null, check("Показывать контейнеры Docker", d.docker === true, v => set(d, "docker", v)), "В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", true);
+    const c = cell(null, check(tx("Показывать контейнеры Docker", "Show Docker containers"), d.docker === true, v => set(d, "docker", v)), tx("В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", "The machine menu gets a list of containers: start, stop, terminal and log."), true);
     c.style.marginTop = "2px";
   } else if (sel.kind === "service") {
     const d = machines[sel.machine].services[sel.name];
     const tg = k => str(d.toggle && d.toggle[k]);
     const ts = (k, v) => { const t = obj(d, "toggle"); set(t, k, v); if (!Object.keys(t).length) delete d.toggle; };
-    head(titleOf(sel.name, d), "Служба", true);
-    rowName(machines[sel.machine].services, "На это имя ссылаются туннели («нужны службы»).");
+    head(titleOf(sel.name, d), tx("Служба", "Service"), true);
+    rowName(machines[sel.machine].services, tx("На это имя ссылаются туннели («нужны службы»).", "Tunnels refer to this name (\u201crequired services\u201d)."));
     rowLabel(d);
-    rowText("Служба systemd", () => str(d.systemctl), v => set(d, "systemctl", v), "Например netbird или wg-quick@wg0. По ней видно, запущена ли служба.");
-    rowText("Сетевой интерфейс", () => str(d.iface), v => set(d, "iface", v), "Например wt0. Нет интерфейса - выключена; есть без адреса - подключается; с адресом - работает.");
-    rowText("Команда «включить»", () => tg("on"), v => ts("on", v), "Например netbird up. Пусто - sudo systemctl start <служба>. Кавычки и знак % нельзя.", true);
-    rowText("Команда «выключить»", () => tg("off"), v => ts("off", v), "Пусто - sudo systemctl stop <служба>. Кавычки и знак % нельзя.", true);
-    rowPick("Готовое описание", [["", "не задан"], ["netbird", "netbird"], ["kerio", "kerio"]], () => str(d.type), v => set(d, "type", v), "Вместо четырёх полей выше. Выбирайте либо его, либо заполняйте поля.");
+    rowText(tx("Служба systemd", "systemd service"), () => str(d.systemctl), v => set(d, "systemctl", v), tx("Например netbird или wg-quick@wg0. По ней видно, запущена ли служба.", "For example netbird or wg-quick@wg0. It shows whether the service is running."));
+    rowText(tx("Сетевой интерфейс", "Network interface"), () => str(d.iface), v => set(d, "iface", v), tx("Например wt0. Нет интерфейса - выключена; есть без адреса - подключается; с адресом - работает.", "For example wt0. No interface - off; interface without an address - connecting; with an address - working."));
+    rowText(tx("Команда «включить»", "\u201cTurn on\u201d command"), () => tg("on"), v => ts("on", v), tx("Например netbird up. Пусто - sudo systemctl start <служба>. Кавычки и знак % нельзя.", "For example netbird up. Empty - sudo systemctl start <service>. Quotes and the % sign are not allowed."), true);
+    rowText(tx("Команда «выключить»", "\u201cTurn off\u201d command"), () => tg("off"), v => ts("off", v), tx("Пусто - sudo systemctl stop <служба>. Кавычки и знак % нельзя.", "Empty - sudo systemctl stop <service>. Quotes and the % sign are not allowed."), true);
+    rowPick(tx("Готовое описание", "Preset"), [["", tx("не задан", "not set")], ["netbird", "netbird"], ["kerio", "kerio"]], () => str(d.type), v => set(d, "type", v), tx("Вместо четырёх полей выше. Выбирайте либо его, либо заполняйте поля.", "Instead of the four fields above. Choose either the preset or fill in the fields."));
   } else if (sel.kind === "command") {
     const d = machines[sel.machine].commands[sel.name];
-    head(titleOf(sel.name, d), "Команда", true);
-    rowName(machines[sel.machine].commands, "Короткое обозначение латиницей.");
+    head(titleOf(sel.name, d), tx("Команда", "Command"), true);
+    rowName(machines[sel.machine].commands, tx("Короткое обозначение латиницей.", "A short identifier in Latin letters."));
     rowLabel(d);
-    rowText("Команда", () => str(d.run), v => set(d, "run", v), "Пункт меню откроет терминал на машине и сразу выполнит её, например sudo vi /etc/hosts. Пароль для sudo спросит сам терминал. Кавычки и знак % нельзя.", true);
-    rowPick("Значок в меню", ICONS, () => str(d.icon), v => set(d, "icon", v), "Знак перед названием пункта в меню.");
+    rowText(tx("Команда", "Command"), () => str(d.run), v => set(d, "run", v), tx("Пункт меню откроет терминал на машине и сразу выполнит её, например sudo vi /etc/hosts. Пароль для sudo спросит сам терминал. Кавычки и знак % нельзя.", "The menu item opens a terminal on the machine and runs it at once, for example sudo vi /etc/hosts. The terminal itself asks for the sudo password. Quotes and the % sign are not allowed."), true);
+    rowPick(tx("Значок в меню", "Menu icon"), ICONS.map((o, n) => [o[0], tx(o[1], ICONS_EN[n])]), () => str(d.icon), v => set(d, "icon", v), tx("Знак перед названием пункта в меню.", "The symbol before the menu item title."));
   } else if (sel.kind === "tunnel") {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
-    head(titleOf(sel.name, d), socks ? "Туннель · прокси" : "Туннель · проброс порта", true);
-    rowName(m.tunnels, "Короткое обозначение латиницей.");
+    head(titleOf(sel.name, d), socks ? tx("Туннель · прокси", "Tunnel · proxy") : tx("Туннель · проброс порта", "Tunnel · port forwarding"), true);
+    rowName(m.tunnels, tx("Короткое обозначение латиницей.", "A short identifier in Latin letters."));
     rowLabel(d);
-    rowPick("Вид", [["", "Проброс порта - одна страница или порт"], ["socks", "Прокси - сайт целиком, в отдельном браузере"]], () => socks ? "socks" : "",
-      v => { set(d, "type", v); renderSide(); renderForm(); }, "Проброс - когда нужна одна страница. Прокси - когда нужен сайт со своим именем и HTTPS.", true);
-    rowText("Порт на этом компьютере", () => str(d.port), v => set(d, "port", v, true), "Любой свободный от 1024, у каждого туннеля свой.");
+    rowPick(tx("Вид", "Type"), [["", tx("Проброс порта - одна страница или порт", "Port forwarding - a single page or port")], ["socks", tx("Прокси - сайт целиком, в отдельном браузере", "Proxy - the whole site, in a separate browser")]], () => socks ? "socks" : "",
+      v => { set(d, "type", v); renderSide(); renderForm(); }, tx("Проброс - когда нужна одна страница. Прокси - когда нужен сайт со своим именем и HTTPS.", "Forwarding - when you need a single page. Proxy - when you need a site with its own name and HTTPS."), true);
+    rowText(tx("Порт на этом компьютере", "Port on this computer"), () => str(d.port), v => set(d, "port", v, true), tx("Любой свободный от 1024, у каждого туннеля свой.", "Any free port from 1024; each tunnel needs its own."));
     if (!socks) {
-      rowText("Куда (адрес:порт)", () => str(d.to), v => set(d, "to", v), "Куда машина перенаправит соединение - как этот адрес видит сама машина.");
-      rowText("Страница", () => str(d.path), v => set(d, "path", v), "Что открыть в браузере, например /admin. Пусто - корень.");
+      rowText(tx("Куда (адрес:порт)", "Target (address:port)"), () => str(d.to), v => set(d, "to", v), tx("Куда машина перенаправит соединение - как этот адрес видит сама машина.", "Where the machine forwards the connection - as the machine itself sees this address."));
+      rowText(tx("Страница", "Page"), () => str(d.path), v => set(d, "path", v), tx("Что открыть в браузере, например /admin. Пусто - корень.", "What to open in the browser, for example /admin. Empty - the root."));
       form.append(el("div"));
-      cell(null, check("На той стороне HTTPS", d.https === true, v => set(d, "https", v)), "Страница откроется как https://localhost:порт.", true);
+      cell(null, check(tx("На той стороне HTTPS", "HTTPS on the other side"), d.https === true, v => set(d, "https", v)), tx("Страница откроется как https://localhost:порт.", "The page opens as https://localhost:port."), true);
     } else {
-      rowText("Папка профиля браузера", () => str(d.profile), v => set(d, "profile", v), "Необязательно: имя отдельного профиля браузера.");
-      rowText("Адрес сайта", () => str(d.url), v => set(d, "url", v), "Настоящий адрес, например https://gitlab.example.com.", true);
+      rowText(tx("Папка профиля браузера", "Browser profile folder"), () => str(d.profile), v => set(d, "profile", v), tx("Необязательно: имя отдельного профиля браузера.", "Optional: the name of a separate browser profile."));
+      rowText(tx("Адрес сайта", "Site address"), () => str(d.url), v => set(d, "url", v), tx("Настоящий адрес, например https://gitlab.example.com.", "The real address, for example https://gitlab.example.com."), true);
     }
     const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
     const box = el("div");
-    if (!names.length) box.append(el("span", { className: "none", textContent: "у машины пока нет служб" }));
+    if (!names.length) box.append(el("span", { className: "none", textContent: tx("у машины пока нет служб", "this machine has no services yet") }));
     for (const n of names)
       box.append(check(n, requiresOf(d).includes(n), on => { const r = requiresOf(d).filter(x => x !== n); if (on) r.push(n); set(d, "requires", r.length ? r : ""); }));
-    cell("Нужны службы", box, "Пока отмеченные службы не включены, пункт туннеля в меню серый.", true);
-    rowFile("Браузер", () => str(d.browser), v => set(d, "browser", v), "Необязательно: свой браузер именно для этого туннеля.", true);
+    cell(tx("Нужны службы", "Required services"), box, tx("Пока отмеченные службы не включены, пункт туннеля в меню серый.", "Until the ticked services are on, the tunnel item in the menu is greyed out."), true);
+    rowFile(tx("Браузер", "Browser"), () => str(d.browser), v => set(d, "browser", v), tx("Необязательно: свой браузер именно для этого туннеля.", "Optional: a browser of its own for this tunnel only."), true);
   }
 }
 
@@ -345,7 +358,7 @@ function renderForm() {
 function freeName(map, stem) { for (let i = 1; ; i++) if (!(stem + i in map)) return stem + i; }
 function addMachine() {
   const machines = obj(root, "machines"), name = freeName(machines, "machine");
-  machines[name] = { label: "Новая машина", host: "", user: "" };
+  machines[name] = { label: tx("Новая машина", "New machine"), host: "", user: "" };
   open.add(name); select({ kind: "machine", name });
 }
 function addChild(machine, mapKey, kind, label) {
@@ -370,8 +383,8 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
   });
 }
 async function removeSelected() {
-  const what = { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ" }[sel.kind];
-  if (!what || !await ask("Удалить " + what + " «" + sel.name + "»?", [["Нет", "outline", false], ["Удалить", "primary", true]])) return;
+  const what = LANG === "en" ? { machine: "machine", service: "service", tunnel: "tunnel", command: "command", key: "key" }[sel.kind] : { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ" }[sel.kind];
+  if (!what || !await ask(tx("Удалить " + what + " «" + sel.name + "»?", "Delete " + what + " \u201c" + sel.name + "\u201d?"), [[tx("Нет", "No"), "outline", false], [tx("Удалить", "Delete"), "primary", true]])) return;
   const machines = obj(root, "machines");
   if (sel.kind === "key") delete obj(root, "keys")[sel.name];
   else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); }
@@ -383,7 +396,9 @@ async function removeSelected() {
 const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["gear", "⚙  настройка"], ["play", "▶  запуск"], ["stop", "■  стоп"], ["refresh", "↻  обновление"], ["star", "★  звезда"], ["bolt", "⚡  молния"],
   ["check", "✔  галочка"], ["cross", "✖  крест"], ["warn", "⚠  внимание"], ["list", "☰  список"], ["home", "⌂  дом"], ["heart", "♥  сердце"], ["mail", "✉  письмо"],
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
-const ROOT_ORDER = ["refresh", "browser", "editor", "local", "keys", "machines"];
+const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
+  "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "keys", "machines"];
 const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
@@ -403,7 +418,7 @@ function value(key, v, depth, parentMode) {
   return JSON.stringify(v);
 }
 function write() {
-  return "{\n  // Настройки Tray Remote Control. Сохранено окном настроек; описание полей - в README.\n  // Строки, которые начинаются с //, - комментарии.\n" + members(sorted(root, ROOT_ORDER), 1, 0) + "}\n";
+  return "{\n" + tx("  // Настройки Tray Remote Control. Сохранено окном настроек; описание полей - в README.\n  // Строки, которые начинаются с //, - комментарии.\n", "  // Tray Remote Control settings. Saved by the settings window; the fields are described in README.\n  // Lines starting with // are comments.\n") + members(sorted(root, ROOT_ORDER), 1, 0) + "}\n";
 }
 
 async function save() {
@@ -412,10 +427,10 @@ async function save() {
   const r = await call("check", { text });
   if (r.problems && r.problems.length) {
     const list = r.problems.slice(0, 12).map(p => "• " + p).join("\n") + (r.problems.length > 12 ? "\n…" : "");
-    if (!await ask("В настройках есть замечания:\n\n" + list + "\n\nСохранить всё равно?", [["Нет", "outline", false], ["Сохранить", "primary", true]])) return;
+    if (!await ask(tx("В настройках есть замечания:\n\n", "There are issues in the settings:\n\n") + list + tx("\n\nСохранить всё равно?", "\n\nSave anyway?"), [[tx("Нет", "No"), "outline", false], [tx("Сохранить", "Save"), "primary", true]])) return;
   }
   const s = await call("save", { text });
-  if (s && s.error) help("Не удалось сохранить: " + s.error, true);
+  if (s && s.error) help(tx("Не удалось сохранить: ", "Could not save: ") + s.error, true);
 }
 
 /** Ширина и видимость боковой панели запоминаются программой окна. */
@@ -438,11 +453,12 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
 
   const r = await call("load");
+  LANG = r.lang === "en" ? "en" : "ru"; applyLang();
   if (r.error) { help(r.error, true); return; }
   const prefs = r.prefs || {};
   if (prefs.side >= 210 && prefs.side <= 520) side.style.width = prefs.side + "px";
   if (prefs.noside) document.body.classList.add("noside");
-  try { root = JSON.parse(r.text); } catch (e) { help("Файл настроек не разбирается: " + e.message, true); return; }
+  try { root = JSON.parse(r.text); } catch (e) { help(tx("Файл настроек не разбирается: ", "The settings file cannot be parsed: ") + e.message, true); return; }
   if (typeof root !== "object" || root === null || Array.isArray(root)) root = {};
   delete root.title;      // названия программы в настройках больше нет
   const first = Object.keys(obj(root, "machines"))[0]; if (first) open.add(first);
@@ -451,7 +467,7 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
   if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
   renderSide(); renderForm();
-  if (want === "machine") help("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.");
+  if (want === "machine") help(tx("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.", "Address or name. If you log in through another machine - as that machine sees it."));
   if (r.auto) save();      // проверка без человека: загрузили - сохранили
 })();
 </script>

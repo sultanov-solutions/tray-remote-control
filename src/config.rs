@@ -139,6 +139,9 @@ pub const TEMPLATE: &str = r#"{
   // Период опроса машин, секунд (10-600)
   "refresh": 30,
 
+  // Язык интерфейса: "auto" - как в системе, "ru" или "en"
+  // "language": "auto",
+
   // Редактор для правки этого файла руками (пункт меню «Открыть файл настроек в редакторе»):
   // полный путь к программе. Не задан - редактор системы.
   // "editor": "C:/Program Files/Sublime Text/sublime_text.exe",
@@ -178,6 +181,61 @@ pub const TEMPLATE: &str = r#"{
   //  Своя запись нужна, только чтобы его переименовать или настроить:
   //  "here": { "label": "Мой ноутбук", "local": true, "docker": true }
   //  Убрать его из меню совсем - строка  "local": false  рядом с refresh.
+  "machines": {
+  }
+}
+"#;
+
+/// Тот же образец на английском.
+pub const TEMPLATE_EN: &str = r#"{
+  // Tray Remote Control settings. Restart the program after editing.
+  // Lines that start with // are comments. The file encoding is UTF-8.
+
+  // How often the machines are polled, in seconds (10-600)
+  "refresh": 30,
+
+  // Interface language: "auto" = system language, "ru" or "en"
+  // "language": "auto",
+
+  // Editor used to edit this file by hand (menu item "Open settings file in editor"):
+  // full path to the program. If not set, the system editor is used.
+  // "editor": "C:/Program Files/Sublime Text/sublime_text.exe",
+
+  // SSH keys: a name and a path to the file. A machine's identity refers to a key name from here.
+  "keys": {
+    // "work": "~/.ssh/id_ed25519"
+  },
+
+  // Machines. Only host and user are required. Example (remove the // and fill in your own):
+  //
+  //  "dev": {
+  //    "label": "Development server",
+  //    "host": "192.168.1.50",
+  //    "user": "ivan",
+  //    "identity": "work",
+  //    "docker": true,
+  //    "services": {
+  //      "vpn": { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" },
+  //      "mesh": { "label": "NetBird", "systemctl": "netbird", "iface": "wt0",
+  //                "toggle": { "on": "netbird up", "off": "netbird down" } }
+  //    },
+  //    "commands": {
+  //      "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
+  //      "top": "htop"
+  //    },
+  //    "tunnels": {
+  //      "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
+  //      "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+  //    }
+  //  },
+  //
+  //  A machine this computer cannot reach by itself: log in through the dev machine
+  //  "web1": { "host": "10.0.0.21", "user": "root", "jump": "dev" }
+  //
+  //  This computer is in the menu even without an entry (Docker containers are shown if docker is installed).
+  //  An entry of its own is only needed to rename or configure it:
+  //  "here": { "label": "My laptop", "local": true, "docker": true }
+  //  To remove it from the menu completely, add the line  "local": false  next to refresh.
   "machines": {
   }
 }
@@ -328,12 +386,12 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 crate::lang::set("auto");
                 if create {
-                    let _ = std::fs::write(path, TEMPLATE);
+                    let _ = std::fs::write(path, if crate::lang::ru() { TEMPLATE } else { TEMPLATE_EN });
                 }
                 "{}".to_string() // настроек ещё нет, но этот компьютер в меню быть должен
             }
             Err(e) => {
-                c.problems.push(format!("файл не читается: {e}"));
+                c.problems.push(tr!("файл не читается: {e}", "the file cannot be read: {e}"));
                 return c;
             }
         };
@@ -343,11 +401,16 @@ impl Config {
         let root: Map<String, Value> = match parsed {
             Ok(Value::Object(m)) => m,
             Ok(_) => {
-                c.problems.push("ожидались фигурные скобки с настройками".into());
+                c.problems.push(crate::lang::t("ожидались фигурные скобки с настройками", "curly braces with the settings were expected").into());
                 return c;
             }
             Err(e) => {
-                c.problems.push(format!("ошибка в разметке: проверьте запятые, кавычки и скобки (строка {}, позиция {})", e.line(), e.column()));
+                c.problems.push(tr!(
+                    "ошибка в разметке: проверьте запятые, кавычки и скобки (строка {}, позиция {})",
+                    "syntax error: check the commas, quotes and brackets (line {}, column {})",
+                    e.line(),
+                    e.column()
+                ));
                 return c;
             }
         };
@@ -358,40 +421,40 @@ impl Config {
             match k.as_str() {
                 "refresh" => match text(v).parse::<u64>() {
                     Ok(n) if n > 0 => c.refresh = n.clamp(10, 600),
-                    _ => c.problems.push("refresh должен быть числом".into()),
+                    _ => c.problems.push(crate::lang::t("refresh должен быть числом", "refresh must be a number").into()),
                 },
                 "title" => {} // раньше так задавалось название в подсказке значка; теперь оно всегда одно
                 "browser" => match local_path(&text(v)) {
                     _ if text(v).is_empty() => {}
                     Some(p) => c.browser = p,
-                    None => c.problems.push("browser: нужен полный путь к программе браузера".into()),
+                    None => c.problems.push(crate::lang::t("browser: нужен полный путь к программе браузера", "browser: the full path to the browser program is required").into()),
                 },
                 "editor" => match local_path(&text(v)) {
                     _ if text(v).is_empty() => {}
                     Some(p) => {
                         if !Path::new(&p).exists() {
-                            c.problems.push(format!("editor: программа не найдена: {p}"));
+                            c.problems.push(tr!("editor: программа не найдена: {p}", "editor: program not found: {p}"));
                         }
                         c.editor = p;
                     }
-                    None => c.problems.push("editor: нужен полный путь к программе редактора".into()),
+                    None => c.problems.push(crate::lang::t("editor: нужен полный путь к программе редактора", "editor: the full path to the editor program is required").into()),
                 },
                 "keys" => match v {
                     Value::Object(m) => {
                         for (name, pv) in m {
                             match local_path(&text(pv)) {
-                                _ if !safe_name(name) => c.problems.push(format!("keys: недопустимое имя ключа «{}»", clean(name, 20))),
-                                None => c.problems.push(format!("keys.{name}: недопустимый путь к файлу ключа")),
+                                _ if !safe_name(name) => c.problems.push(tr!("keys: недопустимое имя ключа «{}»", "keys: invalid key name «{}»", clean(name, 20))),
+                                None => c.problems.push(tr!("keys.{name}: недопустимый путь к файлу ключа", "keys.{name}: invalid path to the key file")),
                                 Some(p) => {
                                     if !Path::new(&p).is_file() {
-                                        c.problems.push(format!("keys.{name}: файл ключа не найден: {p}"));
+                                        c.problems.push(tr!("keys.{name}: файл ключа не найден: {p}", "keys.{name}: key file not found: {p}"));
                                     }
                                     keys.push((name.clone(), p));
                                 }
                             }
                         }
                     }
-                    _ => c.problems.push("keys: ожидались фигурные скобки с ключами".into()),
+                    _ => c.problems.push(crate::lang::t("keys: ожидались фигурные скобки с ключами", "keys: curly braces with the keys were expected").into()),
                 },
                 "machines" => {}
                 "local" => show_local = v.as_bool().unwrap_or(true),
@@ -400,7 +463,7 @@ impl Config {
                         c.problems.push(tr!("language: допустимо auto, ru или en", "language: use auto, ru or en"));
                     }
                 }
-                other => c.problems.push(format!("неизвестный ключ «{}»", clean(other, 20))),
+                other => c.problems.push(tr!("неизвестный ключ «{}»", "unknown key «{}»", clean(other, 20))),
             }
         }
 
@@ -409,26 +472,26 @@ impl Config {
                 for (id, v) in ms {
                     let pre = format!("[{}] ", clean(id, 20));
                     let Value::Object(d) = v else {
-                        c.problems.push(format!("{pre}ожидались фигурные скобки с настройками машины"));
+                        c.problems.push(tr!("{pre}ожидались фигурные скобки с настройками машины", "{pre}curly braces with the machine settings were expected"));
                         continue;
                     };
                     if !safe_name(id) {
-                        c.problems.push(format!("{pre}недопустимое имя машины"));
+                        c.problems.push(tr!("{pre}недопустимое имя машины", "{pre}invalid machine name"));
                         continue;
                     }
                     if c.machines.iter().any(|m| m.id.eq_ignore_ascii_case(id)) {
-                        c.problems.push(format!("{pre}машина повторяется"));
+                        c.problems.push(tr!("{pre}машина повторяется", "{pre}duplicate machine"));
                         continue;
                     }
                     let m = parse_machine(id, d, &keys, &pre, &mut c.problems);
                     if m.host.is_empty() || m.user.is_empty() {
-                        c.problems.push(format!("{pre}не заданы host или user - машина пропущена"));
+                        c.problems.push(tr!("{pre}не заданы host или user - машина пропущена", "{pre}host or user is not set - machine skipped"));
                         continue;
                     }
                     c.machines.push(m);
                 }
             }
-            Some(_) => c.problems.push("machines: ожидались фигурные скобки с машинами".into()),
+            Some(_) => c.problems.push(crate::lang::t("machines: ожидались фигурные скобки с машинами", "machines: curly braces with the machines were expected").into()),
             None => {}
         }
 
@@ -438,7 +501,7 @@ impl Config {
         if show_local && !c.machines.iter().any(|m| m.local) {
             let id = if c.machines.iter().any(|m| m.id.eq_ignore_ascii_case("local")) { "this-computer" } else { "local" };
             let mut me = parse_machine(id, &Map::new(), &keys, "", &mut c.problems);
-            me.label = "Этот компьютер".into();
+            me.label = crate::lang::t("Этот компьютер", "This computer").into();
             me.local = true;
             me.docker = true;
             me.docker_auto = true;
@@ -456,7 +519,12 @@ impl Config {
             match direct.iter().find(|(id, _)| id.eq_ignore_ascii_case(&m.jump)) {
                 Some((id, true)) if *id != m.id => m.jump = id.clone(),
                 _ => {
-                    c.problems.push(format!("[{}] jump={}: такой машины нет, либо она сама входит через другую - вход будет напрямую", m.id, m.jump));
+                    c.problems.push(tr!(
+                        "[{}] jump={}: такой машины нет, либо она сама входит через другую - вход будет напрямую",
+                        "[{}] jump={}: there is no such machine, or it logs in through another one itself - the login will be direct",
+                        m.id,
+                        m.jump
+                    ));
                     m.jump.clear();
                 }
             }
@@ -490,33 +558,33 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                 }
             }
             "host" if safe_host(&s) => m.host = s,
-            "host" => problems.push(format!("{pre}недопустимый host")),
+            "host" => problems.push(tr!("{pre}недопустимый host", "{pre}invalid host")),
             "port" => match port_of(v) {
                 Some(p) => m.port = p,
-                None => problems.push(format!("{pre}недопустимый port")),
+                None => problems.push(tr!("{pre}недопустимый port", "{pre}invalid port")),
             },
             "user" if safe_user(&s) => m.user = s,
-            "user" => problems.push(format!("{pre}недопустимый user")),
+            "user" => problems.push(tr!("{pre}недопустимый user", "{pre}invalid user")),
             "jump" if s.is_empty() || safe_name(&s) => m.jump = s,
-            "jump" => problems.push(format!("{pre}недопустимый jump")),
+            "jump" => problems.push(tr!("{pre}недопустимый jump", "{pre}invalid jump")),
             "docker" => m.docker = v.as_bool().unwrap_or(false),
             "local" => m.local = v.as_bool().unwrap_or(false),
-            "vmctl" => problems.push(format!("{pre}vmctl больше не используется - эту строку можно удалить")),
+            "vmctl" => problems.push(tr!("{pre}vmctl больше не используется - эту строку можно удалить", "{pre}vmctl is no longer used - this line can be removed")),
             "identity" if s.is_empty() => {}
             "identity" => {
                 if let Some((_, p)) = keys.iter().find(|(name, _)| *name == s) {
                     m.identity = p.clone();
                 } else if !s.contains(['/', '\\', ':', '~']) {
-                    problems.push(format!("{pre}identity: в разделе keys нет ключа «{}»", clean(&s, 30)));
+                    problems.push(tr!("{pre}identity: в разделе keys нет ключа «{}»", "{pre}identity: there is no key «{}» in the keys section", clean(&s, 30)));
                 } else {
                     match local_path(&s) {
                         Some(p) => {
                             if !Path::new(&p).is_file() {
-                                problems.push(format!("{pre}identity: файл ключа не найден: {p}"));
+                                problems.push(tr!("{pre}identity: файл ключа не найден: {p}", "{pre}identity: key file not found: {p}"));
                             }
                             m.identity = p;
                         }
-                        None => problems.push(format!("{pre}недопустимый путь identity")),
+                        None => problems.push(tr!("{pre}недопустимый путь identity", "{pre}invalid identity path")),
                     }
                 }
             }
@@ -525,26 +593,26 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                     for (sid, sv) in map {
                         if let Some(svc) = parse_service(sid, sv, pre, problems) {
                             if m.services.iter().any(|x| x.id == svc.id) {
-                                problems.push(format!("{pre}служба {sid}: такая служба у машины уже есть"));
+                                problems.push(tr!("{pre}служба {sid}: такая служба у машины уже есть", "{pre}service {sid}: the machine already has such a service"));
                             } else {
                                 m.services.push(svc);
                             }
                         }
                     }
                 }
-                _ => problems.push(format!("{pre}services: ожидались фигурные скобки")),
+                _ => problems.push(tr!("{pre}services: ожидались фигурные скобки", "{pre}services: curly braces were expected")),
             },
             "commands" => match v {
                 Value::Object(map) => {
                     for (cid, cv) in map {
-                        let name = format!("{pre}команда {}: ", clean(cid, 20));
+                        let name = tr!("{pre}команда {}: ", "{pre}command {}: ", clean(cid, 20));
                         // короткая запись - просто строка с командой
                         let mut icon = ">_".to_string();
                         let (label, run) = match cv {
                             Value::String(run) => (String::new(), run.trim().to_string()),
                             Value::Object(o) => {
                                 if let Some(k) = o.keys().find(|k| !["label", "run", "icon"].contains(&k.as_str())) {
-                                    problems.push(format!("{name}неизвестный ключ «{}»", clean(k, 20)));
+                                    problems.push(tr!("{name}неизвестный ключ «{}»", "{name}unknown key «{}»", clean(k, 20)));
                                     continue;
                                 }
                                 if let Some(want) = o.get("icon").map(text).filter(|x| !x.is_empty()) {
@@ -552,7 +620,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                                         Some((_, sign)) => icon = sign.to_string(),
                                         None => {
                                             let names: Vec<&str> = ICONS.iter().map(|(n, _)| *n).collect();
-                                            problems.push(format!("{name}нет значка «{}»; есть: {}", clean(&want, 20), names.join(", ")));
+                                            problems.push(tr!("{name}нет значка «{}»; есть: {}", "{name}no icon «{}»; available: {}", clean(&want, 20), names.join(", ")));
                                         }
                                     }
                                 }
@@ -563,18 +631,21 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                         // «{SUDO}» из описаний служб здесь означает обычный sudo: пароль спросит терминал
                         let run = run.replace("{SUDO}", "sudo");
                         if !safe_name(cid) {
-                            problems.push(format!("{name}недопустимое имя"));
+                            problems.push(tr!("{name}недопустимое имя", "{name}invalid name"));
                         } else if run.is_empty() {
-                            problems.push(format!("{name}не задана команда (run)"));
+                            problems.push(tr!("{name}не задана команда (run)", "{name}the command (run) is not set"));
                         } else if !command_ok(&run) || run.ends_with('\\') || run.contains('{') {
-                            problems.push(format!("{name}в команде нельзя кавычки, знак %, фигурные скобки и обратную черту в конце"));
+                            problems.push(tr!(
+                                "{name}в команде нельзя кавычки, знак %, фигурные скобки и обратную черту в конце",
+                                "{name}the command must not contain quotes, the % sign, curly braces or a trailing backslash"
+                            ));
                         } else {
                             let label = if label.is_empty() { run.clone() } else { clean(&label, 60) };
                             m.commands.push(Cmd { id: cid.clone(), label, run, icon });
                         }
                     }
                 }
-                _ => problems.push(format!("{pre}commands: ожидались фигурные скобки")),
+                _ => problems.push(tr!("{pre}commands: ожидались фигурные скобки", "{pre}commands: curly braces were expected")),
             },
             "tunnels" => match v {
                 Value::Object(map) => {
@@ -584,26 +655,26 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                         }
                     }
                 }
-                _ => problems.push(format!("{pre}tunnels: ожидались фигурные скобки")),
+                _ => problems.push(tr!("{pre}tunnels: ожидались фигурные скобки", "{pre}tunnels: curly braces were expected")),
             },
-            other => problems.push(format!("{pre}неизвестный ключ «{}»", clean(other, 20))),
+            other => problems.push(tr!("{pre}неизвестный ключ «{}»", "{pre}unknown key «{}»", clean(other, 20))),
         }
     }
     for t in &m.tunnels {
         for r in &t.requires {
             if !m.services.iter().any(|s| s.id == *r) {
-                problems.push(format!("{pre}туннель {} требует службу «{r}», которой нет у машины", t.id));
+                problems.push(tr!("{pre}туннель {} требует службу «{r}», которой нет у машины", "{pre}tunnel {} requires the service «{r}», which the machine does not have", t.id));
             }
         }
     }
     if m.local {
         // этот компьютер: ssh не участвует, поэтому адрес, вход «через» и туннели не имеют смысла
         if !m.tunnels.is_empty() {
-            problems.push(format!("{pre}туннели этому компьютеру не нужны - пропущены"));
+            problems.push(tr!("{pre}туннели этому компьютеру не нужны - пропущены", "{pre}this computer does not need tunnels - skipped"));
             m.tunnels.clear();
         }
         if cfg!(windows) && !m.services.is_empty() {
-            problems.push(format!("{pre}службы на этом компьютере поддерживаются только в Linux - пропущены"));
+            problems.push(tr!("{pre}службы на этом компьютере поддерживаются только в Linux - пропущены", "{pre}services on this computer are supported only on Linux - skipped"));
             m.services.clear();
         }
         m.jump.clear();
@@ -616,13 +687,13 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
 }
 
 fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> Option<Service> {
-    let name = format!("{pre}служба {}: ", clean(id, 20));
+    let name = tr!("{pre}служба {}: ", "{pre}service {}: ", clean(id, 20));
     let mut fail = |why: &str| {
         problems.push(format!("{name}{why}"));
         None
     };
     if !safe_name(id) {
-        return fail("недопустимое имя");
+        return fail(crate::lang::t("недопустимое имя", "invalid name"));
     }
     let mut s = Service { id: id.into(), label: id.into(), unit: String::new(), iface: String::new(), on: String::new(), off: String::new(), idle: false };
     let mut kind = String::new();
@@ -642,22 +713,25 @@ fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> 
                         knobs = true;
                         s.unit = t;
                     }
-                    "systemctl" => return fail("systemctl: недопустимое имя службы"),
+                    "systemctl" => return fail(crate::lang::t("systemctl: недопустимое имя службы", "systemctl: invalid service name")),
                     "iface" if safe_iface(&t) => {
                         knobs = true;
                         s.iface = t;
                     }
-                    "iface" => return fail("iface: недопустимое имя интерфейса"),
+                    "iface" => return fail(crate::lang::t("iface: недопустимое имя интерфейса", "iface: invalid interface name")),
                     "toggle" => {
                         knobs = true;
-                        let Value::Object(tg) = val else { return fail("toggle: ожидались фигурные скобки с on и off") };
+                        let Value::Object(tg) = val else { return fail(crate::lang::t("toggle: ожидались фигурные скобки с on и off", "toggle: curly braces with on and off were expected")) };
                         for (tk, tv) in tg {
                             let cmd = text(tv);
                             if tk != "on" && tk != "off" {
-                                return fail("toggle: допустимы только on и off");
+                                return fail(crate::lang::t("toggle: допустимы только on и off", "toggle: only on and off are allowed"));
                             }
                             if !command_ok(&cmd) {
-                                return fail("toggle: в команде нельзя кавычки, % и обратный апостроф (сложное положите в файл на машине)");
+                                return fail(crate::lang::t(
+                                    "toggle: в команде нельзя кавычки, % и обратный апостроф (сложное положите в файл на машине)",
+                                    "toggle: the command must not contain quotes, % or a backtick (put anything complex in a file on the machine)",
+                                ));
                             }
                             // sudo пишется как в терминале; программа сама решит, спрашивать ли пароль
                             let cmd = replace_sudo(&cmd);
@@ -668,7 +742,7 @@ fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> 
                             }
                         }
                     }
-                    _ => return fail("неизвестный ключ"),
+                    _ => return fail(crate::lang::t("неизвестный ключ", "unknown key")),
                 }
             }
         }
@@ -676,9 +750,11 @@ fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> 
     }
     if !kind.is_empty() {
         if knobs {
-            return fail("укажите либо type, либо systemctl / iface / toggle");
+            return fail(crate::lang::t("укажите либо type, либо systemctl / iface / toggle", "specify either type, or systemctl / iface / toggle"));
         }
-        let Some((unit, iface, on, off, idle)) = preset(&kind) else { return fail("type может быть только netbird, kerio или unit:ИМЯ") };
+        let Some((unit, iface, on, off, idle)) = preset(&kind) else {
+            return fail(crate::lang::t("type может быть только netbird, kerio или unit:ИМЯ", "type can only be netbird, kerio or unit:NAME"));
+        };
         s.unit = unit;
         s.iface = iface;
         s.on = on;
@@ -686,10 +762,10 @@ fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> 
         s.idle = idle;
     } else {
         if s.unit.is_empty() && s.iface.is_empty() {
-            return fail("нужен systemctl или iface - иначе не узнать, включена ли служба");
+            return fail(crate::lang::t("нужен systemctl или iface - иначе не узнать, включена ли служба", "systemctl or iface is required - otherwise it is impossible to tell whether the service is on"));
         }
         if s.unit.is_empty() && (s.on.is_empty() || s.off.is_empty()) {
-            return fail("без systemctl нужны обе команды toggle: on и off");
+            return fail(crate::lang::t("без systemctl нужны обе команды toggle: on и off", "without systemctl both toggle commands are required: on and off"));
         }
         s.idle = !s.on.is_empty();
     }
@@ -720,14 +796,14 @@ fn replace_sudo(cmd: &str) -> String {
 }
 
 fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> Option<Tunnel> {
-    let name = format!("{pre}туннель {}: ", clean(id, 20));
+    let name = tr!("{pre}туннель {}: ", "{pre}tunnel {}: ", clean(id, 20));
     let mut fail = |why: &str| {
         problems.push(format!("{name}{why}"));
         None
     };
-    let Value::Object(d) = v else { return fail("ожидались фигурные скобки") };
+    let Value::Object(d) = v else { return fail(crate::lang::t("ожидались фигурные скобки", "curly braces were expected")) };
     if !safe_name(id) {
-        return fail("недопустимое имя");
+        return fail(crate::lang::t("недопустимое имя", "invalid name"));
     }
     let mut t = Tunnel {
         id: id.into(),
@@ -760,14 +836,14 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
             "browser" if s.is_empty() => {}
             "browser" => match local_path(&s) {
                 Some(p) => t.browser = p,
-                None => return fail("browser: нужен полный путь к программе браузера"),
+                None => return fail(crate::lang::t("browser: нужен полный путь к программе браузера", "browser: the full path to the browser program is required")),
             },
             "requires" => match val {
                 Value::String(list) => t.requires = list.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                 Value::Array(a) => t.requires = a.iter().map(text).collect(),
                 _ => {}
             },
-            _ => return fail("неизвестный ключ"),
+            _ => return fail(crate::lang::t("неизвестный ключ", "unknown key")),
         }
     }
     if kind.is_empty() {
@@ -776,23 +852,26 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
     t.socks = match kind.as_str() {
         "socks" => true,
         "forward" => false,
-        _ => return fail("type должен быть forward или socks"),
+        _ => return fail(crate::lang::t("type должен быть forward или socks", "type must be forward or socks")),
     };
     if t.port < 1024 {
-        return fail("port (локальный) должен быть от 1024 до 65535");
+        return fail(crate::lang::t("port (локальный) должен быть от 1024 до 65535", "port (local) must be from 1024 to 65535"));
     }
     if t.requires.iter().any(|r| !safe_name(r)) {
-        return fail("недопустимое имя в requires");
+        return fail(crate::lang::t("недопустимое имя в requires", "invalid name in requires"));
     }
     if t.socks {
         if !path.is_empty() || https {
-            return fail("path и https - только для проброса порта; для socks пишите url целиком");
+            return fail(crate::lang::t(
+                "path и https - только для проброса порта; для socks пишите url целиком",
+                "path and https are only for port forwarding; for socks write the whole url",
+            ));
         }
         if !safe_url(&t.url) {
-            return fail("ссылка должна быть обычным адресом http(s) без пробелов и кавычек");
+            return fail(crate::lang::t("ссылка должна быть обычным адресом http(s) без пробелов и кавычек", "the link must be a plain http(s) address without spaces or quotes"));
         }
         if !t.profile.is_empty() && !safe_name(&t.profile) {
-            return fail("недопустимое имя профиля");
+            return fail(crate::lang::t("недопустимое имя профиля", "invalid profile name"));
         }
     } else {
         match to.rsplit_once(':') {
@@ -800,10 +879,10 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
                 t.remote_host = h.into();
                 t.remote_port = p.parse().unwrap();
             }
-            _ => return fail("to: нужен адрес:порт за машиной"),
+            _ => return fail(crate::lang::t("to: нужен адрес:порт за машиной", "to: an address:port behind the machine is required")),
         }
         if !t.url.is_empty() && !path.is_empty() {
-            return fail("укажите либо path, либо url");
+            return fail(crate::lang::t("укажите либо path, либо url", "specify either path or url"));
         }
         if t.url.is_empty() {
             // ссылку на свой конец туннеля программа собирает сама
@@ -811,7 +890,7 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
                 path = "/".into();
             }
             if !safe_path_part(&path) {
-                return fail("path: должен начинаться с / и не содержать пробелов и кавычек");
+                return fail(crate::lang::t("path: должен начинаться с / и не содержать пробелов и кавычек", "path: must start with / and contain no spaces or quotes"));
             }
             t.url = format!("{}://localhost:{}{}", if https { "https" } else { "http" }, t.port, path);
         }
@@ -820,7 +899,7 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
             .iter()
             .any(|p| t.url.strip_prefix(p).map(|r| r.starts_with(&format!("{}/", t.port))).unwrap_or(false));
         if !safe_url(&t.url) || !local {
-            return fail(&format!("ссылка должна вести на http://localhost:{}/...", t.port));
+            return fail(&tr!("ссылка должна вести на http://localhost:{}/...", "the link must point to http://localhost:{}/...", t.port));
         }
     }
     Some(t)

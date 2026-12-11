@@ -76,6 +76,8 @@ settings window (a separate small program, so its memory is used only while it i
 applies the changes at once. You can also edit the file by hand and choose *Reload settings*; set `"editor"` (or pick one in
 the settings window) to open it in Sublime Text, VS Code or whatever you prefer instead of the
 system default.
+The interface is in English or Russian: the system language by default, or `"language": "en"` /
+`"ru"` in the file (also in the settings window, *General*).
 Lines starting with `//` are comments; the settings window does not keep them when it saves
 (the previous file stays next to it as `tray-remote-control.json.bak`).
 See [config.example.json](config.example.json) for a complete example.
@@ -201,7 +203,7 @@ tray-remote-control --selftest tray-remote-control.json saved-answer.txt   # dum
 
 Early release. Developed and tested on Windows 10; the macOS build has been run on a real Mac.
 The Linux build compiles and passes the tests but has not been tried on a real desktop yet -
-testers are welcome. The interface is in Russian for now; translations are next.
+testers are welcome. The interface is in English and Russian.
 Issues and pull requests are welcome.
 
 ## License

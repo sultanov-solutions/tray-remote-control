@@ -125,7 +125,7 @@ pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match quiet(&mut cmd).spawn() {
         Ok(c) => c,
-        Err(e) => return Output { code: -1, out: String::new(), err: format!("не удалось запустить {}: {e}", program.display()) },
+        Err(e) => return Output { code: -1, out: String::new(), err: tr!("не удалось запустить {}: {e}", "failed to start {}: {e}", program.display()) },
     };
     let read = |mut pipe: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
@@ -144,7 +144,7 @@ pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Output { code: -1, out: String::new(), err: format!("нет ответа за {} с", timeout.as_secs()) };
+                return Output { code: -1, out: String::new(), err: tr!("нет ответа за {} с", "no response within {} s", timeout.as_secs()) };
             }
         }
     };
@@ -152,7 +152,7 @@ pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration
 }
 
 pub fn first_line(s: &str) -> String {
-    let line = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("неизвестная ошибка");
+    let line = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(crate::lang::t("неизвестная ошибка", "unknown error"));
     line.chars().take(160).collect()
 }
 
@@ -170,23 +170,27 @@ pub fn explain(err: &str) -> String {
     let e = err.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
     if has(&["address already in use", "cannot listen to port", "could not request local forwarding"]) {
-        "локальный порт занят - возможно, туннель уже открыт другой программой".into()
+        crate::lang::t("локальный порт занят - возможно, туннель уже открыт другой программой", "the local port is busy - the tunnel may already be open in another program").into()
     } else if has(&["could not resolve hostname"]) {
-        "имя не найдено - сеть (VPN) на этом компьютере включена?".into()
-    } else if has(&["timed out", "нет ответа", "no route to host", "network is unreachable"]) {
-        "машина не отвечает - выключена или недоступна по сети".into()
+        crate::lang::t("имя не найдено - сеть (VPN) на этом компьютере включена?", "name not found - is the network (VPN) on this computer turned on?").into()
+    } else if has(&["timed out", "нет ответа", "no response within", "no route to host", "network is unreachable"]) {
+        crate::lang::t("машина не отвечает - выключена или недоступна по сети", "the machine is not answering - it is off or unreachable over the network").into()
     } else if has(&["bad permissions", "are too open"]) {
-        "ssh не берёт файл ключа: он доступен другим пользователям (закройте к нему доступ)".into()
+        crate::lang::t(
+            "ssh не берёт файл ключа: он доступен другим пользователям (закройте к нему доступ)",
+            "ssh refuses the key file: other users can access it (restrict access to it)",
+        )
+        .into()
     } else if has(&["permission denied"]) {
-        "ключ SSH не принят (нужен вход по ключу без запроса пароля)".into()
+        crate::lang::t("ключ SSH не принят (нужен вход по ключу без запроса пароля)", "the SSH key was not accepted (key login without a password prompt is required)").into()
     } else if has(&["host key verification failed", "remote host identification has changed"]) {
-        "изменился ключ хоста - проверьте файл known_hosts в папке .ssh".into()
+        crate::lang::t("изменился ключ хоста - проверьте файл known_hosts в папке .ssh", "the host key has changed - check the known_hosts file in the .ssh folder").into()
     } else if has(&["connection refused"]) {
-        "порт SSH закрыт".into()
+        crate::lang::t("порт SSH закрыт", "the SSH port is closed").into()
     } else if has(&["no such identity", "identity file"]) {
-        "не найден файл ключа из настроек".into()
+        crate::lang::t("не найден файл ключа из настроек", "the key file from the settings was not found").into()
     } else if has(&["no such file", "not found"]) {
-        format!("на машине не найдена нужная команда: {}", first_line(err))
+        tr!("на машине не найдена нужная команда: {}", "a required command was not found on the machine: {}", first_line(err))
     } else {
         first_line(err)
     }

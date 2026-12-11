@@ -42,7 +42,7 @@ fn fetch(remote: &Remote, cache: &DragCache, dir: &str, items: &Value) -> (Vec<P
         let name = item["name"].as_str().unwrap_or("").to_string();
         let (size, mtime) = (item["size"].as_u64().unwrap_or(0), item["mtime"].as_u64().unwrap_or(0));
         if !files::name_ok(&name) {
-            errors.push(format!("{name}: недопустимое имя"));
+            errors.push(tr!("{name}: недопустимое имя", "{name}: invalid name"));
             continue;
         }
         let file = files::join(dir, &name);
@@ -134,7 +134,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         "open" => {
             let (dir, name) = (s("dir"), s("name"));
             if !files::name_ok(&name) {
-                return json!({ "error": "недопустимое имя" });
+                return json!({ "error": crate::lang::t("недопустимое имя", "invalid name") });
             }
             let (file, local) = (files::join(&dir, &name), local_copy(&remote.alias, &dir, &name));
             if let Err(e) = files::download(remote, &file, &local) {
@@ -144,7 +144,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
                 map.insert(file, Opened { local: local.clone(), seen: modified(&local) });
             }
             let shown = if args["editor"].as_bool() == Some(true) && !editor.is_empty() { platform::edit(&local, editor) } else { platform::open(&local.display().to_string()) };
-            done(shown.map_err(|e| format!("файл скачан, но открыть его не удалось: {e}")))
+            done(shown.map_err(|e| tr!("файл скачан, но открыть его не удалось: {e}", "the file was downloaded, but it could not be opened: {e}")))
         }
         // открытые файлы, копии которых с тех пор изменились
         "changed" => {
@@ -154,7 +154,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         // отправить изменённую копию обратно на машину
         "push" => {
             let file = s("file");
-            let Some(local) = opened.lock().ok().and_then(|m| m.get(&file).map(|o| o.local.clone())) else { return json!({ "error": "этот файл не открыт" }) };
+            let Some(local) = opened.lock().ok().and_then(|m| m.get(&file).map(|o| o.local.clone())) else { return json!({ "error": crate::lang::t("этот файл не открыт", "this file is not open") }) };
             let stamp = modified(&local);
             let r = files::upload(remote, &local, &file);
             if r.is_ok() {
@@ -220,7 +220,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
                     continue;
                 }
                 if !files::name_ok(&name) {
-                    errors.push(format!("{name}: недопустимое имя"));
+                    errors.push(tr!("{name}: недопустимое имя", "{name}: invalid name"));
                     continue;
                 }
                 match files::upload(remote, from, &files::join(&dir, &name)) {
@@ -255,7 +255,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
         event_loop.set_activation_policy(ActivationPolicy::Regular);
     }
     let window = WindowBuilder::new()
-        .with_title(format!("{title} - файлы"))
+        .with_title(tr!("{title} - файлы", "{title} - files"))
         .with_inner_size(LogicalSize::new(900.0, 620.0))
         .with_min_inner_size(LogicalSize::new(560.0, 360.0))
         .with_theme(Some(Theme::Dark))
@@ -346,7 +346,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
                         };
                         if let Err(e) = started {
                             dragging_out.store(false, std::sync::atomic::Ordering::SeqCst);
-                            errors.push(format!("система не начала перетаскивание: {e}"));
+                            errors.push(tr!("система не начала перетаскивание: {e}", "the system did not start the drag: {e}"));
                         }
                         // в Windows перетаскивание к этому месту уже закончилось
                         if cfg!(windows) {
@@ -361,14 +361,14 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
                 let cmd = msg["cmd"].as_str().unwrap_or("").to_string();
                 let args = msg["args"].clone();
                 match cmd.as_str() {
-                    "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty() })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
                     "close" => std::process::exit(0),
                     _ => {
                         // окна выбора - здесь, в главном потоке; сама работа - в фоне
                         let picked: Vec<PathBuf> = match cmd.as_str() {
-                            "download" => rfd::FileDialog::new().set_title("Куда скачать").pick_folder().into_iter().collect(),
-                            "upload" => rfd::FileDialog::new().set_title("Что отправить на машину").pick_files().unwrap_or_default(),
-                            "upload_dir" => rfd::FileDialog::new().set_title("Какую папку отправить на машину").pick_folders().unwrap_or_default(),
+                            "download" => rfd::FileDialog::new().set_title(crate::lang::t("Куда скачать", "Download to")).pick_folder().into_iter().collect(),
+                            "upload" => rfd::FileDialog::new().set_title(crate::lang::t("Что отправить на машину", "What to send to the machine")).pick_files().unwrap_or_default(),
+                            "upload_dir" => rfd::FileDialog::new().set_title(crate::lang::t("Какую папку отправить на машину", "Which folder to send to the machine")).pick_folders().unwrap_or_default(),
                             _ => Vec::new(),
                         };
                         let (remote, opened, cache, editor, proxy) = (remote.clone(), opened.clone(), cache.clone(), editor.clone(), proxy.clone());

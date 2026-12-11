@@ -144,7 +144,7 @@ impl App {
                 self.ssh_cfg = f;
                 String::new()
             }
-            Err(e) => format!("не удалось записать настройки ssh: {e}"),
+            Err(e) => tr!("не удалось записать настройки ssh: {e}", "could not write the ssh settings: {e}"),
         };
         let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
         self.states = self.cfg.machines.iter().map(|_| MState::default()).collect();
@@ -163,9 +163,9 @@ impl App {
         let rebuilt = self.view.apply(&items);
         let (color, sign) = model::badge(&self.cfg, &self.states);
         let tip = if self.cfg.machines.is_empty() {
-            format!("{}: машины не заданы", config::APP)
+            tr!("{}: машины не заданы", "{}: no machines defined", config::APP)
         } else if self.states.iter().any(|s| !s.answered) {
-            format!("{}: проверка…", config::APP)
+            tr!("{}: проверка…", "{}: checking…", config::APP)
         } else {
             model::summary(&self.cfg, &self.states)
         };
@@ -258,19 +258,19 @@ impl App {
                     s.down_note.clear();
                 }
                 if was_error && s.answered {
-                    notify(&m.label, "Снова на связи");
+                    notify(&m.label, crate::lang::t("Снова на связи", "Back online"));
                 }
             }
             None => {
                 let err = if !out.err.is_empty() {
                     ssh::explain(&out.err)
                 } else if !out.out.trim().is_empty() {
-                    format!("непонятный ответ машины: {}", ssh::first_line(&out.out))
+                    tr!("непонятный ответ машины: {}", "unexpected reply from the machine: {}", ssh::first_line(&out.out))
                 } else {
-                    format!("вход не удался, код {}", out.code)
+                    tr!("вход не удался, код {}", "login failed, code {}", out.code)
                 };
                 if !was_error && s.down_note.is_empty() {
-                    notify(&format!("{}: нет связи", m.label), &err);
+                    notify(&tr!("{}: нет связи", "{}: no connection", m.label), &err);
                 }
                 if !s.down_note.is_empty() {
                     t.saw_down = true;
@@ -327,8 +327,8 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), format!("sh -c '{loud}'")]
                 };
                 match platform::terminal(&format!("{} sudo", m.alias()), &args) {
-                    Ok(()) => notify(&label, "Нужен пароль sudo: введите его в открывшемся окне. Программа пароль не видит и не хранит."),
-                    Err(err) => notify(&label, &format!("Не удалось открыть окно для пароля sudo: {err}")),
+                    Ok(()) => notify(&label, crate::lang::t("Нужен пароль sudo: введите его в открывшемся окне. Программа пароль не видит и не хранит.", "The sudo password is needed: enter it in the window that opened. The program neither sees nor stores the password.")),
+                    Err(err) => notify(&label, &tr!("Не удалось открыть окно для пароля sudo: {err}", "Could not open a window for the sudo password: {err}")),
                 }
             }
         } else if d.out.code == 0 || (dropped && (d.power.is_some() || d.lockout)) {
@@ -338,12 +338,12 @@ impl App {
                 self.timing[i].saw_down = false;
                 self.timing[i].down_until = Instant::now() + Duration::from_secs(120);
             }
-            let text = if d.out.code == 0 { d.ok_text } else { "Команда отправлена, связь с машиной оборвалась".into() };
-            notify(&format!("Готово · {label}"), &text);
+            let text = if d.out.code == 0 { d.ok_text } else { crate::lang::t("Команда отправлена, связь с машиной оборвалась", "Command sent, the connection to the machine dropped").into() };
+            notify(&tr!("Готово · {label}", "Done · {label}"), &text);
         } else {
             let raw = if d.out.err.is_empty() { d.out.out.trim().to_string() } else { d.out.err.clone() };
-            let text = if raw.is_empty() { format!("команда завершилась с кодом {}", d.out.code) } else { ssh::explain(&raw) };
-            notify(&format!("Не получилось · {label}"), &text);
+            let text = if raw.is_empty() { tr!("команда завершилась с кодом {}", "the command exited with code {}", d.out.code) } else { ssh::explain(&raw) };
+            notify(&tr!("Не получилось · {label}", "Failed · {label}"), &text);
         }
         self.refresh(i);
         self.render();
@@ -355,16 +355,16 @@ impl App {
             return;
         }
         let question = if reboot {
-            format!("Перезагрузить {}?\n\nМашина будет недоступна около минуты, все соединения с ней оборвутся.", m.label)
+            tr!("Перезагрузить {}?\n\nМашина будет недоступна около минуты, все соединения с ней оборвутся.", "Reboot {}?\n\nThe machine will be unavailable for about a minute and all connections to it will drop.", m.label)
         } else {
-            format!("Выключить {}?\n\nСистема завершит работу штатно, все службы в ней остановятся.\n\nВключить машину обратно из этой программы НЕЛЬЗЯ: она управляется только по SSH.", m.label)
+            tr!("Выключить {}?\n\nСистема завершит работу штатно, все службы в ней остановятся.\n\nВключить машину обратно из этой программы НЕЛЬЗЯ: она управляется только по SSH.", "Shut down {}?\n\nThe system will shut down normally and all its services will stop.\n\nYou can NOT turn the machine back on from this program: it is managed over SSH only.", m.label)
         };
         if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, !reboot) {
             return;
         }
         let key = m.id.clone();
         self.close_tunnels_of(&key);
-        let (script, text) = if reboot { ("{SUDO} systemctl reboot", "Машина перезагружается") } else { ("{SUDO} systemctl poweroff", "Машина выключается") };
+        let (script, text) = if reboot { ("{SUDO} systemctl reboot", crate::lang::t("Машина перезагружается", "The machine is rebooting")) } else { ("{SUDO} systemctl poweroff", crate::lang::t("Машина выключается", "The machine is shutting down")) };
         self.run_action(i, script.into(), text.into(), Some(reboot), false);
     }
 
@@ -380,19 +380,20 @@ impl App {
         let lockout = !on && !svc.iface.is_empty() && svc.iface == via;
         if !on {
             let question = if lockout {
-                format!(
+                tr!(
                     "Выключить {} на {}?\n\nЭта программа ходит на {} именно через сеть этой службы ({}). После выключения связь пропадёт, и включить службу обратно отсюда будет НЕЛЬЗЯ - только с консоли машины или по другому адресу.\n\nТочно выключить?",
+                    "Turn off {} on {}?\n\nThis program reaches {} through the network of this very service ({}). After it is turned off the connection will be lost, and you will NOT be able to turn the service back on from here - only from the machine's console or via another address.\n\nReally turn it off?",
                     svc.label, m.label, m.label, svc.iface
                 )
             } else {
-                format!("Выключить {} на {}?\n\nСоединения и туннели, которые идут через эту службу, оборвутся. Включить обратно можно здесь же.", svc.label, m.label)
+                tr!("Выключить {} на {}?\n\nСоединения и туннели, которые идут через эту службу, оборвутся. Включить обратно можно здесь же.", "Turn off {} on {}?\n\nConnections and tunnels that go through this service will drop. You can turn it back on from here.", svc.label, m.label)
             };
             if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, lockout) {
                 return;
             }
         }
         let script = if on { svc.on.clone() } else { svc.off.clone() };
-        let text = format!("{}: {}", svc.label, if on { "включён" } else { "выключен" });
+        let text = format!("{}: {}", svc.label, if on { crate::lang::t("включён", "on") } else { crate::lang::t("выключен", "off") });
         self.run_action(i, script, text, None, lockout);
     }
 
@@ -409,7 +410,7 @@ impl App {
             if let Some((here, _)) = c.dirs.get(n) {
                 if m.local {
                     if let Err(e) = platform::open(here) {
-                        notify("Не удалось открыть папку", &e.to_string());
+                        notify(crate::lang::t("Не удалось открыть папку", "Could not open the folder"), &e.to_string());
                     }
                 } else if poll::remote_path_ok(here) {
                     let here = here.clone();
@@ -431,7 +432,7 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote]
                 };
                 if let Err(e) = platform::terminal(&format!("{} {name}", m.alias()), &args) {
-                    notify("Не удалось открыть терминал", &e.to_string());
+                    notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
                 }
             }
             "start" | "stop" | "restart" => {
@@ -439,8 +440,8 @@ impl App {
                     return;
                 }
                 let question = match verb {
-                    "stop" => Some(format!("Остановить контейнер {name} на {}?\n\nВсё, что в нём работает, станет недоступно.", m.label)),
-                    "restart" => Some(format!("Перезапустить контейнер {name} на {}?\n\nОн будет недоступен несколько секунд.", m.label)),
+                    "stop" => Some(tr!("Остановить контейнер {name} на {}?\n\nВсё, что в нём работает, станет недоступно.", "Stop container {name} on {}?\n\nEverything running in it will become unavailable.", m.label)),
+                    "restart" => Some(tr!("Перезапустить контейнер {name} на {}?\n\nОн будет недоступен несколько секунд.", "Restart container {name} on {}?\n\nIt will be unavailable for a few seconds.", m.label)),
                     _ => None,
                 };
                 if let Some(q) = question {
@@ -450,16 +451,16 @@ impl App {
                 }
                 let real = if verb == "start" && c.state == "paused" { "unpause" } else { verb };
                 let done = match verb {
-                    "start" => "запущен",
-                    "stop" => "остановлен",
-                    _ => "перезапущен",
+                    "start" => crate::lang::t("запущен", "started"),
+                    "stop" => crate::lang::t("остановлен", "stopped"),
+                    _ => crate::lang::t("перезапущен", "restarted"),
                 };
                 let (program, args) = if m.local {
                     (PathBuf::from("docker"), vec![real.to_string(), name.to_string()])
                 } else {
                     (ssh::exe(), ssh::command_args(&self.ssh_cfg, m, &format!("docker {real} {name}")))
                 };
-                let ok_text = format!("Контейнер {name} {done}");
+                let ok_text = tr!("Контейнер {name} {done}", "Container {name} {done}");
                 self.states[i].busy = true;
                 self.render();
                 let (proxy, gen) = (self.proxy.clone(), self.gen);
@@ -479,7 +480,7 @@ impl App {
         }
         let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
         if let Err(e) = platform::terminal(&m.alias(), &args) {
-            notify("Не удалось открыть терминал", &e.to_string());
+            notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
         }
     }
 
@@ -492,7 +493,7 @@ impl App {
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).spawn() {
-            notify("Не удалось открыть окно с файлами", &format!("{}: {e}", exe.display()));
+            notify(crate::lang::t("Не удалось открыть окно с файлами", "Could not open the files window"), &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -508,7 +509,7 @@ impl App {
             vec!["sh".into(), "-c".into(), c.run.clone()]
         };
         if let Err(e) = platform::terminal(&format!("{} {}", m.alias(), c.id), &args) {
-            notify("Не удалось открыть терминал", &e.to_string());
+            notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
         }
     }
 
@@ -536,7 +537,7 @@ impl App {
         for k in dead {
             if let Some(t) = self.tunnels.remove(&k) {
                 kill(&t.child);
-                notify(&t.label, "Туннель закрылся сам (пропала связь с машиной?)");
+                notify(&t.label, crate::lang::t("Туннель закрылся сам (пропала связь с машиной?)", "The tunnel closed on its own (lost connection to the machine?)"));
             }
         }
         self.render();
@@ -550,7 +551,7 @@ impl App {
         if let Some(run) = self.tunnels.remove(&key) {
             kill(&run.child);
             if run.up {
-                notify(&run.label, "Туннель закрыт");
+                notify(&run.label, crate::lang::t("Туннель закрыт", "Tunnel closed"));
             }
             self.render();
             return;
@@ -575,13 +576,13 @@ impl App {
         std::thread::spawn(move || {
             let problem = (|| {
                 if port_open(port) {
-                    return Some(format!("локальный порт {port} уже занят другой программой"));
+                    return Some(tr!("локальный порт {port} уже занят другой программой", "local port {port} is already in use by another program"));
                 }
                 let mut cmd = Command::new(ssh::exe());
                 cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
                 let child = match ssh::quiet(&mut cmd).spawn() {
                     Ok(c) => c,
-                    Err(e) => return Some(format!("не удалось запустить ssh: {e}")),
+                    Err(e) => return Some(tr!("не удалось запустить ssh: {e}", "could not start ssh: {e}")),
                 };
                 platform::tie_to_us(&child);
                 *slot.lock().ok()? = Some(child);
@@ -605,11 +606,11 @@ impl App {
                     if port_open(port) {
                         std::thread::sleep(Duration::from_millis(400)); // слушать должен наш ssh, а не чужой процесс
                         let alive = slot.lock().ok()?.as_mut().map(|c| c.try_wait().ok().flatten().is_none()).unwrap_or(false);
-                        return if alive { None } else { Some("туннель сразу закрылся".into()) };
+                        return if alive { None } else { Some(crate::lang::t("туннель сразу закрылся", "the tunnel closed immediately").into()) };
                     }
                     std::thread::sleep(Duration::from_millis(500));
                 }
-                Some("туннель не поднялся за 20 секунд".into())
+                Some(crate::lang::t("туннель не поднялся за 20 секунд", "the tunnel did not come up within 20 seconds").into())
             })();
             let _ = proxy.send_event(UserEvent::Tunnel { key, gen, problem });
         });
@@ -623,7 +624,7 @@ impl App {
                 kill(&run.child);
             }
             if !p.is_empty() {
-                notify(&format!("{label}: не получилось"), &p);
+                notify(&tr!("{label}: не получилось", "{label}: failed"), &p);
             }
             self.render();
             return;
@@ -633,8 +634,8 @@ impl App {
         let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| format!("{}/{}", m.id, t.id) == key).map(|t| (m, t)));
         if let Some((m, t)) = found {
             match open_page(&self.cfg, m, t) {
-                Ok(()) => notify(&label, if t.socks { "Прокси открыт, браузер запущен в отдельном профиле. Когда закончите - закройте туннель в меню." } else { "Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню." }),
-                Err(e) => notify(&label, &format!("Туннель открыт, но браузер не запустился: {e}")),
+                Ok(()) => notify(&label, if t.socks { crate::lang::t("Прокси открыт, браузер запущен в отдельном профиле. Когда закончите - закройте туннель в меню.", "Proxy open, the browser started in a separate profile. When you are done, close the tunnel in the menu.") } else { crate::lang::t("Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню.", "Tunnel open, the page is in the browser. When you are done, close the tunnel in the menu.") }),
+                Err(e) => notify(&label, &tr!("Туннель открыт, но браузер не запустился: {e}", "The tunnel is open, but the browser did not start: {e}")),
             }
         }
         self.render();
@@ -655,14 +656,14 @@ impl App {
             }
             "autostart" => {
                 if let Err(e) = platform::set_autostart(!platform::autostart_enabled()) {
-                    notify("Автозапуск", &e.to_string());
+                    notify(crate::lang::t("Автозапуск", "Autostart"),&e.to_string());
                 }
                 self.render();
             }
             "settings" => self.settings(),
             "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify("Не удалось открыть настройки", &e.to_string());
+                    notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
                 }
             }
             "reload" => {
@@ -719,7 +720,7 @@ impl App {
             }
             Err(_) => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify("Не удалось открыть настройки", &e.to_string());
+                    notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
                 }
             }
         }
@@ -758,7 +759,7 @@ fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> O
     }
     // встроенная запись «этот компьютер»: нет docker - нет и пункта с контейнерами, без жалоб
     if let (true, Some(st)) = (m.docker_auto, parsed.as_mut()) {
-        if st.docker_error.contains("не найден") {
+        if st.docker_missing {
             st.containers = None;
             st.docker_error.clear();
         }
@@ -838,10 +839,10 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
         if t.browser.is_empty() {
             return platform::open(&t.url);
         }
-        let b = platform::browser(&t.browser).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("не найден браузер {}", t.browser)))?;
+        let b = platform::browser(&t.browser).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, tr!("не найден браузер {}", "browser not found: {}", t.browser)))?;
         return Command::new(b.exe).arg(&t.url).spawn().map(|_| ());
     }
-    let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "не найден подходящий браузер (Chrome, Edge, Brave, Firefox)"))?;
+    let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найден подходящий браузер (Chrome, Edge, Brave, Firefox)", "no suitable browser found (Chrome, Edge, Brave, Firefox)")))?;
     let name = if t.profile.is_empty() { format!("trc-{}-{}", m.id, t.id) } else { t.profile.clone() };
     let dir = std::env::temp_dir().join(if b.firefox { format!("{name}-firefox") } else { name });
     let mut cmd = Command::new(&b.exe);
@@ -952,7 +953,7 @@ fn main() {
                 app.render();
                 app.tick();
                 if app.cfg.machines.is_empty() {
-                    notify(config::APP, "Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».");
+                    notify(config::APP, crate::lang::t("Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».", "No machines defined. Open the tray icon menu → \"Settings…\", describe your machines and choose \"Reload settings\"."));
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
@@ -970,7 +971,7 @@ fn main() {
                 app.load();
                 app.render();
                 app.tick();
-                notify(config::APP, "Настройки сохранены и применены");
+                notify(config::APP, crate::lang::t("Настройки сохранены и применены", "Settings saved and applied"));
             }
             _ => {}
         }

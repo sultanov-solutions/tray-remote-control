@@ -16,6 +16,7 @@ pub fn ru() -> bool {
 }
 
 /// Код текущего языка: "ru" или "en".
+#[allow(dead_code)]
 pub fn code() -> &'static str {
     if ru() {
         "ru"

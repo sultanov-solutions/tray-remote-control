@@ -59,6 +59,8 @@ pub struct Status {
     /// `None` - контейнеры не спрашивали; иначе список (возможно пустой) и текст ошибки docker.
     pub containers: Option<Vec<Container>>,
     pub docker_error: String,
+    /// docker на машине вообще нет (а не «есть, но не работает»).
+    pub docker_missing: bool,
     // счётчики /proc/stat: загрузка процессора - разница между двумя опросами
     cpu_total: u64,
     cpu_idle: u64,
@@ -110,14 +112,20 @@ fn gb(kb: f64) -> f64 {
     (kb / 1_048_576.0 * 10.0).round() / 10.0
 }
 
+/// Ответ docker означает, что самой программы нет.
+pub fn docker_absent(err: &str) -> bool {
+    let e = err.to_lowercase();
+    !e.contains("permission denied") && !e.contains("cannot connect") && !e.contains("daemon running") && (e.contains("not found") || e.contains("no such file"))
+}
+
 pub fn docker_problem(err: &str) -> String {
     let e = err.to_lowercase();
     if e.contains("permission denied") {
-        "нет доступа к docker: добавьте пользователя на машине в группу docker".into()
+        crate::lang::t("нет доступа к docker: добавьте пользователя на машине в группу docker", "no access to docker: add the user on the machine to the docker group").into()
     } else if e.contains("cannot connect") || e.contains("daemon running") {
-        "служба docker не запущена".into()
+        crate::lang::t("служба docker не запущена", "the docker service is not running").into()
     } else if e.contains("not found") || e.contains("no such file") {
-        "docker на машине не найден".into()
+        crate::lang::t("docker на машине не найден", "docker is not found on the machine").into()
     } else {
         format!("docker: {}", crate::ssh::first_line(err))
     }
@@ -338,7 +346,9 @@ pub fn parse_local_docker(code: i32, out: &str, err: &str) -> Status {
         st.containers = Some(containers(&out.lines().collect::<Vec<_>>()));
     } else {
         st.containers = Some(Vec::new());
-        st.docker_error = if code < 0 { "docker на этом компьютере не найден".into() } else { docker_problem(if err.is_empty() { out } else { err }) };
+        let said = if err.is_empty() { out } else { err };
+        st.docker_missing = code < 0 || docker_absent(said);
+        st.docker_error = if code < 0 { crate::lang::t("docker на этом компьютере не найден", "docker is not found on this computer").into() } else { docker_problem(said) };
     }
     st
 }
@@ -463,6 +473,7 @@ pub fn parse(output: &str, m: &Machine, prev: Option<&Status>) -> Option<Status>
             st.containers = Some(list);
         } else {
             st.containers = Some(Vec::new());
+            st.docker_missing = docker_absent(&get("docker").join(" "));
             st.docker_error = docker_problem(&get("docker").join(" "));
         }
     }

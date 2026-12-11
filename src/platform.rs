@@ -19,11 +19,12 @@ pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
 #[cfg(target_os = "macos")]
 pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
     // AppleScript: строки передаются аргументами, а не вставляются в текст сценария
-    let script = "on run argv\ndisplay dialog (item 2 of argv) with title (item 1 of argv) buttons {\"Нет\", \"Да\"} default button \"Нет\" with icon (item 3 of argv as integer)\nend run";
+    let (no, yes) = (crate::lang::t("Нет", "No"), crate::lang::t("Да", "Yes"));
+    let script = format!("on run argv\ndisplay dialog (item 2 of argv) with title (item 1 of argv) buttons {{\"{no}\", \"{yes}\"}} default button \"{no}\" with icon (item 3 of argv as integer)\nend run");
     Command::new("osascript")
-        .args(["-e", script, title, text, if danger { "2" } else { "1" }])
+        .args(["-e", &script, title, text, if danger { "2" } else { "1" }])
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("Да"))
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(yes))
         .unwrap_or(false)
 }
 
@@ -76,7 +77,7 @@ pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
         ("kitty", vec!["sh", "-c", &run]),
         ("xterm", vec!["-T", title, "-e", "sh", "-c", &run]),
     ];
-    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "не найдена программа терминала");
+    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найдена программа терминала", "no terminal program found"));
     for (exe, a) in tries {
         match Command::new(exe).args(&a).spawn() {
             Ok(_) => return Ok(()),
@@ -386,8 +387,8 @@ pub fn os_name() -> String {
         let build = text.split('.').nth(2).and_then(|x| x.trim().parse::<u32>().ok()).unwrap_or(0);
         match build {
             0 => "Windows".into(),
-            b if b >= 22000 => format!("Windows 11 (сборка {b})"),
-            b => format!("Windows 10 (сборка {b})"),
+            b if b >= 22000 => tr!("Windows 11 (сборка {b})", "Windows 11 (build {b})"),
+            b => tr!("Windows 10 (сборка {b})", "Windows 10 (build {b})"),
         }
     })
     .clone()

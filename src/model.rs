@@ -62,10 +62,18 @@ impl Item {
 /// Число с запятой и одним знаком после неё, без лишнего нуля.
 pub fn num(v: f64) -> String {
     let s = format!("{:.1}", v);
-    s.strip_suffix(".0").unwrap_or(&s).replace('.', ",")
+    let s = s.strip_suffix(".0").unwrap_or(&s);
+    if crate::lang::ru() {
+        s.replace('.', ",")
+    } else {
+        s.to_string()
+    }
 }
 
 pub fn cores(n: u32) -> String {
+    if !crate::lang::ru() {
+        return format!("{n} {}", if n == 1 { "core" } else { "cores" });
+    }
     let (a, b) = (n % 10, n % 100);
     let w = if a == 1 && b != 11 {
         "ядро"
@@ -80,23 +88,29 @@ pub fn cores(n: u32) -> String {
 fn uptime(s: u64) -> String {
     let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60);
     if d > 0 {
-        format!("{d} дн {h} ч")
+        tr!("{d} дн {h} ч", "{d} d {h} h")
     } else if h > 0 {
-        format!("{h} ч {m} мин")
+        tr!("{h} ч {m} мин", "{h} h {m} min")
     } else {
-        format!("{m} мин")
+        tr!("{m} мин", "{m} min")
     }
 }
 
 pub fn state_text(s: &MState) -> &str {
     if !s.down_note.is_empty() {
-        &s.down_note
+        // пометка хранится по-русски (с ней сравнивают), показывается на языке интерфейса
+        match s.down_note.as_str() {
+            "выключается" => crate::lang::t("выключается", "shutting down"),
+            "выключена" => crate::lang::t("выключена", "powered off"),
+            "перезагружается" => crate::lang::t("перезагружается", "rebooting"),
+            _ => &s.down_note,
+        }
     } else if s.online() {
-        "работает"
+        crate::lang::t("работает", "running")
     } else if !s.error.is_empty() {
-        "недоступна"
+        crate::lang::t("недоступна", "unreachable")
     } else {
-        "проверяется…"
+        crate::lang::t("проверяется…", "checking…")
     }
 }
 
@@ -119,25 +133,25 @@ fn info_lines(m: &Machine, s: &MState) -> Vec<String> {
             if !st.os.is_empty() {
                 l.push(st.os.clone());
             }
-            let load = st.cpu_pct.map(|p| format!(", загрузка {p} %")).unwrap_or_default();
-            let avg = if st.has_load { format!(", нагрузка {}", num(st.load1)) } else { String::new() };
-            l.push(format!("ЦП: {}{}{}", cores(st.cpus), load, avg));
-            l.push(format!("Память: занято {} из {} ГБ", num((st.mem_gb - st.mem_free_gb).max(0.0)), num(st.mem_gb)));
-            let used = st.root_used_pct.map(|p| format!(" (занят на {p} %)")).unwrap_or_default();
-            l.push(format!("Диск «{}»: свободно {} из {} ГБ{}", st.disk_label, num(st.disk_free_gb), num(st.disk_gb), used));
+            let load = st.cpu_pct.map(|p| tr!(", загрузка {p} %", ", load {p} %")).unwrap_or_default();
+            let avg = if st.has_load { tr!(", нагрузка {}", ", load average {}", num(st.load1)) } else { String::new() };
+            l.push(tr!("ЦП: {}{}{}", "CPU: {}{}{}", cores(st.cpus), load, avg));
+            l.push(tr!("Память: занято {} из {} ГБ", "Memory: {} of {} GB used", num((st.mem_gb - st.mem_free_gb).max(0.0)), num(st.mem_gb)));
+            let used = st.root_used_pct.map(|p| tr!(" (занят на {p} %)", " ({p} % used)")).unwrap_or_default();
+            l.push(tr!("Диск «{}»: свободно {} из {} ГБ{}", "Disk \"{}\": {} of {} GB free{}", st.disk_label, num(st.disk_free_gb), num(st.disk_gb), used));
             if let Some(u) = st.uptime_s {
-                l.push(format!("Без перезагрузки: {}", uptime(u)));
+                l.push(tr!("Без перезагрузки: {}", "Uptime: {}", uptime(u)));
             }
         }
     }
     if m.local {
-        l.push("Этот компьютер, без SSH".into());
+        l.push(crate::lang::t("Этот компьютер, без SSH", "This computer, no SSH").into());
     } else {
-        let via = if m.jump.is_empty() { String::new() } else { format!(" (вход через {})", m.jump) };
-        l.push(format!("Адрес: {}{}", address(m), via));
+        let via = if m.jump.is_empty() { String::new() } else { tr!(" (вход через {})", " (via {})", m.jump) };
+        l.push(tr!("Адрес: {}{}", "Address: {}{}", address(m), via));
     }
     if !s.last_ok.is_empty() {
-        l.push(format!("Проверено в {}", s.last_ok));
+        l.push(tr!("Проверено в {}", "Checked at {}", s.last_ok));
     }
     l
 }
@@ -148,15 +162,16 @@ pub fn svc_state(s: &MState, svc: &Service) -> Option<(SvcState, String)> {
 
 fn svc_text(svc: &Service, state: Option<(SvcState, String)>) -> String {
     match state {
-        None => format!("⚠ {}: машина не сообщила состояние", svc.label),
+        None => tr!("⚠ {}: машина не сообщила состояние", "⚠ {}: the machine did not report its state", svc.label),
         Some((st, ip)) => {
             let word = match st {
-                SvcState::On => "включён",
-                SvcState::Starting => "подключается",
-                SvcState::Off => "выключен",
+                SvcState::On => crate::lang::t("включён", "on"),
+                SvcState::Starting => crate::lang::t("подключается", "connecting"),
+                SvcState::Off => crate::lang::t("выключен", "off"),
             };
             let addr = if st == SvcState::On && !ip.is_empty() { format!(" ({ip})") } else { String::new() };
-            format!("{}: {}{}  →  {}", svc.label, word, addr, if st == SvcState::Off { "включить" } else { "выключить…" })
+            let act = if st == SvcState::Off { crate::lang::t("включить", "turn on") } else { crate::lang::t("выключить…", "turn off…") };
+            format!("{}: {}{}  →  {}", svc.label, word, addr, act)
         }
     }
 }
@@ -177,19 +192,19 @@ pub fn missing(m: &Machine, s: &MState, t: &Tunnel) -> Vec<String> {
 
 pub fn container_state(c: &Container) -> &str {
     match c.state.as_str() {
-        "running" => "работает",
-        "exited" => "остановлен",
-        "created" => "создан, не запускался",
-        "paused" => "на паузе",
-        "restarting" => "перезапускается",
-        "dead" => "сбой",
-        "" => "состояние неизвестно",
+        "running" => crate::lang::t("работает", "running"),
+        "exited" => crate::lang::t("остановлен", "stopped"),
+        "created" => crate::lang::t("создан, не запускался", "created, never started"),
+        "paused" => crate::lang::t("на паузе", "paused"),
+        "restarting" => crate::lang::t("перезапускается", "restarting"),
+        "dead" => crate::lang::t("сбой", "failed"),
+        "" => crate::lang::t("состояние неизвестно", "state unknown"),
         other => other,
     }
 }
 
 pub fn summary(c: &Config, states: &[MState]) -> String {
-    format!("{}: работает {} из {}", crate::config::APP, states.iter().filter(|s| s.online()).count(), c.machines.len())
+    tr!("{}: работает {} из {}", "{}: {} of {} online", crate::config::APP, states.iter().filter(|s| s.online()).count(), c.machines.len())
 }
 
 // ---------------------------------------------------------------- меню
@@ -218,7 +233,7 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
     if !st.docker_error.is_empty() {
         items.push(Item::info(format!("i:{i}:dk:err"), format!("⚠ {}", st.docker_error)));
     } else if list.is_empty() {
-        items.push(Item::info(format!("i:{i}:dk:none"), "Контейнеров нет".into()));
+        items.push(Item::info(format!("i:{i}:dk:none"), crate::lang::t("Контейнеров нет", "No containers").into()));
     }
     for c in list {
         let id = |verb: &str| format!("m:{i}:ctr:{verb}:{}", c.name);
@@ -235,23 +250,23 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
             Item::info(format!("i:{i}:c:{}:img", c.name), c.image.clone()),
             Item::info(format!("i:{i}:c:{}:st", c.name), c.status.clone()),
             Item::sep(format!("s:{i}:c:{}:1", c.name)),
-            Item::action(id("start"), "▶  Запустить".into(), can && !c.running()),
-            Item::action(id("stop"), "■  Остановить…".into(), can && c.state != "exited" && c.state != "created"),
-            Item::action(id("restart"), "↻  Перезапустить…".into(), can && c.running()),
+            Item::action(id("start"), crate::lang::t("▶  Запустить", "▶  Start").into(), can && !c.running()),
+            Item::action(id("stop"), crate::lang::t("■  Остановить…", "■  Stop…").into(), can && c.state != "exited" && c.state != "created"),
+            Item::action(id("restart"), crate::lang::t("↻  Перезапустить…", "↻  Restart…").into(), can && c.running()),
             Item::sep(format!("s:{i}:c:{}:2", c.name)),
-            Item::action(id("shell"), "Открыть терминал в контейнере".into(), s.online() && c.running()),
-            Item::action(id("logs"), "Показать журнал".into(), s.online()),
+            Item::action(id("shell"), crate::lang::t("Открыть терминал в контейнере", "Open terminal in container").into(), s.online() && c.running()),
+            Item::action(id("logs"), crate::lang::t("Показать журнал", "Show logs").into(), s.online()),
         ];
         if !c.dirs.is_empty() {
             let dirs = c.dirs.iter().enumerate().map(|(n, (here, inside))| Item::action(id(&format!("dir{n}")), format!("{inside}   →   {here}"), true)).collect();
-            sub.push(Item { id: format!("sub:{i}:c:{}:dirs", c.name), text: "Открыть папку".into(), enabled: true, kind: Kind::Sub(dirs), dot: None });
+            sub.push(Item { id: format!("sub:{i}:c:{}:dirs", c.name), text: crate::lang::t("Открыть папку", "Open folder").into(), enabled: true, kind: Kind::Sub(dirs), dot: None });
         }
         items.push(Item { id: format!("sub:{i}:c:{}", c.name), text: format!("{} — {}", c.name, container_state(c)), enabled: true, kind: Kind::Sub(sub), dot: Some(color) });
     }
     let head = if !st.docker_error.is_empty() && list.is_empty() {
-        "Контейнеры Docker: нет данных".to_string()
+        crate::lang::t("Контейнеры Docker: нет данных", "Docker containers: no data").to_string()
     } else {
-        format!("Контейнеры Docker: работает {} из {}", list.iter().filter(|c| c.running()).count(), list.len())
+        tr!("Контейнеры Docker: работает {} из {}", "Docker containers: {} of {} running", list.iter().filter(|c| c.running()).count(), list.len())
     };
     Item { id: format!("sub:{i}:docker"), text: head, enabled: true, kind: Kind::Sub(items), dot: None }
 }
@@ -261,7 +276,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     if !s.error.is_empty() {
         items.push(Item::info(format!("i:{i}:err"), format!("⚠ {}", s.error)));
         if s.status.is_some() {
-            items.push(Item::info(format!("i:{i}:stale"), "Ниже - данные последней удачной проверки".into()));
+            items.push(Item::info(format!("i:{i}:stale"), crate::lang::t("Ниже - данные последней удачной проверки", "Below: data from the last successful check").into()));
         }
     }
     for (n, l) in info_lines(m, s).into_iter().enumerate() {
@@ -271,8 +286,8 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     if !m.local {
         // свой компьютер из программы не выключают
         items.push(Item::sep(format!("s:{i}:1")));
-        items.push(Item::action(format!("m:{i}:stop"), "■  Выключить…".into(), can));
-        items.push(Item::action(format!("m:{i}:reboot"), "↻  Перезагрузить…".into(), can));
+        items.push(Item::action(format!("m:{i}:stop"), crate::lang::t("■  Выключить…", "■  Shut down…").into(), can));
+        items.push(Item::action(format!("m:{i}:reboot"), crate::lang::t("↻  Перезагрузить…", "↻  Reboot…").into(), can));
     }
 
     if !m.services.is_empty() || !m.tunnels.is_empty() || !m.commands.is_empty() {
@@ -292,14 +307,14 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
         let key = format!("{}/{}", m.id, t.id);
         let id = format!("m:{i}:tun:{}", t.id);
         if open_tunnels.contains(&key) {
-            let text = format!("{}: {}  →  закрыть", t.label, if t.socks { "прокси открыт" } else { "туннель открыт" });
+            let text = tr!("{}: {}  →  закрыть", "{}: {}  →  close", t.label, if t.socks { crate::lang::t("прокси открыт", "proxy open") } else { crate::lang::t("туннель открыт", "tunnel open") });
             items.push(Item { id, text, enabled: true, kind: Kind::Check(true), dot: None });
         } else if starting.contains(&key) {
-            items.push(Item { id, text: format!("{}: открывается…", t.label), enabled: false, kind: Kind::Check(false), dot: None });
+            items.push(Item { id, text: tr!("{}: открывается…", "{}: opening…", t.label), enabled: false, kind: Kind::Check(false), dot: None });
         } else {
             let miss = missing(m, s, t);
-            let what = if t.socks { "открыть в браузере через прокси" } else { "открыть страницу" };
-            let need = if miss.is_empty() { String::new() } else { format!("  (сначала включите: {})", miss.join(", ")) };
+            let what = if t.socks { crate::lang::t("открыть в браузере через прокси", "open in browser via proxy") } else { crate::lang::t("открыть страницу", "open page") };
+            let need = if miss.is_empty() { String::new() } else { tr!("  (сначала включите: {})", "  (turn on first: {})", miss.join(", ")) };
             items.push(Item { id, text: format!("{}: {what}{need}", t.label), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
         }
     }
@@ -315,12 +330,12 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     }
     if !m.local {
         items.push(Item::sep(format!("s:{i}:4")));
-        let via = if m.jump.is_empty() { String::new() } else { format!(" (через {})", m.jump) };
-        items.push(Item::action(format!("m:{i}:term"), format!("Открыть SSH-терминал{via}"), true));
-        items.push(Item::action(format!("m:{i}:files"), "Открыть файлы…".into(), true));
+        let via = if m.jump.is_empty() { String::new() } else { tr!(" (через {})", " (via {})", m.jump) };
+        items.push(Item::action(format!("m:{i}:term"), tr!("Открыть SSH-терминал{via}", "Open SSH terminal{via}"), true));
+        items.push(Item::action(format!("m:{i}:files"), crate::lang::t("Открыть файлы…", "Open files…").into(), true));
     }
 
-    let busy = if s.busy { " (выполняется…)" } else { "" };
+    let busy = if s.busy { crate::lang::t(" (выполняется…)", " (working…)") } else { "" };
     Item { id: format!("sub:{i}"), text: format!("{}{busy}", title(m, s)), enabled: true, kind: Kind::Sub(items), dot: Some(machine_color(s)) }
 }
 
@@ -331,10 +346,10 @@ pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &
         items.push(Item::info(format!("i:problem:{n}"), format!("⚠ tray-remote-control.json: {p}")));
     }
     if c.problems.len() > 8 {
-        items.push(Item::info("i:problem:more".into(), format!("⚠ …и ещё замечаний: {}", c.problems.len() - 8)));
+        items.push(Item::info("i:problem:more".into(), tr!("⚠ …и ещё замечаний: {}", "⚠ …and {} more issues", c.problems.len() - 8)));
     }
     if c.machines.is_empty() {
-        items.push(Item::info("i:empty".into(), "Машины не заданы: откройте «Настройки», затем «Перечитать настройки»".into()));
+        items.push(Item::info("i:empty".into(), crate::lang::t("Машины не заданы: откройте «Настройки», затем «Перечитать настройки»", "No machines defined: open \"Settings…\", then \"Reload settings\"").into()));
     }
     items.push(Item::sep("s:top".into()));
     for (i, m) in c.machines.iter().enumerate() {
@@ -344,13 +359,13 @@ pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &
         items.push(Item::sep("s:machines".into()));
     }
     let all_busy = !states.is_empty() && states.iter().all(|s| s.refreshing);
-    items.push(Item::action("refresh".into(), if all_busy { "Обновляется…".into() } else { "Обновить сейчас".into() }, !all_busy && !c.machines.is_empty()));
+    items.push(Item::action("refresh".into(), if all_busy { crate::lang::t("Обновляется…", "Refreshing…").into() } else { crate::lang::t("Обновить сейчас", "Refresh now").into() }, !all_busy && !c.machines.is_empty()));
     items.push(Item::sep("s:tools".into()));
-    items.push(Item { id: "autostart".into(), text: "Запускать вместе с системой".into(), enabled: true, kind: Kind::Check(autostart), dot: None });
-    items.push(Item::action("settings".into(), "Настройки…".into(), true));
-    items.push(Item::action("edit".into(), "Открыть tray-remote-control.json в редакторе".into(), true));
-    items.push(Item::action("reload".into(), "Перечитать настройки".into(), true));
-    items.push(Item::action("quit".into(), "Выход".into(), true));
+    items.push(Item { id: "autostart".into(), text: crate::lang::t("Запускать вместе с системой", "Start with the system").into(), enabled: true, kind: Kind::Check(autostart), dot: None });
+    items.push(Item::action("settings".into(), crate::lang::t("Настройки…", "Settings…").into(), true));
+    items.push(Item::action("edit".into(), crate::lang::t("Открыть tray-remote-control.json в редакторе", "Open tray-remote-control.json in editor").into(), true));
+    items.push(Item::action("reload".into(), crate::lang::t("Перечитать настройки", "Reload settings").into(), true));
+    items.push(Item::action("quit".into(), crate::lang::t("Выход", "Quit").into(), true));
     items
 }
 

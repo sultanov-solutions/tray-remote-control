@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- English interface. The language follows the system (Russian or English); `"language"` in the
+  settings (or the settings window) sets it explicitly.
 - File window: whole folders - download, upload (button, menu or dropping a folder into the
   window), drag a folder out, delete a folder with everything in it (the question shows how many
   items and how much space). Folders in the root of a machine are never deleted whole.
