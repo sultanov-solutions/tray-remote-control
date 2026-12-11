@@ -118,6 +118,22 @@ impl Machine {
     }
 }
 
+/// Кластер Kubernetes: kubectl из поставки программы с файлом kubeconfig пользователя.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Cluster {
+    pub id: String,
+    pub label: String,
+    /// Полный путь к файлу kubeconfig; программа его только читает.
+    pub kubeconfig: String,
+    /// Контекст из kubeconfig; пусто - тот, что выбран в самом файле.
+    pub context: String,
+    /// Машина, через которую идёт вход в кластер (прокси SOCKS по ssh); пусто - напрямую.
+    pub via: String,
+    /// Какие поды показывать: `None` - все; иначе пространства имён и фильтры имён подов в каждом
+    /// (пустой список фильтров - все поды пространства имён).
+    pub only: Option<Vec<(String, Vec<String>)>>,
+}
+
 /// Название программы: в подсказке значка, шапке меню, заголовках вопросов и уведомлений.
 pub const APP: &str = "Tray Remote Control";
 
@@ -127,6 +143,7 @@ pub struct Config {
     /// Программа, которой открывается файл настроек для правки руками; пусто - редактор системы.
     pub editor: String,
     pub machines: Vec<Machine>,
+    pub clusters: Vec<Cluster>,
     pub problems: Vec<String>,
     /// Файл не прочитан или не разобран: машин в нём не видно вовсе (а не «их нет»).
     pub unreadable: bool,
@@ -134,7 +151,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), problems: Vec::new(), unreadable: false }
+        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), clusters: Vec::new(), problems: Vec::new(), unreadable: false }
     }
 }
 
@@ -189,6 +206,16 @@ pub const TEMPLATE: &str = r#"{
   //  Убрать его из меню совсем - строка  "local": false  рядом с refresh.
   "machines": {
   }
+
+  // Кластеры Kubernetes: поды в меню значка. kubectl входит в программу, kubeconfig только читается.
+  //  "clusters": {
+  //    "staging": {
+  //      "label": "Staging",
+  //      "kubeconfig": "C:/Users/ivan/.kube/staging.yaml",
+  //      "via": "dev",                                  // ходить к кластеру через машину dev
+  //      "namespaces": { "market": ["shop-*"], "payments": [] }   // без этого ключа - все поды
+  //    }
+  //  }
 }
 "#;
 
@@ -244,6 +271,16 @@ pub const TEMPLATE_EN: &str = r#"{
   //  To remove it from the menu completely, add the line  "local": false  next to refresh.
   "machines": {
   }
+
+  // Kubernetes clusters: pods in the tray menu. kubectl ships with the program, kubeconfig is only read.
+  //  "clusters": {
+  //    "staging": {
+  //      "label": "Staging",
+  //      "kubeconfig": "C:/Users/ivan/.kube/staging.yaml",
+  //      "via": "dev",                                  // reach the cluster through the dev machine
+  //      "namespaces": { "market": ["shop-*"], "payments": [] }   // without this key - all pods
+  //    }
+  //  }
 }
 "#;
 
@@ -403,6 +440,12 @@ impl Config {
                 return c;
             }
         };
+        Config::from_text(&raw)
+    }
+
+    /// Настройки из текста файла: так окно настроек проверяет ещё не сохранённое.
+    pub fn from_text(raw: &str) -> Config {
+        let mut c = Config::default();
         let parsed: Result<Value, _> = serde_json::from_str(&strip_comments(raw.trim_start_matches('\u{feff}')));
         // язык выбирается первым: замечания к настройкам пишутся уже на нём
         crate::lang::set(parsed.as_ref().ok().and_then(|v| v.get("language")).and_then(Value::as_str).unwrap_or("auto"));
@@ -466,7 +509,7 @@ impl Config {
                     }
                     _ => c.problems.push(crate::lang::t("keys: ожидались фигурные скобки с ключами", "keys: curly braces with the keys were expected").into()),
                 },
-                "machines" => {}
+                "machines" | "clusters" => {}
                 "local" => show_local = v.as_bool().unwrap_or(true),
                 "language" => {
                     if !matches!(text(v).as_str(), "auto" | "ru" | "en" | "") {
@@ -520,6 +563,31 @@ impl Config {
             c.machines.insert(0, me);
         }
 
+        match root.get("clusters") {
+            Some(Value::Object(cs)) => {
+                for (id, v) in cs {
+                    let pre = format!("[{}] ", clean(id, 20));
+                    let Value::Object(d) = v else {
+                        c.problems.push(tr!("{pre}ожидались фигурные скобки с настройками кластера", "{pre}curly braces with the cluster settings were expected"));
+                        continue;
+                    };
+                    if !safe_name(id) {
+                        c.problems.push(tr!("{pre}недопустимое имя кластера", "{pre}invalid cluster name"));
+                        continue;
+                    }
+                    if c.clusters.iter().any(|k| k.id.eq_ignore_ascii_case(id)) {
+                        c.problems.push(tr!("{pre}кластер повторяется", "{pre}duplicate cluster"));
+                        continue;
+                    }
+                    if let Some(k) = parse_cluster(id, d, &c.machines, &pre, &mut c.problems) {
+                        c.clusters.push(k);
+                    }
+                }
+            }
+            Some(_) => c.problems.push(crate::lang::t("clusters: ожидались фигурные скобки с кластерами", "clusters: curly braces with the clusters were expected").into()),
+            None => {}
+        }
+
         // вход «через»: такая машина должна быть, и сама она должна быть доступна напрямую
         let direct: Vec<(String, bool)> = c.machines.iter().map(|m| (m.id.clone(), m.jump.is_empty() && !m.local)).collect();
         for m in &mut c.machines {
@@ -541,6 +609,88 @@ impl Config {
         }
         c
     }
+}
+
+fn parse_cluster(id: &str, d: &Map<String, Value>, machines: &[Machine], pre: &str, problems: &mut Vec<String>) -> Option<Cluster> {
+    let mut k = Cluster { id: id.into(), label: id.into(), ..Default::default() };
+    for (key, v) in d {
+        let t = text(v);
+        match key.as_str() {
+            "label" => {
+                let l = clean(&t, 60);
+                if !l.is_empty() {
+                    k.label = l;
+                }
+            }
+            "kubeconfig" => match local_path(&t).filter(|p| Path::new(p).is_absolute() && !p.starts_with("\\\\") && !p.starts_with("//")) {
+                // только файл этого компьютера: сетевая папка выдала бы учётные данные Windows чужому
+                // серверу, а чужой kubeconfig мог бы запускать свои программы при каждом опросе
+                Some(p) => {
+                    if !Path::new(&p).is_file() {
+                        problems.push(tr!("{pre}файл kubeconfig не найден: {p}", "{pre}kubeconfig file not found: {p}"));
+                    }
+                    k.kubeconfig = p;
+                }
+                None => problems.push(tr!("{pre}kubeconfig: нужен полный путь к файлу на этом компьютере (не сетевая папка)", "{pre}kubeconfig: the full path to a file on this computer is required (not a network share)")),
+            },
+            "context" => {
+                if t.is_empty() {
+                } else if crate::kube::context_ok(&t) {
+                    k.context = t;
+                } else {
+                    problems.push(tr!("{pre}context: недопустимое имя контекста", "{pre}context: invalid context name"));
+                }
+            }
+            "via" => {
+                if t.is_empty() {
+                } else {
+                    match machines.iter().find(|m| m.id.eq_ignore_ascii_case(&t)) {
+                        Some(m) if !m.local => k.via = m.id.clone(),
+                        _ => problems.push(tr!("{pre}via={}: такой удалённой машины нет - вход будет напрямую", "{pre}via={}: there is no such remote machine - the connection will be direct", clean(&t, 30))),
+                    }
+                }
+            }
+            "namespaces" => match v {
+                Value::Object(map) => {
+                    let mut list = Vec::new();
+                    for (ns, pv) in map {
+                        if !crate::kube::label_ok(ns) {
+                            problems.push(tr!("{pre}недопустимое пространство имён «{}»", "{pre}invalid namespace \"{}\"", clean(ns, 40)));
+                            continue;
+                        }
+                        let raw: Vec<String> = match pv {
+                            Value::Array(a) => a.iter().map(text).collect(),
+                            Value::String(x) => x.split([',', ' ']).map(|p| p.trim().to_string()).collect(),
+                            _ => Vec::new(),
+                        };
+                        let mut pats = Vec::new();
+                        for p in raw.into_iter().filter(|p| !p.is_empty()) {
+                            if crate::kube::pattern_ok(&p) {
+                                if !pats.contains(&p) {
+                                    pats.push(p);
+                                }
+                            } else {
+                                problems.push(tr!("{pre}{ns}: недопустимый фильтр подов «{}» (строчные латинские буквы, цифры, точка, дефис и *)", "{pre}{ns}: invalid pod filter \"{}\" (lowercase Latin letters, digits, dot, hyphen and *)", clean(&p, 40)));
+                            }
+                        }
+                        list.push((ns.clone(), pats));
+                    }
+                    k.only = Some(list);
+                }
+                _ => {
+                    // фильтр задуман, но непонятен: лучше не показать ничего, чем показать всё
+                    k.only = Some(Vec::new());
+                    problems.push(tr!("{pre}namespaces: ожидались фигурные скобки с пространствами имён", "{pre}namespaces: curly braces with the namespaces were expected"));
+                }
+            },
+            other => problems.push(tr!("{pre}неизвестный ключ «{}»", "{pre}unknown key \"{}\"", clean(other, 20))),
+        }
+    }
+    if k.kubeconfig.is_empty() {
+        problems.push(tr!("{pre}не задан файл kubeconfig - кластер пропущен", "{pre}the kubeconfig file is not set - cluster skipped"));
+        return None;
+    }
+    Some(k)
 }
 
 fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pre: &str, problems: &mut Vec<String>) -> Machine {

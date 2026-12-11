@@ -14,6 +14,8 @@ mod lang;
 mod config;
 #[path = "../files.rs"]
 mod files;
+#[path = "../kube.rs"]
+mod kube;
 #[path = "../term.rs"]
 mod term;
 #[path = "../files_window.rs"]
@@ -86,6 +88,166 @@ fn save(file: &Path, text: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&part);
         e.to_string()
     })
+}
+
+// ---------------------------------------------------------------- кластеры
+
+/// Прокси через машину, поднятый окном для проверки кластера: (машина и её настройки ssh, прокси).
+static SOCKS: std::sync::Mutex<Option<(String, kube::Socks)>> = std::sync::Mutex::new(None);
+
+/// Закрывает прокси окна: перед выходом из программы.
+fn stop_socks() {
+    if let Ok(mut g) = SOCKS.try_lock() {
+        g.take();
+    }
+}
+
+/// Настройки из несохранённого текста страницы (язык окна не меняется).
+fn config_from(text: &str) -> config::Config {
+    // разбор меняет язык программы на время: фоновые запросы идут по одному
+    static PARSE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = PARSE.lock();
+    let was = lang::code();
+    let c = config::Config::from_text(text);
+    lang::set(was);
+    c
+}
+
+/// Кластер с именем `id` из настроек и порт прокси, если вход через машину.
+fn cluster_from(c: &config::Config, id: &str) -> Result<(config::Cluster, Option<u16>), String> {
+    let Some(k) = c.clusters.iter().find(|k| k.id == id).cloned() else {
+        let why = c.problems.iter().find(|p| p.contains(&format!("[{id}]"))).cloned().unwrap_or_else(|| lang::t("кластер не описан", "the cluster is not described").into());
+        return Err(why);
+    };
+    if k.via.is_empty() {
+        return Ok((k, None));
+    }
+    let m = c.machines.iter().find(|m| m.id == k.via).ok_or_else(|| lang::t("нет машины для входа", "no machine to connect through").to_string())?;
+    // свой файл настроек ssh: машина может быть ещё не сохранена, а файл значка трогать нельзя
+    let file = ssh::config_path().with_file_name("ssh_config.settings");
+    let text = ssh::build_config(c, &file);
+    let key = format!("{}\n{text}", m.alias());
+    // файл пишется под тем же замком, что и запуск прокси: два запроса не перепишут его друг другу
+    let mut g = SOCKS.lock().map_err(|_| "lock".to_string())?;
+    if let Some((k0, s)) = g.as_mut() {
+        if *k0 == key && s.alive() {
+            return Ok((k, Some(s.port)));
+        }
+    }
+    *g = None;
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(&file, &text).map_err(|e| e.to_string())?;
+    let s = kube::Socks::start(&file, &m.alias())?;
+    let port = s.port;
+    *g = Some((key, s));
+    Ok((k, Some(port)))
+}
+
+/// Ответы страницы о кластерах; выполняются в фоне, окно при этом не замирает.
+fn kube_reply(cmd: &str, args: &Value) -> Value {
+    let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
+    match cmd {
+        "kube_contexts" => match kube::contexts(&s("kubeconfig")) {
+            Ok((list, current)) => json!({ "contexts": list, "current": current }),
+            Err(e) => json!({ "error": e }),
+        },
+        "kube_scan" => {
+            let c = config_from(&s("text"));
+            let (k, port) = match cluster_from(&c, &s("id")) {
+                Ok(x) => x,
+                Err(e) => return json!({ "error": e }),
+            };
+            let out = kube::run(&k, port, &["get".into(), "namespaces".into(), "-o".into(), "name".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+            if out.code == 0 {
+                return json!({ "namespaces": kube::parse_namespaces(&out.out) });
+            }
+            let raw = if out.err.is_empty() { out.out } else { out.err };
+            if !raw.to_lowercase().contains("forbidden") {
+                return json!({ "error": kube::explain(&raw) });
+            }
+            // список пространств имён запрещён - связь всё равно есть; проверяем на выбранных
+            let first = k.only.as_ref().and_then(|l| l.first()).map(|(n, _)| n.clone());
+            if let Some(ns) = first {
+                let probe = kube::run(&k, port, &["get".into(), "pods".into(), "-n".into(), ns.clone(), "-o".into(), "name".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+                if probe.code != 0 {
+                    return json!({ "error": kube::explain(if probe.err.is_empty() { &probe.out } else { &probe.err }) });
+                }
+            }
+            json!({ "namespaces": [], "denied": lang::t("Токену нельзя смотреть список пространств имён - впишите нужные вручную.", "The token may not list namespaces - type the ones you need by hand.") })
+        }
+        "kube_suggest" => {
+            let ns = s("ns");
+            if !kube::label_ok(&ns) {
+                return json!({ "error": lang::t("недопустимое пространство имён", "invalid namespace") });
+            }
+            let c = config_from(&s("text"));
+            let (k, port) = match cluster_from(&c, &s("id")) {
+                Ok(x) => x,
+                Err(e) => return json!({ "error": e }),
+            };
+            let out = kube::run(&k, port, &["get".into(), "pods".into(), "-n".into(), ns, "-o".into(), "json".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+            if out.code != 0 {
+                return json!({ "error": kube::explain(if out.err.is_empty() { &out.out } else { &out.err }) });
+            }
+            match kube::parse_pods(&out.out) {
+                Ok(pods) => json!({ "suggest": kube::suggestions(&pods), "pods": pods.iter().map(|p| p.name.clone()).collect::<Vec<_>>() }),
+                Err(e) => json!({ "error": e }),
+            }
+        }
+        _ => json!({}),
+    }
+}
+
+/// Проверка кластера без окна и только на чтение: kubectl, контексты, вход через машину, список
+/// пространств имён, поды с фильтрами, подсказки, хвост журнала одного пода. Отчёт - в `report`.
+fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
+    let mut log = Vec::new();
+    let mut ok = true;
+    let mut step = |name: &str, r: Result<String, String>| {
+        let good = r.is_ok();
+        log.push(format!("{name}: {}", match &r { Ok(t) => format!("ок - {t}"), Err(e) => format!("ОШИБКА - {e}") }));
+        ok &= good;
+        good
+    };
+    let text = std::fs::read_to_string(cfg_file).unwrap_or_default();
+    let c = config_from(&config::strip_comments(text.trim_start_matches('\u{feff}')));
+    let version = kube::run(&config::Cluster::default(), None, &["version".into(), "--client".into()], std::time::Duration::from_secs(15));
+    step("встроенный kubectl", if version.code == 0 { Ok(ssh::first_line(&version.out)) } else { Err(kube::explain(&version.err)) });
+    let found = cluster_from(&c, id);
+    let Ok((k, port)) = found else {
+        step("кластер и вход", Err(found.err().unwrap_or_default()));
+        let _ = std::fs::write(report, log.join("\n") + "\n");
+        return 2;
+    };
+    step("кластер и вход", Ok(match port { Some(p) => format!("через {} (прокси на порту {p})", k.via), None => "напрямую".into() }));
+    step("контексты kubeconfig", kube::contexts(&k.kubeconfig).map(|(l, cur)| format!("{} шт., текущий задан: {}", l.len(), !cur.is_empty())));
+    let bad = config::Cluster { context: "trc-no-such-context".into(), ..k.clone() };
+    let out = kube::run(&bad, port, &["get".into(), "pods".into(), "-n".into(), "default".into(), "-o".into(), "name".into()], std::time::Duration::from_secs(20));
+    step("чужой контекст - понятная ошибка", if out.code != 0 && kube::explain(&out.err) == lang::t("в kubeconfig нет такого контекста", "there is no such context in kubeconfig") { Ok(kube::explain(&out.err)) } else { Err(format!("код {}: {}", out.code, ssh::first_line(&out.err))) });
+    let ns = kube::run(&k, port, &["get".into(), "namespaces".into(), "-o".into(), "name".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+    step("список пространств имён", Ok(if ns.code == 0 { format!("{} шт.", kube::parse_namespaces(&ns.out).len()) } else { format!("нет ({})", kube::explain(&ns.err)) }));
+    let polled = kube::poll(&k, port);
+    let pods = polled.as_ref().map(|a| a.pods.clone()).unwrap_or_default();
+    step("поды с фильтрами", polled.as_ref().map(|a| format!("{} шт., предупреждений {}", a.pods.len(), a.warnings.len())).map_err(|e| e.clone()));
+    step("все поды проходят фильтры", if pods.iter().all(|p| kube::wanted(&k, p)) { Ok("да".into()) } else { Err("лишние поды в ответе".into()) });
+    step("подсказки фильтров", Ok(kube::suggestions(&pods).join(" ")));
+    let mut states: Vec<String> = pods.iter().map(|p| p.status.clone()).collect();
+    states.sort();
+    states.dedup();
+    step("состояния подов", Ok(states.join(", ")));
+    if let Some(p) = pods.iter().find(|p| p.status == "Running" && !p.containers.is_empty()) {
+        let out = kube::run(&k, port, &["logs".into(), "--tail=3".into(), "-n".into(), p.ns.clone(), p.name.clone(), "-c".into(), p.containers[0].clone(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+        step("хвост журнала пода", if out.code == 0 { Ok(format!("строк {}", out.out.lines().count())) } else { Err(kube::explain(&out.err)) });
+    }
+    stop_socks();
+    let _ = std::fs::write(report, log.join("\n") + "\n");
+    if ok {
+        0
+    } else {
+        2
+    }
 }
 
 fn pick(args: &Value) -> Value {
@@ -311,6 +473,9 @@ fn main() {
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }
+    if args.len() == 5 && args[1] == "--kube-check" {
+        std::process::exit(kube_check(&args[2], &args[3], &args[4]));
+    }
     if args.len() == 6 && args[1] == "--files-check" {
         std::process::exit(files_check(&args[2], &args[3], &args[4], &args[5]));
     }
@@ -354,6 +519,7 @@ fn main() {
     };
 
     let mut last_close: Option<std::time::Instant> = None;
+    let reply_proxy = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -361,17 +527,35 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 // второй щелчок по крестику подряд закрывает окно в любом случае
                 if last_close.map(|t: std::time::Instant| t.elapsed() < std::time::Duration::from_secs(2)).unwrap_or(false) {
+                    stop_socks();
                     std::process::exit(0);
                 }
                 last_close = Some(std::time::Instant::now());
                 if webview.evaluate_script("window.__closeRequested ? window.__closeRequested() : window.ipc.postMessage(JSON.stringify({ id: 0, cmd: 'close' }))").is_err() {
+                    stop_socks();
                     std::process::exit(0);
                 }
             }
             // сообщение от страницы: { id, cmd, args } → ответ уходит обратно в страницу
             Event::UserEvent(body) => {
+                // готовый ответ фоновой работы: "\0номер\0ответ"
+                if let Some(rest) = body.strip_prefix('\0') {
+                    if let Some((id, reply)) = rest.split_once('\0') {
+                        let _ = webview.evaluate_script(&format!("window.__reply({id}, {reply})"));
+                    }
+                    return;
+                }
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let args = &msg["args"];
+                let id = msg["id"].as_u64().unwrap_or(0);
+                if let Some(cmd) = msg["cmd"].as_str().filter(|c| c.starts_with("kube_")) {
+                    let (cmd, args, proxy) = (cmd.to_string(), args.clone(), reply_proxy.clone());
+                    std::thread::spawn(move || {
+                        let reply = kube_reply(&cmd, &args);
+                        let _ = proxy.send_event(format!("\0{id}\0{reply}"));
+                    });
+                    return;
+                }
                 let reply = match msg["cmd"].as_str().unwrap_or("") {
                     "load" => load(&file),
                     "check" => check(args["text"].as_str().unwrap_or("")),
@@ -388,10 +572,12 @@ fn main() {
                         Ok(()) => json!({ "saved": true }),
                         Err(e) => json!({ "error": e }),
                     },
-                    "close" => std::process::exit(0),
+                    "close" => {
+                        stop_socks();
+                        std::process::exit(0)
+                    }
                     _ => json!({}),
                 };
-                let id = msg["id"].as_u64().unwrap_or(0);
                 let _ = webview.evaluate_script(&format!("window.__reply({id}, {reply})"));
             }
             _ => {}

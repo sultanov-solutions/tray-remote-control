@@ -13,6 +13,8 @@ mod config;
 #[allow(dead_code)]
 mod files;
 mod icon;
+#[allow(dead_code)] // подсказки фильтров и список контекстов нужны только окну настроек
+mod kube;
 mod menu;
 mod model;
 mod platform;
@@ -21,8 +23,8 @@ mod ssh;
 #[cfg(test)]
 mod tests;
 
-use config::{Config, Machine, Tunnel};
-use model::MState;
+use config::{Cluster, Config, Machine, Tunnel};
+use model::{KState, MState};
 use poll::SvcState;
 use std::collections::HashMap;
 use std::io::Read;
@@ -45,7 +47,14 @@ enum UserEvent {
     Poll { idx: usize, gen: u64, out: ssh::Output },
     Done(Done),
     Tunnel { key: String, gen: u64, problem: Option<String> },
+    /// Ответ кластера на опрос.
+    Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
+    /// Уведомление из фонового потока.
+    Note(String, String),
 }
+
+/// Прокси через машину для входа в кластеры: один на машину, поднимается при первой надобности.
+type SocksSlot = Arc<Mutex<Option<kube::Socks>>>;
 
 /// Итог действия со службой, питанием или контейнером.
 struct Done {
@@ -93,6 +102,10 @@ struct App {
     states: Vec<MState>,
     timing: Vec<Timing>,
     tunnels: HashMap<String, TunnelRun>,
+    kube: Vec<KState>,
+    kube_last: Vec<Instant>,
+    /// Прокси SOCKS по машинам (ключ - имя машины).
+    socks: HashMap<String, SocksSlot>,
     view: menu::View,
     tray: Option<TrayIcon>,
     shown_badge: String,
@@ -137,6 +150,9 @@ impl App {
             states: Vec::new(),
             timing: Vec::new(),
             tunnels: HashMap::new(),
+            kube: Vec::new(),
+            kube_last: Vec::new(),
+            socks: HashMap::new(),
             view: menu::View::default(),
             tray: None,
             shown_badge: String::new(),
@@ -162,7 +178,7 @@ impl App {
         let fresh = Config::load(&self.cfg_file, create);
         // файл с ошибкой (или дописываемый прямо сейчас) не должен сбрасывать машины и туннели:
         // остаётся прежнее, а в меню видно, что не так с файлом
-        if fresh.unreadable && !self.cfg.machines.is_empty() {
+        if fresh.unreadable && (!self.cfg.machines.is_empty() || !self.cfg.clusters.is_empty()) {
             self.start_problem = tr!("файл настроек не применён: {}", "the settings file was not applied: {}", fresh.problems.join("; "));
             return;
         }
@@ -193,6 +209,30 @@ impl App {
             }
             keep
         });
+        // прокси живёт, пока его машина не менялась
+        self.socks.retain(|id, _| unchanged.contains(id));
+        // кластер сохраняет состояние, если ни он, ни машина входа не менялись
+        let long_ago_k = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
+        let mut old_kube: Vec<Option<KState>> = std::mem::take(&mut self.kube).into_iter().map(Some).collect();
+        let old_last = std::mem::take(&mut self.kube_last);
+        let mut kube = Vec::new();
+        let mut last = Vec::new();
+        for cl in &self.cfg.clusters {
+            let same = old.clusters.iter().position(|o| o == cl).filter(|_| cl.via.is_empty() || unchanged.contains(&cl.via));
+            match same.and_then(|j| old_kube.get_mut(j).and_then(Option::take).map(|s| (s, old_last.get(j).copied().unwrap_or(long_ago_k)))) {
+                Some((mut s, t)) => {
+                    s.refreshing = false;
+                    kube.push(s);
+                    last.push(t);
+                }
+                None => {
+                    kube.push(KState::default());
+                    last.push(long_ago_k);
+                }
+            }
+        }
+        self.kube = kube;
+        self.kube_last = last;
         let (mut old_states, mut old_timing): (Vec<Option<MState>>, Vec<Option<Timing>>) = (std::mem::take(&mut self.states).into_iter().map(Some).collect(), std::mem::take(&mut self.timing).into_iter().map(Some).collect());
         self.start_problem = match ssh::write_config(&self.cfg) {
             Ok(f) => {
@@ -247,13 +287,13 @@ impl App {
     fn render(&mut self) {
         let open: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.up).map(|(k, _)| k.clone()).collect();
         let starting: Vec<String> = self.tunnels.iter().filter(|(_, t)| !t.up).map(|(k, _)| k.clone()).collect();
-        let mut items = model::build(&self.cfg, &self.states, &open, &starting, platform::autostart_enabled());
+        let mut items = model::build_with(&self.cfg, &self.states, &self.kube, &open, &starting, platform::autostart_enabled());
         if !self.start_problem.is_empty() {
             items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
         }
         let rebuilt = self.view.apply(&items);
         let (color, sign) = model::badge(&self.cfg, &self.states);
-        let tip = if self.cfg.machines.is_empty() {
+        let tip = if self.cfg.machines.is_empty() && self.cfg.clusters.is_empty() {
             tr!("{}: машины не заданы", "{}: no machines defined", config::APP)
         } else if self.states.iter().any(|s| !s.answered) {
             tr!("{}: проверка…", "{}: checking…", config::APP)
@@ -297,7 +337,93 @@ impl App {
                 self.refresh(i);
             }
         }
+        for k in 0..self.cfg.clusters.len() {
+            if now.duration_since(self.kube_last[k]) >= Duration::from_secs(self.cfg.refresh) {
+                self.refresh_kube(k);
+            }
+        }
         self.prune_tunnels();
+    }
+
+    // -------------------------------------------------------------- кластеры
+
+    /// Ячейка прокси и имя машины в настройках ssh, если вход в кластер идёт через машину.
+    fn via(&mut self, c: &Cluster) -> Option<(SocksSlot, String)> {
+        if c.via.is_empty() {
+            return None;
+        }
+        let m = self.cfg.machines.iter().find(|m| m.id == c.via)?;
+        let slot = self.socks.entry(m.id.clone()).or_insert_with(|| Arc::new(Mutex::new(None))).clone();
+        Some((slot, m.alias()))
+    }
+
+    /// Порт прокси для входа в кластер: `Ok(None)` - вход напрямую.
+    fn port_for(via: &Option<(SocksSlot, String)>, ssh_cfg: &std::path::Path) -> Result<Option<u16>, String> {
+        match via {
+            Some((slot, alias)) => kube::ensure(slot, ssh_cfg, alias).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Один запрос подов на кластер одновременно; kubectl работает в фоне.
+    fn refresh_kube(&mut self, k: usize) {
+        if self.kube[k].refreshing {
+            return;
+        }
+        let c = self.cfg.clusters[k].clone();
+        let via = self.via(&c);
+        self.kube[k].refreshing = true;
+        self.kube_last[k] = Instant::now();
+        let (proxy, gen, ssh_cfg) = (self.proxy.clone(), self.gen, self.ssh_cfg.clone());
+        std::thread::spawn(move || {
+            let res = Self::port_for(&via, &ssh_cfg).and_then(|port| kube::poll(&c, port));
+            let _ = proxy.send_event(UserEvent::Kube { idx: k, gen, res });
+        });
+    }
+
+    fn on_kube(&mut self, k: usize, res: Result<kube::Answer, String>) {
+        let s = &mut self.kube[k];
+        s.refreshing = false;
+        s.answered = true;
+        self.kube_last[k] = Instant::now();
+        match res {
+            Ok(a) => {
+                s.error.clear();
+                s.answer = Some(a);
+                s.last_ok = platform::clock();
+            }
+            Err(e) => s.error = e,
+        }
+        self.render();
+    }
+
+    /// Журнал контейнера пода в окне терминала: `kubectl logs -f`.
+    fn pod_logs(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
+        // имена пришли из меню: в командную строку идёт только то, что есть в последнем ответе кластера
+        let found = self.kube[k].answer.as_ref().map(|a| a.pods.iter().any(|p| p.ns == ns && p.name == pod && p.containers.iter().any(|c| c == container))).unwrap_or(false);
+        if !found || !kube::label_ok(ns) || !kube::name_ok(pod) || !kube::label_ok(container) {
+            return;
+        }
+        let c = self.cfg.clusters[k].clone();
+        let via = self.via(&c);
+        let (proxy, ssh_cfg) = (self.proxy.clone(), self.ssh_cfg.clone());
+        let (ns, pod, container) = (ns.to_string(), pod.to_string(), container.to_string());
+        std::thread::spawn(move || {
+            let port = match Self::port_for(&via, &ssh_cfg) {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = proxy.send_event(UserEvent::Note(crate::lang::t("Журнал пода не открыт", "Pod logs not opened").into(), e));
+                    return;
+                }
+            };
+            let mut args = vec![kube::kubectl().display().to_string()];
+            args.extend(kube::base_args(&c));
+            args.extend(["logs".into(), "-f".into(), "--tail=500".into(), "-n".into(), ns, pod.clone(), "-c".into(), container]);
+            let (set, unset) = kube::proxy_env(port);
+            if let Err(e) = platform::terminal_env(&format!("{} {pod}", c.id), &args, &set, &unset) {
+                let _ = proxy.send_event(UserEvent::Note(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal").into(), e.to_string()));
+            }
+        });
     }
 
     /// Один запрос состояния на машину одновременно; ssh работает в фоне.
@@ -744,6 +870,9 @@ impl App {
                 for i in 0..self.cfg.machines.len() {
                     self.refresh(i);
                 }
+                for k in 0..self.cfg.clusters.len() {
+                    self.refresh_kube(k);
+                }
                 self.render();
             }
             "autostart" => {
@@ -762,6 +891,17 @@ impl App {
                 self.load();
                 self.render();
                 self.tick();
+            }
+            _ if id.starts_with("k:") => {
+                // k:<номер кластера>:log:<пространство имён>:<под>:<контейнер>
+                let parts: Vec<&str> = id.splitn(6, ':').collect();
+                if let [_, k, "log", ns, pod, container] = parts.as_slice() {
+                    if let Ok(k) = k.parse::<usize>() {
+                        if k < self.cfg.clusters.len() {
+                            self.pod_logs(k, ns, pod, container);
+                        }
+                    }
+                }
             }
             _ => {
                 // m:<номер машины>:<действие>[:<что>...]
@@ -824,6 +964,13 @@ impl App {
             kill(&t.child);
         }
         self.tunnels.clear();
+        // прокси закрываются сразу; ячейку, занятую фоновым потоком, он отпустит сам при выходе
+        for slot in self.socks.values() {
+            if let Ok(mut g) = slot.try_lock() {
+                g.take();
+            }
+        }
+        self.socks.clear();
         self.tray.take();
     }
 }
@@ -885,8 +1032,28 @@ fn selftest_remote(cfg_file: &str, file: &str) -> i32 {
         }
         states.push(st);
     }
+    // кластеры - так же, как в работе: через машину, если вход через неё
+    let mut kube = Vec::new();
+    for cl in &c.clusters {
+        let mut socks = None;
+        let port = match c.machines.iter().find(|m| m.id == cl.via) {
+            Some(m) => kube::Socks::start(&ssh_cfg, &m.alias()).map(|s| {
+                let p = s.port;
+                socks = Some(s);
+                Some(p)
+            }),
+            None => Ok(None),
+        };
+        let res = port.and_then(|p| kube::poll(cl, p));
+        ok &= res.is_ok();
+        kube.push(match res {
+            Ok(a) => KState { answer: Some(a), answered: true, last_ok: platform::clock(), ..Default::default() },
+            Err(e) => KState { error: e, answered: true, ..Default::default() },
+        });
+        drop(socks);
+    }
     let mut text = String::new();
-    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+    model::dump(&model::build_with(&c, &states, &kube, &[], &[], false), 0, &mut text);
     if std::fs::write(file, text).is_err() {
         return 1;
     }
@@ -1045,7 +1212,7 @@ fn main() {
             Event::NewEvents(StartCause::Init) => {
                 app.render();
                 app.tick();
-                if app.cfg.machines.is_empty() {
+                if app.cfg.machines.is_empty() && app.cfg.clusters.is_empty() {
                     notify(config::APP, crate::lang::t("Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».", "No machines defined. Open the tray icon menu → \"Settings…\", describe your machines and choose \"Reload settings\"."));
                 }
             }
@@ -1060,6 +1227,8 @@ fn main() {
             Event::UserEvent(UserEvent::Poll { idx, gen, out }) if gen == app.gen => app.on_poll(idx, out),
             Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
+            Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
+            Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             _ => {}
         }
         if *control_flow != ControlFlow::Exit {

@@ -1,7 +1,8 @@
 //! Что показать в меню: чистая функция от настроек и состояния машин. Отдельно от самого меню,
 //! чтобы тексты и доступность пунктов можно было проверить без окна (режим `--selftest`).
 
-use crate::config::{Config, Machine, Service, Tunnel};
+use crate::config::{Cluster, Config, Machine, Service, Tunnel};
+use crate::kube::{self, Health, Pod};
 use crate::icon::Color;
 use crate::poll::{Container, Status, SvcState};
 
@@ -25,6 +26,18 @@ impl MState {
     pub fn online(&self) -> bool {
         self.answered && self.error.is_empty() && self.status.is_some() && self.down_note.is_empty()
     }
+}
+
+/// Состояние кластера во время работы.
+#[derive(Default)]
+pub struct KState {
+    /// Последний удачный ответ.
+    pub answer: Option<kube::Answer>,
+    /// Почему нет связи; пусто - связь есть.
+    pub error: String,
+    pub refreshing: bool,
+    pub answered: bool,
+    pub last_ok: String,
 }
 
 pub enum Kind {
@@ -339,8 +352,132 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
     Item { id: format!("sub:{i}"), text: format!("{}{busy}", title(m, s)), enabled: true, kind: Kind::Sub(items), dot: Some(machine_color(s)) }
 }
 
+fn health_color(h: Health) -> Color {
+    match h {
+        Health::Good => Color::GREEN,
+        Health::Done => Color::GRAY,
+        Health::Wait => Color::AMBER,
+        Health::Bad => Color::RED,
+    }
+}
+
+/// Худшее состояние из подов: по нему цвет точки у пространства имён.
+fn worst(pods: &[&Pod]) -> Option<Health> {
+    let rank = |h: Health| match h {
+        Health::Bad => 3,
+        Health::Wait => 2,
+        Health::Good => 1,
+        Health::Done => 0,
+    };
+    pods.iter().map(|p| p.health()).max_by_key(|h| rank(*h))
+}
+
+fn pods_word(n: usize) -> String {
+    if crate::lang::ru() {
+        let (m10, m100) = (n % 10, n % 100);
+        let w = if m10 == 1 && m100 != 11 { "под" } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) { "пода" } else { "подов" };
+        format!("{n} {w}")
+    } else if n == 1 {
+        "1 pod".into()
+    } else {
+        format!("{n} pods")
+    }
+}
+
+/// Самое большее подов одного пространства имён в меню.
+const MENU_PODS: usize = 150;
+/// Самое большее подов кластера в меню: огромное меню подвешивает значок.
+const MENU_TOTAL: usize = 600;
+
+fn pod_menu(k: usize, p: &Pod, now: i64) -> Item {
+    let key = format!("{}:{}", p.ns, p.name);
+    let mut sub = vec![
+        Item::info(format!("i:k{k}:p:{key}:st"), tr!("Состояние: {} · готово {}/{}", "State: {} · ready {}/{}", p.status, p.ready.0, p.ready.1)),
+        Item::info(format!("i:k{k}:p:{key}:rs"), tr!("Перезапусков: {} · возраст {}", "Restarts: {} · age {}", p.restarts, kube::age(p.created, now))),
+    ];
+    // строка есть всегда: появление узла у пода не должно пересобирать меню целиком
+    sub.push(Item::info(format!("i:k{k}:p:{key}:node"), tr!("Узел: {}", "Node: {}", if p.node.is_empty() { "—" } else { &p.node })));
+    sub.push(Item::sep(format!("s:k{k}:p:{key}:1")));
+    let log = crate::lang::t("Показать журнал", "Show logs");
+    match p.containers.as_slice() {
+        [] => sub.push(Item::action(format!("i:k{k}:p:{key}:nolog"), log.into(), false)),
+        [one] => sub.push(Item::action(format!("k:{k}:log:{key}:{one}"), log.into(), true)),
+        many => {
+            let list = many.iter().map(|c| Item::action(format!("k:{k}:log:{key}:{c}"), c.clone(), true)).collect();
+            sub.push(Item { id: format!("sub:k{k}:p:{key}:logs"), text: log.into(), enabled: true, kind: Kind::Sub(list), dot: None });
+        }
+    }
+    let restarts = if p.restarts > 0 { format!("  ↻{}", p.restarts) } else { String::new() };
+    Item { id: format!("sub:k{k}:p:{key}"), text: format!("{} — {}{restarts}", p.name, p.status), enabled: true, kind: Kind::Sub(sub), dot: Some(health_color(p.health())) }
+}
+
+fn cluster_menu(k: usize, cl: &Cluster, ks: Option<&KState>, machines: &[Machine]) -> Item {
+    let mut items = Vec::new();
+    let answered = ks.map(|s| s.answered).unwrap_or(false);
+    let error = ks.map(|s| s.error.as_str()).unwrap_or("");
+    let answer = ks.and_then(|s| s.answer.as_ref());
+    if !answered {
+        items.push(Item::info(format!("i:k{k}:wait"), crate::lang::t("Проверка…", "Checking…").into()));
+    }
+    if !error.is_empty() {
+        items.push(Item::info(format!("i:k{k}:err"), format!("⚠ {error}")));
+        if answer.is_some() {
+            items.push(Item::info(format!("i:k{k}:stale"), crate::lang::t("Ниже - данные последней удачной проверки", "Below: data from the last successful check").into()));
+        }
+    }
+    if !cl.context.is_empty() {
+        items.push(Item::info(format!("i:k{k}:ctx"), tr!("Контекст: {}", "Context: {}", cl.context)));
+    }
+    if !cl.via.is_empty() {
+        let via = machines.iter().find(|m| m.id == cl.via).map(|m| m.label.clone()).unwrap_or_else(|| cl.via.clone());
+        items.push(Item::info(format!("i:k{k}:via"), tr!("Вход через: {}", "Connected via: {}", via)));
+    }
+    if let Some(s) = ks.filter(|s| !s.last_ok.is_empty()) {
+        items.push(Item::info(format!("i:k{k}:time"), tr!("Проверено в {}", "Checked at {}", s.last_ok)));
+    }
+    let mut title = cl.label.clone();
+    let mut dot = if !error.is_empty() { Color::RED } else if answered { Color::GREEN } else { Color::GRAY };
+    if let Some(a) = answer {
+        for (n, w) in a.warnings.iter().take(6).enumerate() {
+            items.push(Item::info(format!("i:k{k}:warn{n}"), format!("⚠ {w}")));
+        }
+        items.push(Item::sep(format!("s:k{k}:1")));
+        if a.pods.is_empty() {
+            let none = if cl.only.is_some() { crate::lang::t("Под фильтры кластера ни один под не подходит", "No pods match the cluster filters") } else { crate::lang::t("Подов нет", "No pods") };
+            items.push(Item::info(format!("i:k{k}:none"), none.into()));
+        }
+        let now = kube::now();
+        let mut namespaces: Vec<&str> = a.pods.iter().map(|p| p.ns.as_str()).collect();
+        namespaces.dedup();
+        let mut room = MENU_TOTAL;
+        for ns in namespaces {
+            let pods: Vec<&Pod> = a.pods.iter().filter(|p| p.ns == ns).collect();
+            let shown = pods.len().min(MENU_PODS).min(room);
+            room -= shown;
+            let mut list: Vec<Item> = pods.iter().take(shown).map(|p| pod_menu(k, p, now)).collect();
+            if pods.len() > shown {
+                list.push(Item::info(format!("i:k{k}:ns:{ns}:more"), tr!("…и ещё {} - сузьте фильтры в настройках кластера", "…and {} more - narrow the filters in the cluster settings", pods.len() - shown)));
+            }
+            let bad = pods.iter().filter(|p| p.health() == Health::Bad).count();
+            let text = if bad > 0 { tr!("{} — {}, с ошибкой: {}", "{} — {}, failing: {}", ns, pods_word(pods.len()), bad) } else { format!("{ns} — {}", pods_word(pods.len())) };
+            items.push(Item { id: format!("sub:k{k}:ns:{ns}"), text, enabled: true, kind: Kind::Sub(list), dot: worst(&pods).map(health_color) });
+        }
+        let bad = a.pods.iter().filter(|p| p.health() == Health::Bad).count();
+        title = if bad > 0 { tr!("{} — {}, с ошибкой: {}", "{} — {}, failing: {}", cl.label, pods_word(a.pods.len()), bad) } else { format!("{} — {}", cl.label, pods_word(a.pods.len())) };
+        if error.is_empty() && bad > 0 {
+            dot = Color::AMBER;
+        }
+    }
+    Item { id: format!("sub:k{k}"), text: title, enabled: true, kind: Kind::Sub(items), dot: Some(dot) }
+}
+
 /// Всё меню целиком.
 pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &[String], autostart: bool) -> Vec<Item> {
+    build_with(c, states, &[], open_tunnels, starting, autostart)
+}
+
+/// Всё меню целиком, с состоянием кластеров.
+pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: &[String], starting: &[String], autostart: bool) -> Vec<Item> {
     let mut items = vec![Item::info("i:summary".into(), summary(c, states))];
     for (n, p) in c.problems.iter().take(8).enumerate() {
         items.push(Item::info(format!("i:problem:{n}"), format!("⚠ tray-remote-control.json: {p}")));
@@ -355,11 +492,17 @@ pub fn build(c: &Config, states: &[MState], open_tunnels: &[String], starting: &
     for (i, m) in c.machines.iter().enumerate() {
         items.push(machine_menu(i, m, &states[i], open_tunnels, starting));
     }
-    if !c.machines.is_empty() {
+    if !c.clusters.is_empty() && !c.machines.is_empty() {
+        items.push(Item::sep("s:clusters".into()));
+    }
+    for (k, cl) in c.clusters.iter().enumerate() {
+        items.push(cluster_menu(k, cl, kube.get(k), &c.machines));
+    }
+    if !c.machines.is_empty() || !c.clusters.is_empty() {
         items.push(Item::sep("s:machines".into()));
     }
     let all_busy = !states.is_empty() && states.iter().all(|s| s.refreshing);
-    items.push(Item::action("refresh".into(), if all_busy { crate::lang::t("Обновляется…", "Refreshing…").into() } else { crate::lang::t("Обновить сейчас", "Refresh now").into() }, !all_busy && !c.machines.is_empty()));
+    items.push(Item::action("refresh".into(), if all_busy { crate::lang::t("Обновляется…", "Refreshing…").into() } else { crate::lang::t("Обновить сейчас", "Refresh now").into() }, !all_busy && (!c.machines.is_empty() || !c.clusters.is_empty())));
     items.push(Item::sep("s:tools".into()));
     items.push(Item { id: "autostart".into(), text: crate::lang::t("Запускать вместе с системой", "Start with the system").into(), enabled: true, kind: Kind::Check(autostart), dot: None });
     items.push(Item::action("settings".into(), crate::lang::t("Настройки…", "Settings…").into(), true));

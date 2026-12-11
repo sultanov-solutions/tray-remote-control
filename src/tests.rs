@@ -358,3 +358,203 @@ fn hostile_folder_stream_stays_inside() {
     assert_eq!(tree.files, 1, "{tree:?}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// ---------------------------------------------------------------- кластеры Kubernetes
+
+#[test]
+fn kube_names_and_filters() {
+    use crate::kube::{context_ok, glob, label_ok, name_ok, pattern_ok};
+    assert!(label_ok("market") && label_ok("kube-system") && !label_ok("-x") && !label_ok("Market") && !label_ok("a_b") && !label_ok(&"a".repeat(64)));
+    assert!(name_ok("shop-app-7d9f8-x2k4q") && name_ok("a.b-c") && !name_ok("a..b") && !name_ok("a;rm") && !name_ok("a b") && !name_ok(""));
+    assert!(pattern_ok("shop-*") && !pattern_ok("shop market") && !pattern_ok("a'b") && !pattern_ok("A*"));
+    assert!(context_ok("admin@staging") && context_ok("arn:aws:eks:eu/x") && !context_ok("a b") && !context_ok("a\"b") && !context_ok("50%"));
+    assert!(glob("shop-*", "shop-app-abc"));
+    assert!(glob("shop-toolbox-*", "shop-toolbox-1-x"));
+    assert!(!glob("shop-toolbox-*", "shop-app-x"));
+    assert!(glob("*-queue-*", "imarket-queue-5d-x") && glob("*", "anything") && glob("exact", "exact"));
+    assert!(!glob("exact", "exactly") && !glob("a*b", "ac") && glob("a*b*c", "aXbYc"));
+}
+
+const PODS: &str = r#"{ "items": [
+  { "metadata": { "namespace": "market", "name": "shop-app-7d9f8c6b5-x2k4q", "creationTimestamp": "2026-12-10T12:00:00Z",
+      "labels": { "pod-template-hash": "7d9f8c6b5" }, "ownerReferences": [ { "kind": "ReplicaSet", "name": "shop-app-7d9f8c6b5" } ] },
+    "spec": { "nodeName": "node-1", "containers": [ { "name": "app" }, { "name": "nginx" } ] },
+    "status": { "phase": "Running", "containerStatuses": [
+      { "name": "app", "ready": true, "restartCount": 2, "state": { "running": {} } },
+      { "name": "nginx", "ready": true, "restartCount": 1, "state": { "running": {} } } ] } },
+  { "metadata": { "namespace": "market", "name": "shop-queue-5c4b-abcde", "ownerReferences": [ { "kind": "ReplicaSet", "name": "shop-queue-5c4b" } ],
+      "labels": { "pod-template-hash": "5c4b" } },
+    "spec": { "containers": [ { "name": "queue" } ] },
+    "status": { "phase": "Running", "containerStatuses": [ { "name": "queue", "ready": false, "restartCount": 7, "state": { "waiting": { "reason": "CrashLoopBackOff" } } } ] } },
+  { "metadata": { "namespace": "market", "name": "payment-schedule-29949673-q8w2z", "ownerReferences": [ { "kind": "Job", "name": "payment-schedule-29949673" } ] },
+    "spec": { "containers": [ { "name": "job" } ] },
+    "status": { "phase": "Succeeded", "containerStatuses": [ { "name": "job", "ready": false, "restartCount": 0, "state": { "terminated": { "reason": "Completed", "exitCode": 0 } } } ] } },
+  { "metadata": { "namespace": "market", "name": "redis-0", "deletionTimestamp": "2026-12-11T00:00:00Z", "ownerReferences": [ { "kind": "StatefulSet", "name": "redis" } ] },
+    "spec": { "containers": [ { "name": "redis" } ] }, "status": { "phase": "Running" } },
+  { "metadata": { "namespace": "market", "name": "init-me", "creationTimestamp": "garbage" },
+    "spec": { "containers": [ { "name": "c" } ] },
+    "status": { "phase": "Pending", "initContainerStatuses": [ { "name": "i0", "state": { "terminated": { "exitCode": 0 } } }, { "name": "i1", "state": { "waiting": { "reason": "PodInitializing" } } } ] } },
+  { "metadata": { "namespace": "kube-system", "name": "kube-apiserver-master-1", "ownerReferences": [ { "kind": "Node", "name": "master-1" } ] },
+    "spec": { "containers": [ { "name": "kube-apiserver" } ] }, "status": { "phase": "Running", "containerStatuses": [ { "ready": true, "restartCount": 99999999999, "state": { "running": {} } } ] } },
+  { "metadata": { "namespace": "market", "name": "evil;rm -rf ~" }, "spec": { "containers": [ { "name": "x" } ] }, "status": { "phase": "Running" } },
+  { "metadata": { "namespace": "Bad NS", "name": "ok" }, "spec": {}, "status": {} },
+  { "metadata": { "namespace": "market", "name": "odd-container" }, "spec": { "containers": [ { "name": "x'y" }, { "name": "fine" } ] }, "status": { "phase": "Pending" } }
+] }"#;
+
+#[test]
+fn kube_pods_are_parsed() {
+    use crate::kube::{parse_pods, suggestions, Health};
+    let pods = parse_pods(PODS).unwrap();
+    let get = |n: &str| pods.iter().find(|p| p.name == n).unwrap_or_else(|| panic!("нет пода {n}"));
+    // поды с непригодными именами не попадают в список вовсе
+    assert!(!pods.iter().any(|p| p.name.contains(';') || p.ns.contains(' ')));
+    let app = get("shop-app-7d9f8c6b5-x2k4q");
+    assert_eq!((app.status.as_str(), app.ready, app.restarts, app.node.as_str()), ("Running", (2, 2), 3, "node-1"));
+    assert_eq!(app.containers, vec!["app", "nginx"]);
+    assert_eq!(app.family, "shop-app-*");
+    assert_eq!(app.health(), Health::Good);
+    assert_eq!(app.created, 1_796_904_000);
+    let q = get("shop-queue-5c4b-abcde");
+    assert_eq!((q.status.as_str(), q.health()), ("CrashLoopBackOff", Health::Bad));
+    assert_eq!(q.family, "shop-queue-*");
+    let job = get("payment-schedule-29949673-q8w2z");
+    assert_eq!((job.status.as_str(), job.health(), job.family.as_str()), ("Completed", Health::Done, "payment-schedule-*"));
+    assert_eq!(get("redis-0").status, "Terminating");
+    assert_eq!(get("redis-0").family, "redis-*");
+    let init = get("init-me");
+    assert_eq!((init.status.as_str(), init.health(), init.created), ("Init:1/2", Health::Wait, 0));
+    let api = get("kube-apiserver-master-1");
+    assert_eq!((api.family.as_str(), api.restarts), ("kube-apiserver-*", u32::MAX));
+    // контейнер с непригодным именем в меню не попадает
+    assert_eq!(get("odd-container").containers, vec!["fine"]);
+    let s = suggestions(&pods);
+    assert!(s.contains(&"shop-app-*".to_string()) && s.contains(&"payment-schedule-*".to_string()));
+    // мусор вместо ответа - понятная ошибка, а не паника
+    assert!(parse_pods("not json").is_err());
+    assert!(parse_pods("{\"items\": 5}").is_err());
+    assert!(parse_pods("[]").is_err());
+}
+
+#[test]
+fn kube_settings_are_checked() {
+    let key = std::env::temp_dir().join(format!("trc-kube-{}.yaml", std::process::id()));
+    std::fs::write(&key, "apiVersion: v1").unwrap();
+    let k = key.display().to_string().replace('\\', "/");
+    let c = load(&format!(
+        r#"{{ "machines": {{ "jump": {{ "host": "10.0.0.1", "user": "u" }}, "me": {{ "local": true }} }},
+        "clusters": {{
+          "staging": {{ "label": "Staging", "kubeconfig": "{k}", "via": "jump", "context": "admin@staging",
+                        "namespaces": {{ "market": ["shop-*", "shop-*", "BAD", "a;b"], "payments": [], "Bad NS": [], "web": "app-*, worker-*" }} }},
+          "all": {{ "kubeconfig": "{k}", "via": "me", "context": "a b" }},
+          "nofile": {{ "label": "x" }},
+          "bad name!": {{ "kubeconfig": "{k}" }}
+        }} }}"#
+    ));
+    let _ = std::fs::remove_file(&key);
+    assert_eq!(c.clusters.len(), 2, "{:?}", c.problems);
+    let s = &c.clusters[0];
+    assert_eq!((s.label.as_str(), s.via.as_str(), s.context.as_str()), ("Staging", "jump", "admin@staging"));
+    let only = s.only.as_ref().unwrap();
+    assert_eq!(only[0], ("market".to_string(), vec!["shop-*".to_string()]));
+    assert_eq!(only[1], ("payments".to_string(), vec![]));
+    assert_eq!(only[2], ("web".to_string(), vec!["app-*".to_string(), "worker-*".to_string()]));
+    assert_eq!(only.len(), 3);
+    // вход через этот компьютер невозможен, контекст с пробелом не принимается
+    let a = &c.clusters[1];
+    assert!(a.via.is_empty() && a.context.is_empty() && a.only.is_none());
+    let p = c.problems.join("\n");
+    for want in ["BAD", "a;b", "Bad NS", "via=me", "context", "nofile", "bad name!"] {
+        assert!(p.contains(want), "нет замечания про {want}:\n{p}");
+    }
+}
+
+#[test]
+fn kube_filters_and_menu() {
+    use crate::config::Cluster;
+    use crate::kube::{parse_pods, proxy_env, wanted};
+    let pods = parse_pods(PODS).unwrap();
+    let only = |list: &[(&str, &[&str])]| Cluster { id: "s".into(), label: "S".into(), kubeconfig: "k".into(), only: Some(list.iter().map(|(n, p)| (n.to_string(), p.iter().map(|x| x.to_string()).collect())).collect()), ..Default::default() };
+    let c = only(&[("market", &["shop-toolbox-*", "shop-queue-*"])]);
+    let names: Vec<&str> = pods.iter().filter(|p| wanted(&c, p)).map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["shop-queue-5c4b-abcde"]);
+    let c = only(&[("kube-system", &[])]);
+    assert_eq!(pods.iter().filter(|p| wanted(&c, p)).count(), 1);
+    assert!(pods.iter().all(|p| wanted(&Cluster::default(), p)));
+    // через машину: прокси задан и исключения пользователя убраны; напрямую - окружение не трогается
+    let (set, unset) = proxy_env(Some(41234));
+    assert!(set.iter().any(|(k, v)| *k == "HTTPS_PROXY" && v == "socks5://127.0.0.1:41234") && unset.contains(&"NO_PROXY") && unset.contains(&"no_proxy"));
+    assert_eq!(proxy_env(None), (vec![], vec![]));
+
+    let mut cfg = load(r#"{ "local": false }"#);
+    cfg.clusters.push(Cluster { id: "s".into(), label: "Staging".into(), kubeconfig: "k".into(), ..Default::default() });
+    let ks = vec![model::KState { answered: true, answer: Some(crate::kube::Answer { pods: pods.clone(), warnings: vec!["payments: нет прав".into()] }), last_ok: "12:00:00".into(), ..Default::default() }];
+    let mut text = String::new();
+    model::dump(&model::build_with(&cfg, &[], &ks, &[], &[], false), 0, &mut text);
+    assert!(text.contains("[Staging — 7 подов, с ошибкой: 1]"), "{text}");
+    assert!(text.contains("[market — 6 подов, с ошибкой: 1]"), "{text}");
+    assert!(text.contains("⚠ payments: нет прав"));
+    // журнал: у пода с двумя контейнерами - выбор контейнера, у пода с одним - сразу пункт
+    assert!(text.contains("<k:0:log:market:shop-app-7d9f8c6b5-x2k4q:nginx>"), "{text}");
+    assert!(text.contains("<k:0:log:market:shop-queue-5c4b-abcde:queue>"));
+    // пункты меню разбираются обратно ровно на шесть частей
+    for line in text.lines().filter(|l| l.contains("<k:")) {
+        let id = &line[line.find("<k:").unwrap() + 1..line.len() - 1];
+        assert_eq!(id.splitn(6, ':').count(), 6, "{id}");
+    }
+    let mut empty = String::new();
+    let failed = vec![model::KState { answered: true, error: "сервер API не отвечает".into(), ..Default::default() }];
+    model::dump(&model::build_with(&cfg, &[], &failed, &[], &[], false), 0, &mut empty);
+    assert!(empty.contains("⚠ сервер API не отвечает"));
+}
+
+#[test]
+fn kube_times_and_errors() {
+    use crate::kube::{age, explain, parse_namespaces, parse_time};
+    crate::lang::pin("ru");
+    assert_eq!(parse_time("1970-01-01T00:00:00Z"), 0);
+    assert_eq!(parse_time("2000-03-01T00:00:00Z"), 951_868_800);
+    assert_eq!(parse_time("2024-02-29T23:59:59Z"), 1_709_251_199);
+    assert_eq!(parse_time("2026-13-01T00:00:00Z"), 0);
+    assert_eq!(parse_time("garbage"), 0);
+    assert_eq!((age(100, 145), age(0, 5), age(0, 90000), age(1, 1 + 3 * 86400)), ("45s".to_string(), "?".to_string(), "?".to_string(), "3d".to_string()));
+    assert_eq!(parse_namespaces("namespace/default\nnamespace/kube-system\nnamespace/BAD x\njunk\n"), vec!["default", "kube-system"]);
+    assert!(explain("error: You must be logged in to the server (Unauthorized)").contains("учётные данные"));
+    assert!(explain("Error from server (Forbidden): pods is forbidden: User \"x\" cannot list").starts_with("нет прав"));
+    assert!(explain("Unable to connect to the server: dial tcp 10.0.0.1:6443: i/o timeout").contains("не отвечает"));
+    assert!(explain("error: context \"x\" does not exist").contains("контекст"));
+    assert!(explain("proxyconnect tcp: socks connect tcp 127.0.0.1:1->10.0.0.1:6443: unknown error host unreachable").contains("через машину"));
+}
+
+#[test]
+fn kube_review_fixes() {
+    use crate::kube::{clean_text, parse_pods};
+    // «родной» sidecar не держит под в Init, неготовый под с законченным контейнером - NotReady,
+    // удаляемый, но уже завершённый под - не Terminating
+    let pods = parse_pods(r#"{ "items": [
+      { "metadata": { "namespace": "a", "name": "with-sidecar" },
+        "spec": { "initContainers": [ { "name": "proxy", "restartPolicy": "Always" } ], "containers": [ { "name": "app" } ] },
+        "status": { "phase": "Running", "initContainerStatuses": [ { "name": "proxy", "started": true, "ready": true, "state": { "running": {} } } ],
+                    "containerStatuses": [ { "name": "app", "ready": true, "state": { "running": {} } } ] } },
+      { "metadata": { "namespace": "a", "name": "not-ready" }, "spec": { "containers": [ { "name": "a" }, { "name": "b" } ] },
+        "status": { "phase": "Running", "conditions": [ { "type": "Ready", "status": "False" } ],
+                    "containerStatuses": [ { "name": "a", "ready": true, "state": { "running": {} } }, { "name": "b", "state": { "terminated": { "reason": "Completed", "exitCode": 0 } } } ] } },
+      { "metadata": { "namespace": "a", "name": "done-deleting", "deletionTimestamp": "2026-12-11T00:00:00Z" }, "spec": { "containers": [ { "name": "a" } ] },
+        "status": { "phase": "Succeeded", "containerStatuses": [ { "name": "a", "state": { "terminated": { "reason": "Completed", "exitCode": 0 } } } ] } },
+      { "metadata": { "namespace": "a", "name": "spoof" }, "spec": { "containers": [ { "name": "a" } ] },
+        "status": { "phase": "Pending", "reason": "Ok\u202egnp.exe\u0007" } }
+    ] }"#).unwrap();
+    let st = |n: &str| pods.iter().find(|p| p.name == n).unwrap().status.clone();
+    assert_eq!(st("with-sidecar"), "Running");
+    assert_eq!(st("not-ready"), "NotReady");
+    assert_eq!(st("done-deleting"), "Completed");
+    assert_eq!(st("spoof"), "Okgnp.exe");
+    assert_eq!(clean_text("a\u{200f}b\u{2066}c\td", 10), "abcd");
+    // kubeconfig - только файл этого компьютера с полным путём
+    let c = load(r#"{ "clusters": { "unc": { "kubeconfig": "\\\\evil\\share\\kc.yaml" }, "fwd": { "kubeconfig": "//evil/share/kc.yaml" }, "rel": { "kubeconfig": "kc.yaml" } } }"#);
+    assert!(c.clusters.is_empty(), "{:?}", c.clusters);
+    assert_eq!(c.problems.iter().filter(|p| p.contains("сетевая папка")).count(), 3, "{:?}", c.problems);
+    // непонятный namespaces - не показывать ничего, а не всё
+    let k = std::env::temp_dir().join("trc-k.yaml").display().to_string().replace('\\', "/");
+    let c = load(&format!(r#"{{ "clusters": {{ "x": {{ "kubeconfig": "{k}", "namespaces": ["market"] }} }} }}"#));
+    assert_eq!(c.clusters[0].only, Some(vec![]));
+}

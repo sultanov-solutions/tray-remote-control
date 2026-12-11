@@ -43,3 +43,6 @@ if [ "$WHAT" = "windows" ]; then
     $SSH "docker exec RUST_BUILDER sh -c 'cat /usr/local/cargo/registry/src/*/webview2-com-sys-*/x64/WebView2Loader.dll'" > dist/WebView2Loader.dll
     ls -l dist/WebView2Loader.dll
 fi
+
+# kubectl for the Kubernetes clusters: the pinned version, checked by its SHA-256
+bash packaging/fetch-kubectl.sh "$([ "$WHAT" = windows ] && echo windows || echo linux)" amd64 dist

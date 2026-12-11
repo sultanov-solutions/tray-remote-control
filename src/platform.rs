@@ -46,26 +46,61 @@ pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
 // ---------------------------------------------------------------- терминал
 
 /// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.
+pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
+    terminal_env(title, args, &[], &[])
+}
+
+/// Аргументы команды с переменными окружения впереди: `env -u ИМЯ ИМЯ=значение программа …`. Окно
+/// терминала на macOS и Linux запускает команду своей оболочкой, а не нашим процессом, поэтому
+/// окружение передаётся так.
+#[cfg(unix)]
+fn with_env(args: &[String], set: &[(&str, String)], unset: &[&str]) -> Vec<String> {
+    if set.is_empty() && unset.is_empty() {
+        return args.to_vec();
+    }
+    let mut a = vec!["env".to_string()];
+    for k in unset {
+        a.push("-u".into());
+        a.push(k.to_string());
+    }
+    for (k, v) in set {
+        a.push(format!("{k}={v}"));
+    }
+    a.extend(args.iter().cloned());
+    a
+}
+
+/// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.
 /// `args` - программа и её аргументы; ничего из них не проходит через оболочку этого компьютера,
 /// кроме Windows, где строка собирается для cmd.exe и каждый аргумент берётся в кавычки.
+/// `set` и `unset` - переменные окружения команды.
 #[cfg(windows)]
-pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
+pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     // аргументы проверены при загрузке настроек: кавычек и знаков процента в них нет
     let line: String = args.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
     // cmd /k оставляет окно открытым; CREATE_NEW_CONSOLE даёт программе без консоли своё окно
-    Command::new("cmd.exe").raw_arg(format!("/k \"title {title} & {line}\"")).creation_flags(0x0000_0010).spawn().map(|_| ())
+    let mut cmd = Command::new("cmd.exe");
+    for k in unset {
+        cmd.env_remove(k);
+    }
+    for (k, v) in set {
+        cmd.env(k, v);
+    }
+    cmd.raw_arg(format!("/k \"title {title} & {line}\"")).creation_flags(0x0000_0010).spawn().map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
-pub fn terminal(_title: &str, args: &[String]) -> std::io::Result<()> {
+pub fn terminal_env(_title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
+    let args = with_env(args, set, unset);
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
     let script = "on run argv\ntell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run";
     Command::new("osascript").args(["-e", script, &quoted]).spawn().map(|_| ())
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
+pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
+    let args = with_env(args, set, unset);
     // после команды - обычная оболочка, чтобы окно не закрылось вместе с ошибкой
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
     let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");

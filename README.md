@@ -27,6 +27,11 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, Tray
 - **Console** in the file window: your own shell on the machine, with your .bashrc/.zshrc,
   aliases and history, in a real terminal under the file list or filling the window; it and the
   file list follow each other from folder to folder.
+- **Kubernetes clusters**: pods of a cluster right in the tray menu, grouped by namespace, with
+  their state, readiness, restarts and age, and live logs of any container. Show all pods or
+  only chosen namespaces and pod name filters such as `my-app-*` (pod names change with every
+  deploy, filters do not). A cluster can be reached through one of your machines (for example
+  one inside a VPN). kubectl ships with the program; your kubeconfig is only read.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
 - **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
   window and lets `sudo` ask for it — the app never sees or stores the password.
@@ -181,6 +186,39 @@ off would lock you out — the confirmation says so explicitly.
 | `requires` | services that must be on, otherwise the entry is greyed out |
 | `browser`, `profile` | optional: a specific browser executable / profile directory name |
 
+### Kubernetes cluster
+
+Clusters live under `"clusters"`, next to `"machines"`:
+
+```jsonc
+"clusters": {
+  "staging": {
+    "label": "Staging",
+    "kubeconfig": "C:/Users/me/.kube/staging.yaml",
+    "via": "dev",                                   // optional: reach the API through this machine
+    "namespaces": {                                 // optional: without it, all pods are shown
+      "market":   ["my-market-*", "my-market-toolbox-*"],
+      "payments": []                                // empty list - every pod of the namespace
+    }
+  }
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `kubeconfig` | full path to the kubeconfig file; the program only reads it |
+| `context` | context from the file; empty - the file's current context |
+| `via` | a machine to reach the cluster through: Tray Remote Control opens `ssh -D` to it and points kubectl at that SOCKS proxy, nothing is installed on the machine |
+| `namespaces` | namespaces to show, each with pod name filters (`*` matches anything) |
+
+The settings window lists the namespaces of the cluster (*Test connection*) and suggests filters
+from the pods that run now: `my-market-app-7d9f8-x2k4q` becomes `my-market-app-*`. Clusters send
+no notifications: pods come and go with every deploy.
+
+The bundled kubectl is a pinned release (see [packaging/kubectl.sha256](packaging/kubectl.sha256)),
+checked by its SHA-256 when the release is built; it uses a cache folder of its own and leaves
+`~/.kube` alone.
+
 ## Build
 
 ```sh
@@ -200,7 +238,11 @@ packaging/macos/bundle.sh target/release 0.1.0 dist     # dist/Tray Remote Contr
 ```sh
 cargo test                      # config validation, answer parsing, menu logic
 tray-remote-control --selftest tray-remote-control.json saved-answer.txt   # dumps the menu as text, no window, no network
+tray-remote-control-settings --kube-check tray-remote-control.json staging report.txt  # read-only check of a cluster
 ```
+
+`build.sh` and the release workflow put the pinned kubectl next to the program
+(`packaging/fetch-kubectl.sh`).
 
 ## Status
 

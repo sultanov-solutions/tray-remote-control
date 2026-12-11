@@ -77,6 +77,21 @@
   #ask .box { background: var(--pop); border: 1px solid #3a3d44; border-radius: 10px; padding: 22px 24px 18px; max-width: 520px; min-width: 320px; }
   #ask .text { white-space: pre-wrap; line-height: 19px; user-select: text; max-height: 50vh; overflow-y: auto; }
   #ask .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+  /* кластеры: проверка подключения, пространства имён и фильтры подов */
+  .ktest { display: flex; align-items: center; gap: 14px; }
+  .kres { color: var(--muted); font-size: 12px; line-height: 17px; user-select: text; }
+  .kres.ok { color: #7cc48a; } .kres.bad { color: var(--danger); }
+  .nslist { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow-y: auto; }
+  .ns { padding: 6px 0; border-bottom: 1px solid var(--line); } .ns:last-child { border-bottom: 0; }
+  .ns .check { margin: 2px 0; }
+  .ns .pats { margin: 6px 0 4px 28px; }
+  .ns .pats input { height: 32px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; align-items: center; }
+  .chip { border: 1px solid var(--border); border-radius: 12px; padding: 2px 9px; font-size: 11.5px; color: #c8ccd4; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); color: var(--ink); }
+  .link { color: var(--accent); cursor: pointer; font-size: 12px; } .link:hover { color: var(--accent-hover); }
+  .addns { display: flex; gap: 8px; margin-top: 10px; } .addns input { flex: 1; height: 32px; } .addns button { height: 32px; }
 </style>
 </head>
 <body>
@@ -123,8 +138,12 @@ function mock(cmd) {
       commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
-    db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } } }) };
+    db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } },
+    clusters: { staging: { label: "Staging", kubeconfig: "C:/Users/me/staging.yaml", via: "dev", namespaces: { market: ["shop-*"], payments: [] } } } }) };
   if (cmd === "check") return { problems: [] };
+  if (cmd === "kube_contexts") return { contexts: ["staging-admin@staging", "prod-viewer@prod"], current: "staging-admin@staging" };
+  if (cmd === "kube_scan") return { namespaces: ["default", "kube-system", "market", "payments"] };
+  if (cmd === "kube_suggest") return { suggest: ["shop-app-*", "shop-queue-*", "shop-toolbox-*"], pods: [] };
   if (cmd === "pick") return { path: "" };
   return {};
 }
@@ -177,6 +196,8 @@ function renderSide() {
   item(tx("Общие", "General"), "", "", { kind: "general" });
   section(tx("Ключи SSH", "SSH keys"), addKey, tx("Добавить ключ", "Add key"));
   for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
+  section(tx("Кластеры Kubernetes", "Kubernetes clusters"), addCluster, tx("Добавить кластер", "Add cluster"));
+  for (const [name, k] of Object.entries(obj(root, "clusters"))) if (typeof k === "object" && k !== null) item(titleOf(name, k), "", "", { kind: "cluster", name });
   section(tx("Машины", "Machines"), addMachine, tx("Добавить машину", "Add machine"));
   for (const [name, m] of Object.entries(obj(root, "machines"))) {
     if (typeof m !== "object" || m === null) continue;
@@ -258,6 +279,8 @@ function rowName(map, text) {
       if (sel.kind === "key" && m.identity === old) m.identity = n;
       if (sel.kind === "machine" && m.jump === old) m.jump = n;
     }
+    if (sel.kind === "machine") for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === old) k.via = n;
+    if (sel.kind === "cluster" && kubeCache[old]) { kubeCache[n] = kubeCache[old]; delete kubeCache[old]; }
     if (sel.kind === "machine" && open.delete(old)) open.add(n);
     if (sel.kind === "service")
       for (const t of Object.values(machines[sel.machine].tunnels || {})) { const r = requiresOf(t); if (r.includes(old)) t.requires = r.map(x => x === old ? n : x); }
@@ -284,6 +307,8 @@ function renderForm() {
       tx("Чем открывать файл настроек из меню значка, например Sublime Text или VS Code. Пусто - редактор системы.", "What opens the settings file from the tray menu, for example Sublime Text or VS Code. Empty - the system editor."), true);
     cell(null, check(tx("Показывать в меню этот компьютер", "Show this computer in the menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
       tx("Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", "This computer is in the menu even without an entry in the settings: system information and Docker containers, if docker is installed. To rename or configure it, add a machine and tick \u201cThis is this computer\u201d."), true);
+  } else if (sel.kind === "cluster") {
+    renderCluster();
   } else if (sel.kind === "key") {
     head(sel.name, tx("Ключ SSH", "SSH key"), true);
     rowName(keys, tx("По этому имени на ключ ссылаются машины.", "Machines refer to the key by this name."));
@@ -354,8 +379,112 @@ function renderForm() {
   }
 }
 
+// ---------------------------------------------------------------- кластеры
+// что окно уже узнало у кластера: контексты kubeconfig, пространства имён, подсказки фильтров
+const kubeCache = Object.create(null);
+const kc = name => kubeCache[name] || (kubeCache[name] = { suggest: Object.create(null) });
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const patsOf = v => Array.isArray(v) ? v.map(str).filter(Boolean) : typeof v === "string" ? v.split(/[\s,]+/).filter(Boolean) : [];
+const nsOk = s => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s);
+const patOk = s => /^[a-z0-9.*-]{1,253}$/.test(s);
+
+function renderCluster() {
+  const clusters = obj(root, "clusters"), machines = obj(root, "machines"), d = clusters[sel.name], name = sel.name, cache = kc(name);
+  head(titleOf(name, d), tx("Кластер Kubernetes", "Kubernetes cluster"), true);
+  rowName(clusters, tx("Короткое обозначение латиницей.", "A short identifier in Latin letters."));
+  rowLabel(d);
+  rowFile(tx("Файл kubeconfig", "kubeconfig file"), () => str(d.kubeconfig), v => { set(d, "kubeconfig", v); cache.ctxFor = null; },
+    tx("Файл доступа к кластеру. Программа его только читает: не копирует и не меняет.", "The cluster access file. The program only reads it: it neither copies nor changes it."), false);
+  const ctx = el("select");
+  const fillCtx = () => {
+    const cur = str(d.context); ctx.textContent = "";
+    const list = [["", cache.current ? tx("как в файле: ", "as in the file: ") + cache.current : tx("как в файле", "as in the file")]].concat((cache.contexts || []).map(c => [c, c]));
+    if (cur && !list.some(o => o[0] === cur)) list.push([cur, cur]);
+    for (const [v, t] of list) ctx.append(el("option", { value: v, textContent: t, selected: v === cur }));
+  };
+  ctx.onchange = () => set(d, "context", ctx.value);
+  fillCtx();
+  cell(tx("Контекст", "Context"), ctx, tx("Какой контекст из kubeconfig использовать. Обычно в файле один.", "Which context of the kubeconfig to use. Usually the file has one."));
+  if (str(d.kubeconfig) && cache.ctxFor !== str(d.kubeconfig)) {
+    cache.ctxFor = str(d.kubeconfig);
+    call("kube_contexts", { kubeconfig: str(d.kubeconfig) }).then(r => { if (r && !r.error) { cache.contexts = r.contexts || []; cache.current = r.current || ""; } if (sel.kind === "cluster" && sel.name === name) fillCtx(); });
+  }
+  rowPick(tx("Подключаться через", "Connect via"), [["", tx("напрямую", "directly")]].concat(Object.keys(machines).filter(k => machines[k] && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
+    () => str(d.via), v => set(d, "via", v), tx("Машина, через которую идёт вход в кластер, если этот компьютер сам до него не достаёт: например, она в VPN.", "The machine to reach the cluster through if this computer cannot reach it directly: for example, it is in the VPN."));
+  form.append(el("div"));
+  const res = el("div", { className: "kres" + (cache.scanBad ? " bad" : cache.scanText ? " ok" : ""), textContent: cache.scanText || "" });
+  const b = el("button", { className: "outline", textContent: tx("Проверить подключение", "Test connection") });
+  b.onclick = () => scan(name, res, b);
+  cell(null, el("div", { className: "ktest" }, b, res), tx("Программа спросит у кластера список пространств имён - только чтение. Несохранённые изменения тоже учитываются.", "The program asks the cluster for its namespaces - read only. Unsaved changes are taken into account too."), true);
+  const all = !(d.namespaces && typeof d.namespaces === "object" && !Array.isArray(d.namespaces));
+  cell(null, check(tx("Показывать все поды", "Show all pods"), all, v => { if (v) delete d.namespaces; else d.namespaces = {}; renderForm(); }),
+    tx("Снимите галочку, чтобы выбрать пространства имён и задать фильтры имён подов.", "Untick to choose namespaces and set pod name filters."), true);
+  if (!all) renderNamespaces(d, name);
+}
+
+async function scan(name, res, b) {
+  const cache = kc(name);
+  b.disabled = true; res.className = "kres"; res.textContent = tx("Проверяю…", "Checking…");
+  const r = await call("kube_scan", { text: write(), id: name });
+  b.disabled = false;
+  if (kubeCache[name] !== cache || !(name in obj(root, "clusters"))) return;      // кластер переименовали или удалили, пока шёл ответ
+  if (r.error) { cache.scanBad = true; cache.scanText = tx("Нет подключения: ", "No connection: ") + r.error; }
+  else {
+    cache.scanBad = false; cache.namespaces = r.namespaces || []; cache.denied = r.denied || "";
+    cache.scanText = r.denied ? tx("Подключение есть. ", "Connected. ") + r.denied : tx("Подключение есть, пространств имён: ", "Connected, namespaces: ") + cache.namespaces.length;
+  }
+  if (sel.kind === "cluster" && sel.name === name) renderForm();
+}
+
+function renderNamespaces(d, name) {
+  const cache = kc(name), chosen = d.namespaces;
+  const names = Object.keys(chosen).concat((cache.namespaces || []).filter(n => !has(chosen, n)));
+  const box = el("div", { className: "nslist" });
+  if (!names.length) box.append(el("div", { className: "none", textContent: tx("Нажмите «Проверить подключение», чтобы получить список, или впишите пространство имён ниже.", "Press \u201cTest connection\u201d to get the list, or type a namespace below.") }));
+  for (const ns of names) {
+    const row = el("div", { className: "ns" });
+    row.append(check(ns, has(chosen, ns), on => { if (on) chosen[ns] = []; else delete chosen[ns]; renderForm(); }));
+    if (has(chosen, ns)) {
+      const pats = el("div", { className: "pats" });
+      const inp = el("input", { type: "text", value: patsOf(chosen[ns]).join(", "), spellcheck: false, placeholder: tx("все поды; или фильтры через запятую: app-*, worker-*", "all pods; or filters separated by commas: app-*, worker-*") });
+      inp.oninput = () => { const list = inp.value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean); chosen[ns] = list; const bad = list.filter(p => !patOk(p)); help(bad.length ? tx("Недопустимый фильтр: ", "Invalid filter: ") + bad.join(", ") + tx(" - строчные латинские буквы, цифры, точка, дефис и *", " - lowercase Latin letters, digits, dot, hyphen and *") : "", bad.length > 0); };
+      hint(inp, tx("Какие поды показывать: имя целиком или со звёздочкой, например shop-* или shop-toolbox-*. Пусто - все поды пространства имён.", "Which pods to show: a full name or one with a star, for example shop-* or shop-toolbox-*. Empty - all pods of the namespace."));
+      pats.append(inp);
+      const chips = el("div", { className: "chips" });
+      const sug = cache.suggest[ns];
+      if (sug && sug.error) chips.append(el("span", { className: "none", textContent: sug.error }));
+      else if (sug) {
+        if (!sug.list.length) chips.append(el("span", { className: "none", textContent: tx("подов нет", "no pods") }));
+        for (const p of sug.list) {
+          const c = el("span", { className: "chip", textContent: p });
+          c.onclick = () => { const list = patsOf(chosen[ns]); if (!list.includes(p)) list.push(p); chosen[ns] = list; renderForm(); };
+          chips.append(c);
+        }
+      } else {
+        const l = el("span", { className: "link", textContent: tx("Подсказать фильтры по подам", "Suggest filters from the pods") });
+        l.onclick = async () => { l.textContent = tx("Спрашиваю кластер…", "Asking the cluster…"); const r = await call("kube_suggest", { text: write(), id: name, ns }); if (kubeCache[name] !== cache || !(name in obj(root, "clusters"))) return; cache.suggest[ns] = r.error ? { error: r.error } : { list: r.suggest || [] }; if (sel.kind === "cluster" && sel.name === name) renderForm(); };
+        chips.append(l);
+      }
+      pats.append(chips);
+      row.append(pats);
+    }
+    box.append(row);
+  }
+  const add = el("input", { type: "text", spellcheck: false, placeholder: tx("пространство имён", "namespace") });
+  const addB = el("button", { className: "outline", textContent: tx("Добавить", "Add") });
+  addB.onclick = () => { const n = add.value.trim().toLowerCase(); if (!nsOk(n)) return help(tx("Пространство имён: строчные латинские буквы, цифры и дефис", "Namespace: lowercase Latin letters, digits and hyphen"), true); if (!has(chosen, n)) chosen[n] = []; renderForm(); };
+  add.onkeydown = e => { if (e.key === "Enter") addB.click(); };
+  box.append(el("div", { className: "addns" }, add, addB));
+  cell(tx("Пространства имён и фильтры подов", "Namespaces and pod filters"), box, cache.denied || tx("Отмеченные пространства имён видны в меню значка; у каждого можно оставить все поды или задать фильтры имён.", "Ticked namespaces are shown in the tray menu; each can show all pods or only those matching name filters."), true);
+}
+
 // ---------------------------------------------------------------- добавить и удалить
 function freeName(map, stem) { for (let i = 1; ; i++) if (!(stem + i in map)) return stem + i; }
+function addCluster() {
+  const clusters = obj(root, "clusters"), name = freeName(clusters, "cluster");
+  clusters[name] = { label: tx("Новый кластер", "New cluster"), kubeconfig: "" };
+  select({ kind: "cluster", name });
+}
 function addMachine() {
   const machines = obj(root, "machines"), name = freeName(machines, "machine");
   machines[name] = { label: tx("Новая машина", "New machine"), host: "", user: "" };
@@ -383,11 +512,12 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
   });
 }
 async function removeSelected() {
-  const what = LANG === "en" ? { machine: "machine", service: "service", tunnel: "tunnel", command: "command", key: "key" }[sel.kind] : { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ" }[sel.kind];
+  const what = LANG === "en" ? { machine: "machine", service: "service", tunnel: "tunnel", command: "command", key: "key", cluster: "cluster" }[sel.kind] : { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ", cluster: "кластер" }[sel.kind];
   if (!what || !await ask(tx("Удалить " + what + " «" + sel.name + "»?", "Delete " + what + " \u201c" + sel.name + "\u201d?"), [[tx("Нет", "No"), "outline", false], [tx("Удалить", "Delete"), "primary", true]])) return;
   const machines = obj(root, "machines");
   if (sel.kind === "key") delete obj(root, "keys")[sel.name];
-  else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); }
+  else if (sel.kind === "cluster") { delete obj(root, "clusters")[sel.name]; delete kubeCache[sel.name]; }
+  else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === sel.name) delete k.via; }
   else delete machines[sel.machine][sel.kind + "s"][sel.name];
   select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
 }
@@ -398,9 +528,9 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
-const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "keys", "machines"];
-const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "services", "commands", "tunnels"];
-const MAPS = ["keys", "machines", "services", "commands", "tunnels"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "keys", "machines", "clusters"];
+const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "namespaces", "services", "commands", "tunnels"];
+const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
 function members(items, depth, mode) {
@@ -490,6 +620,7 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   if (want === "machine" && first) sel = { kind: "machine", name: first };
   if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
   if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
+  if (want === "cluster") { const n = Object.keys(obj(root, "clusters"))[0]; if (n) sel = { kind: "cluster", name: n }; }
   renderSide(); renderForm();
   if (want === "machine") help(tx("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.", "Address or name. If you log in through another machine - as that machine sees it."));
   savedText = write();

@@ -122,15 +122,29 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
 /// буфере. Не падает.
 pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration) -> Output {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = match quiet(&mut cmd).spawn() {
+    cmd.args(args);
+    quiet(&mut cmd);
+    run_command(cmd, timeout)
+}
+
+/// То же для готовой команды (например, с переменными окружения).
+pub fn run_command(cmd: Command, timeout: Duration) -> Output {
+    run_limited(cmd, timeout, usize::MAX)
+}
+
+/// То же, но из вывода берётся не больше `limit` байт и ещё один: по нему видно, что ответ больше
+/// предела. Остальное вычитывается впустую, чтобы программа не встала на полном канале.
+pub fn run_limited(mut cmd: Command, timeout: Duration, limit: usize) -> Output {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return Output { code: -1, out: String::new(), err: tr!("не удалось запустить {}: {e}", "failed to start {}: {e}", program.display()) },
+        Err(e) => return Output { code: -1, out: String::new(), err: tr!("не удалось запустить {}: {e}", "failed to start {}: {e}", std::path::Path::new(cmd.get_program()).display()) },
     };
     let read = |mut pipe: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
-            let _ = pipe.read_to_end(&mut buf);
+            let _ = (&mut pipe).take(limit.saturating_add(1) as u64).read_to_end(&mut buf);
+            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
             String::from_utf8_lossy(&buf).into_owned()
         })
     };

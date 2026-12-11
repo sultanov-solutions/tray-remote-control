@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Kubernetes clusters in the tray menu: pods by namespace with state, readiness, restarts and
+  age, and live logs of any container (`kubectl logs -f` in a terminal). All pods, or chosen
+  namespaces with pod name filters (`my-app-*`) that survive redeploys; the settings window
+  lists the namespaces (*Test connection*) and suggests filters from the running pods. A cluster
+  can be reached through one of the machines (`"via"`: an `ssh -D` SOCKS proxy, nothing installed
+  there). kubectl ships with the program as a pinned release checked by its SHA-256; the
+  kubeconfig is only read, and kubectl keeps its cache in the program's own folder. Clusters send
+  no notifications.
 - File window: a console - your own shell on the machine (bash, zsh, fish... with your startup
   files, aliases and history) in a real terminal under the file list, or filling the window
   (Ctrl+O; full-screen programs like vim, htop, mc expand it by themselves). The console and the

@@ -18,6 +18,8 @@ APP="$OUT/Tray Remote Control.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/tray-remote-control" "$BIN/tray-remote-control-settings" "$APP/Contents/MacOS/"
+# kubectl for the Kubernetes clusters lives next to the program (packaging/fetch-kubectl.sh)
+if [ -f "$BIN/kubectl" ]; then cp "$BIN/kubectl" "$APP/Contents/MacOS/"; fi
 chmod 755 "$APP/Contents/MacOS/"*
 sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 

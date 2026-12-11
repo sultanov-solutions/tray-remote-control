@@ -50,7 +50,14 @@ jobs:
           dir="tray-remote-control-${GITHUB_REF_NAME}-${{ matrix.name }}"
           mkdir "$dir"
           bin="target/${{ matrix.target }}/release"
-          cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md config.example.json "$dir/"
+          # kubectl for the Kubernetes clusters: the pinned version, checked by its SHA-256
+          case "${{ matrix.target }}" in
+            *windows*) bash packaging/fetch-kubectl.sh windows amd64 "$bin"; cp "$bin/kubectl.exe" "$dir/" ;;
+            *linux*) bash packaging/fetch-kubectl.sh linux amd64 "$bin"; cp "$bin/kubectl" "$dir/" ;;
+            aarch64-apple-darwin) bash packaging/fetch-kubectl.sh darwin arm64 "$bin" ;;
+            *apple*) bash packaging/fetch-kubectl.sh darwin amd64 "$bin" ;;
+          esac
+          cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md vendor/LICENSE-kubectl config.example.json "$dir/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$dir.zip" "$dir" > /dev/null
           elif [ "${{ runner.os }}" = "macOS" ]; then
