@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- File window: a console - your own shell on the machine (bash, zsh, fish... with your startup
+  files, aliases and history) in a real terminal under the file list, or filling the window
+  (Ctrl+O; full-screen programs like vim, htop, mc expand it by themselves). The console and the
+  file list follow each other from folder to folder; Ctrl+Enter puts the selected names on the
+  command line. Runs the system ssh inside a local pseudo-terminal (ConPTY on Windows) and draws
+  with xterm.js; nothing is installed on the machine.
 - The settings window stays open after *Save*: the tray picks up the saved file by itself
   within a few seconds (it now notices any change of the settings file, also edits made in an
   editor). Closing the window with unsaved changes asks first; Ctrl+S saves. Machines whose

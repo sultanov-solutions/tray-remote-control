@@ -1,5 +1,8 @@
 # Vendored code
 
+`../ui/vendor/` holds [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0 and its fit addon 0.11.0
+(MIT, licence texts next to them), built into the file window's console.
+
 `drag/` is the [drag](https://crates.io/crates/drag) crate 2.1.1 by CrabNebula Ltd.
 (<https://github.com/crabnebula-dev/drag-rs>), licensed MIT OR Apache-2.0 - the licence texts are
 in that folder. It starts a native drag of files out of a window.

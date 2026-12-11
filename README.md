@@ -24,6 +24,9 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, Tray
   and send the changes back (automatically, if you like), download, upload, rename, delete;
   drag files and whole folders out of the window or drop them into it. A container's mounted folders
   are one click away. Everything goes through the same SSH - no drivers, no extra programs.
+- **Console** in the file window: your own shell on the machine, with your .bashrc/.zshrc,
+  aliases and history, in a real terminal under the file list or filling the window; it and the
+  file list follow each other from folder to folder.
 - **Jump hosts**: reach machines your computer cannot see directly through one that can.
 - **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
   window and lets `sudo` ask for it — the app never sees or stores the password.

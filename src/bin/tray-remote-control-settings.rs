@@ -14,6 +14,8 @@ mod lang;
 mod config;
 #[path = "../files.rs"]
 mod files;
+#[path = "../term.rs"]
+mod term;
 #[path = "../files_window.rs"]
 mod files_window;
 #[path = "../platform.rs"]
@@ -194,8 +196,112 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
     }
 }
 
+/// Проверка консоли без окна: сессия оболочки на машине, метки папки и конца команды, ввод, Ctrl+C.
+fn term_check(ssh_cfg: &str, alias: &str, report: &str) -> i32 {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let out = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let mut log = Vec::new();
+    let mut t = match term::Term::start(Path::new(ssh_cfg), alias, "/tmp", &term::new_token(), 100, 30, || {}) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = std::fs::write(report, format!("ОШИБКА запуска: {e}"));
+            return 1;
+        }
+    };
+    let text = |o: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&o.lock().unwrap()).into_owned();
+    // ждать, пока после отметки `from` в выводе появится `needle`; на запрос положения курсора отвечать, как терминал
+    let mut answered = 0usize;
+    let mut wait = |t: &mut term::Term, from: usize, needle: &str, secs: u64| -> Option<String> {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(secs) {
+            loop {
+                let (c, _) = t.take();
+                if c.is_empty() {
+                    break;
+                }
+                out.lock().unwrap().extend_from_slice(&c);
+            }
+            let all = text(&out);
+            let asks = all.matches("\x1b[6n").count();
+            while answered < asks {
+                t.input(b"\x1b[1;1R");
+                answered += 1;
+            }
+            if let Some(rest) = all.get(from..) {
+                if rest.contains(needle) {
+                    return Some(rest.to_string());
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    };
+    let len = |o: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&o.lock().unwrap()).len();
+    let mut ok = true;
+    let mut step = |name: &str, good: bool, note: String| {
+        ok &= good;
+        log.push(format!("{name}: {} {note}", if good { "ок" } else { "ОШИБКА" }));
+    };
+
+    let r = wait(&mut t, 0, "\x1b]133;D;", 25);
+    step("приглашение с меткой", r.is_some(), String::new());
+    let cwd = r.as_deref().and_then(|x| x.split("\x1b]7;file://").nth(1)).map(|x| x.split('\x07').next().unwrap_or("").to_string()).unwrap_or_default();
+    step("папка при входе", cwd.ends_with("/tmp"), cwd.clone());
+
+    let m = len(&out);
+    t.input(b"cd /etc\r");
+    step("cd меняет метку папки", wait(&mut t, m, "file://localhost/etc\x07", 10).is_some(), String::new());
+
+    let m = len(&out);
+    t.input(b"printf 'TRC-%s\\n' \"$((6*7))\"\r");
+    let r = wait(&mut t, m, "\x1b]133;D;0", 10);
+    step("команда и код 0", r.as_deref().map(|x| x.contains("TRC-42")).unwrap_or(false), String::new());
+
+    let m = len(&out);
+    t.input(b"false\r");
+    step("код ошибки", wait(&mut t, m, "\x1b]133;D;1", 10).is_some(), String::new());
+
+    let m = len(&out);
+    t.input(b"read x; echo got:$x\r");
+    std::thread::sleep(Duration::from_millis(700));
+    t.input(b"hello\r");
+    step("ввод в работающую команду", wait(&mut t, m, "got:hello", 10).is_some(), String::new());
+
+    let m = len(&out);
+    t.input(b"sleep 30\r");
+    std::thread::sleep(Duration::from_millis(1200));
+    t.input(b"\x03");
+    step("Ctrl+C прерывает", wait(&mut t, m, "\x1b]133;D;130", 8).is_some(), String::new());
+
+    let m = len(&out);
+    t.input(b"echo TRC-SH=$(basename \"$SHELL\"); type ll >/dev/null 2>&1 && echo TRC-HAS=ll\r");
+    let r = wait(&mut t, m, "\x1b]133;D;", 10).unwrap_or_default();
+    let shell = r.split("TRC-SH=").nth(2).or_else(|| r.split("TRC-SH=").nth(1)).map(|x| x.split(['\r', '\n']).next().unwrap_or("").to_string()).unwrap_or_default();
+    let ll = if r.matches("TRC-HAS=ll").count() > 1 { ", псевдоним ll из начальных файлов есть" } else { ", псевдонима ll нет" };
+    step("оболочка пользователя", !shell.is_empty(), format!("{shell}{ll}"));
+
+    t.resize(120, 40);
+    std::thread::sleep(Duration::from_millis(500));
+    let m = len(&out);
+    t.input(b"stty size\r");
+    step("новый размер окна", wait(&mut t, m, "40 120", 10).is_some(), String::new());
+
+    let m = len(&out);
+    t.input(b"n=0; for f in /tmp/tmp.* /tmp/trc-rc.*; do [ -f \"$f\" ] && grep -q __trc_done \"$f\" 2>/dev/null && n=$((n+1)); done; echo TRC-LEFT=$n.\r");
+    step("временный файл начального чтения убран", wait(&mut t, m, "TRC-LEFT=0.", 10).is_some(), String::new());
+
+    t.input(b"exit\r");
+    std::thread::sleep(Duration::from_millis(1500));
+    let _ = std::fs::write(report, log.join("\n") + "\n");
+    std::process::exit(if ok { 0 } else { 2 });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() == 5 && args[1] == "--term-check" {
+        std::process::exit(term_check(&args[2], &args[3], &args[4]));
+    }
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }

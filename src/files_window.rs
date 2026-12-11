@@ -6,7 +6,7 @@
 // не замирало; окна выбора файлов открываются из главного потока, как того требуют системы.
 
 use crate::files::{self, Remote};
-use crate::{config, platform, ssh};
+use crate::{config, platform, ssh, term};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,10 @@ use tao::window::{Icon, Theme, WindowBuilder};
 use wry::{WebContext, WebViewBuilder};
 
 const PAGE: &str = include_str!("../ui/files.html");
+// терминал на странице: xterm.js и подгонка размера (MIT), встраиваются в страницу целиком
+const XTERM_JS: &str = include_str!("../ui/vendor/xterm.js");
+const XTERM_CSS: &str = include_str!("../ui/vendor/xterm.css");
+const XTERM_FIT: &str = include_str!("../ui/vendor/addon-fit.js");
 
 /// Файл, открытый на этом компьютере: где лежит копия и какой она была сразу после скачивания.
 struct Opened {
@@ -267,6 +271,19 @@ fn expect_for(remote: &Remote, cmd: &str, args: &Value, picked: &[PathBuf]) {
     }
 }
 
+/// Отдаёт странице следующий кусок вывода сессии; кончилась сессия - говорит и об этом.
+fn pump(term: &mut Option<term::Term>, busy: &mut bool, webview: &wry::WebView) {
+    let Some(t) = term.as_ref() else { return };
+    let (chunk, ended) = t.take();
+    if !chunk.is_empty() {
+        *busy = true;
+        let _ = webview.evaluate_script(&format!("window.__termData('{}')", term::base64(&chunk)));
+    } else if ended {
+        *term = None;
+        let _ = webview.evaluate_script("window.__termExit()");
+    }
+}
+
 fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
     let _ = proxy.send_event(format!("\u{1}{id}\u{1}{value}"));
 }
@@ -305,7 +322,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
     let from_page = proxy.clone();
     let (dropped, outgoing) = (proxy.clone(), dragging_out.clone());
     let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_html(PAGE)
+        .with_html(PAGE.replace("<!--XTERM-->", &format!("<style>{XTERM_CSS}</style><script>{XTERM_JS}</script><script>{XTERM_FIT}</script>")))
         .with_background_color((24, 25, 28, 255))
         .with_devtools(false)
         // файлы, брошенные в окно из проводника системы: страница отправит их в открытую папку
@@ -340,15 +357,31 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
         builder.build_gtk(window.default_vbox().expect("окно")).expect("страница")
     };
 
+    // консоль: одна сессия оболочки на окно; номер отличает её вывод от вывода прежней
+    let mut term: Option<term::Term> = None;
+    let mut term_gen = 0u64;
+    // кусок вывода отдан странице, она ещё не сказала, что нарисовала его
+    let mut term_busy = false;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => std::process::exit(0),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                term = None;
+                std::process::exit(0)
+            }
             Event::UserEvent(body) => {
                 // готовый ответ из фонового потока: «\u{1}номер\u{1}значение»
                 if let Some(rest) = body.strip_prefix('\u{1}') {
                     if let Some((id, value)) = rest.split_once('\u{1}') {
                         let _ = webview.evaluate_script(&format!("window.__reply({id}, {value})"));
+                    }
+                    return;
+                }
+                // у сессии есть вывод: «\u{5}номер». Страница получает по куску и просит следующий,
+                // когда нарисует предыдущий: поток вывода не обгоняет окно
+                if let Some(g) = body.strip_prefix('\u{5}') {
+                    if g.parse::<u64>().ok() == Some(term_gen) && !term_busy {
+                        pump(&mut term, &mut term_busy, &webview);
                     }
                     return;
                 }
@@ -403,7 +436,60 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
                     "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
-                    "close" => std::process::exit(0),
+                    "close" => {
+                        term = None;
+                        std::process::exit(0)
+                    }
+                    "term_open" => {
+                        term = None;
+                        term_gen += 1;
+                        term_busy = false;
+                        let (g, out) = (term_gen, proxy.clone());
+                        let cols = args["cols"].as_u64().unwrap_or(80) as u16;
+                        let rows = args["rows"].as_u64().unwrap_or(24) as u16;
+                        let token = term::new_token();
+                        let started = term::Term::start(&remote.ssh_cfg, &remote.alias, args["dir"].as_str().unwrap_or("~"), &token, cols, rows, move || {
+                            let _ = out.send_event(format!("\u{5}{g}"));
+                        });
+                        match started {
+                            Ok(t) => {
+                                term = Some(t);
+                                reply(&proxy, id, json!({ "token": token }));
+                            }
+                            Err(e) => reply(&proxy, id, json!({ "error": e })),
+                        }
+                    }
+                    // страница нарисовала кусок - следующий
+                    "term_ack" => {
+                        term_busy = false;
+                        pump(&mut term, &mut term_busy, &webview);
+                        reply(&proxy, id, json!({}));
+                    }
+                    // ссылка из терминала: только http(s), в браузере системы
+                    "open_url" => {
+                        let url = args["url"].as_str().unwrap_or("");
+                        let fine = (url.starts_with("http://") || url.starts_with("https://")) && url.len() < 2000 && !url.chars().any(|c| c.is_control() || c == ' ' || c == '"');
+                        if fine {
+                            let _ = platform::open(url);
+                        }
+                        reply(&proxy, id, json!({}));
+                    }
+                    "term_in" => {
+                        if let Some(t) = term.as_mut() {
+                            t.input(args["data"].as_str().unwrap_or("").as_bytes());
+                        }
+                        reply(&proxy, id, json!({}));
+                    }
+                    "term_resize" => {
+                        if let Some(t) = term.as_ref() {
+                            t.resize(args["cols"].as_u64().unwrap_or(80) as u16, args["rows"].as_u64().unwrap_or(24) as u16);
+                        }
+                        reply(&proxy, id, json!({}));
+                    }
+                    "term_close" => {
+                        term = None;
+                        reply(&proxy, id, json!({}));
+                    }
                     _ => {
                         // окна выбора - здесь, в главном потоке; сама работа - в фоне
                         let picked: Vec<PathBuf> = match cmd.as_str() {

@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<!--XTERM-->
 <title>Tray Remote Control - файлы</title>
 <style>
   :root {
@@ -53,6 +54,19 @@
   #changed .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   #body { flex: 1; min-height: 0; display: flex; }
+  /* консоль: снизу под списком; развёрнутая - на всё окно */
+  #congrip { height: 5px; flex: none; cursor: row-resize; display: none; border-top: 1px solid var(--line); }
+  #console { display: none; flex: none; height: var(--conh, 240px); flex-direction: column; background: #0f1012; min-height: 120px; }
+  body.con #console { display: flex; } body.con #congrip { display: block; }
+  body.conmax #top, body.conmax #bar, body.conmax #changed, body.conmax #body, body.conmax #congrip, body.conmax #status { display: none; }
+  body.conmax #console { flex: 1; height: auto; }
+  #conhead { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; color: var(--muted); font-size: 12px; background: var(--side); border-bottom: 1px solid var(--line); }
+  #conhead .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #conhead .state { white-space: nowrap; } #conhead .state.err { color: var(--danger); } #conhead .state.run { color: var(--accent); }
+  #conhead button.nav { width: 26px; height: 24px; }
+  #termbox { flex: 1; min-height: 0; padding: 4px 4px 2px 10px; overflow: hidden; }
+  #termbox .xterm { height: 100%; }
+  #termbox .xterm, #termbox .xterm-viewport, #termbox .xterm-scrollable-element { background-color: #0f1012 !important; }
   /* в окно несут файлы из проводника системы */
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(24,25,28,.82); border: 2px dashed var(--accent); z-index: 4; color: var(--ink); font-size: 15px; pointer-events: none; }
   body.dragging-in #drop { display: flex; }
@@ -151,6 +165,7 @@
   <button class="tool" id="auto" title="Изменения в открытых файлах сразу уходят на машину, без вопроса" data-en-title="Changes to opened files are sent to the machine right away, without asking"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 0 1 9.6-3.6M13.5 8a5.5 5.5 0 0 1-9.6 3.6M12.5 1.5v3h-3M3.5 14.5v-3h3"/></svg><span data-en="Auto-send">Автоотправка</span></button>
   <button class="tool" id="filt" title="Показывать только часть файлов" data-en-title="Show only some of the files"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 3.5h12L9.5 9v4l-3-1.5V9z"/></svg><span data-en="Filter">Фильтр</span></button>
   <button class="tool" id="view" title="Как показывать файлы" data-en-title="How to show files"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 3.5h4v4h-4zM9.5 3.5h4v4h-4zM2.5 9.5h4v3h-4zM9.5 9.5h4v3h-4z"/></svg><span data-en="View">Вид</span></button>
+  <button class="tool" id="con" title="Консоль: оболочка машины в этой папке (Ctrl+`)" data-en-title="Console: the machine's shell in this folder (Ctrl+`)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 3.5h12v9H2zM4.5 6.5 6.5 8l-2 1.5M8 10h3"/></svg><span data-en="Console">Консоль</span></button>
   <button class="tool" id="dots" title="Показывать скрытые файлы (имена с точки)" data-en-title="Show hidden files (names starting with a dot)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg><span data-en="Hidden">Скрытые</span></button>
 </div>
 <div id="changed"><span class="text"></span><button id="forget" data-en="Don't send">Не отправлять</button><button id="push" class="primary" data-en="Send to machine">Отправить на машину</button></div>
@@ -160,6 +175,14 @@
     <div id="head"><span></span><span class="col" data-key="name" data-en="Name">Имя<i></i></span><span class="col" data-key="mtime" data-en="Modified">Изменён<i></i></span><span class="col" data-key="type" data-en="Type">Тип<i></i></span><span class="col num" data-key="size" data-en="Size">Размер<i></i></span></div>
     <div id="list" tabindex="0"></div>
   </div>
+</div>
+<div id="congrip"></div>
+<div id="console">
+  <div id="conhead"><span class="title"></span><span class="state"></span>
+    <button class="nav" id="conmax" title="Развернуть на всё окно (Ctrl+O)" data-en-title="Fill the window (Ctrl+O)"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5"/></svg></button>
+    <button class="nav" id="conhide" title="Скрыть консоль (Ctrl+`); оболочка продолжит работать" data-en-title="Hide the console (Ctrl+`); the shell keeps running"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <div id="termbox"></div>
 </div>
 <div id="status"><div id="meter"><i></i></div><span class="msg"></span><span class="count"></span></div>
 <div id="drop" data-en="Release to send the files to this folder">Отпустите, чтобы отправить файлы в эту папку</div>
@@ -328,7 +351,7 @@ function compare(a, b) {
 function render() {
   const low = filter.toLowerCase();
   shown = entries.filter(e => (showDots || !e.name.startsWith(".")) && (!low || e.name.toLowerCase().includes(low)) && passes(e)).sort(compare);
-  document.body.className = "v-" + view;
+  for (const v of ["details", "list", "tiles"]) document.body.classList.toggle("v-" + v, v === view);
   sel = new Set([...sel].filter(n => shown.some(e => e.name === n)));
   if (cursor && !shown.some(e => e.name === cursor)) cursor = null;
   for (const c of $("head").querySelectorAll(".col")) c.querySelector("i").textContent = c.dataset.key === sort.key ? (sort.desc ? "▼" : "▲") : "";
@@ -453,6 +476,7 @@ async function go(path, how) {          // how: undefined - обычный пе�
   dir = r.path; entries = r.entries;
   recent = [dir, ...recent.filter(p => p !== dir)].slice(0, 12); store.set("recent", JSON.stringify(recent));
   status(""); render();
+  if (how !== "shell") shellFollow();
   return true;
 }
 async function step(from, how) { const target = from.pop(); if (target == null) return; if (!await go(target, how)) from.push(target); else buttons(); }
@@ -614,6 +638,8 @@ $("list").addEventListener("scroll", hideMenu); window.addEventListener("blur", 
 let typed = "", typedAt = 0;
 document.addEventListener("keydown", ev => {
   if ($("ask").classList.contains("on")) return;
+  if (consoleKeys(ev)) return;
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter" && document.body.classList.contains("con")) { if (insertSelected()) ev.preventDefault(); return; }
   if (ev.key === "Escape") { if ($("menu").classList.contains("on")) hideMenu(); else { sel.clear(); paint(); } return; }
   const names = shown.map(e => e.name), i = names.indexOf(cursor);
   const move = n => { if (!names.length) return; const name = names[Math.max(0, Math.min(names.length - 1, n))]; pick(name, ev.shiftKey ? { shiftKey: true } : null); ev.preventDefault(); };
@@ -664,8 +690,147 @@ setInterval(async () => {
   status(t("Изменения отправлены на машину: ", "Changes sent to the machine: ") + file.split("/").pop() + " (" + time(Date.now() / 1000).slice(11) + ")");
 }, 2000);
 
+// ------------------------------------------------------------ консоль
+// Одна сессия оболочки на окно (её держит программа окна); рисует xterm.js. Оболочка сообщает свою
+// папку (OSC 7) и начало/конец команды (OSC 133): так менеджер и консоль ходят по папкам вместе.
+let term = null, fit = null, termUp = false, termIdle = false, integrated = false, shellDir = null, autoMax = false, machine = "";
+// ключ сессии: метке «команда закончилась» без него не верим (её мог напечатать и чужой вывод, хоть cat файла);
+// метке папки верим только сразу после настоящей метки конца; набрано что-то прямо в терминале - сами cd не вводим
+let termToken = "", expectDir = false, termTyped = false;
+const sq = x => "'" + String(x).replace(/'/g, "'\\''") + "'";
+function loadXterm() {          // в окне xterm.js уже встроен; страница в обычном браузере берёт его из папки vendor
+  if (typeof Terminal !== "undefined") return Promise.resolve();
+  const one = src => new Promise(done => { const e = el("script", { src }); e.onload = done; e.onerror = done; document.head.append(e); });
+  const css = el("link", { rel: "stylesheet", href: "vendor/xterm.css" }); document.head.append(css);
+  return one("vendor/xterm.js").then(() => one("vendor/addon-fit.js"));
+}
+function conState(text, kind) { const st = $("conhead").querySelector(".state"); st.textContent = text || ""; st.className = "state" + (kind ? " " + kind : ""); }
+function conTitle() { $("conhead").querySelector(".title").textContent = machine + ": " + (shellDir || dir); }
+let fitTimer = 0;
+function fitSoon() { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (term && fit && document.body.classList.contains("con")) try { fit.fit(); } catch (_) {} }, 30); }
+async function ensureTerm() {
+  if (!term) {
+    await loadXterm();
+    if (typeof Terminal === "undefined") { conState(t("терминал не загрузился", "the terminal did not load"), "err"); return false; }
+    term = new Terminal({ fontFamily: 'Consolas, "DejaVu Sans Mono", Menlo, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000, allowProposedApi: true,
+      linkHandler: { allowNonHttpProtocols: false, activate: (ev, uri) => { if (/^https?:\/\//i.test(uri)) call("open_url", { url: uri }); } },
+      theme: { background: "#0f1012", foreground: "#e3e5e8", cursor: "#5c8def", selectionBackground: "#3a5491", black: "#1b1c1f", brightBlack: "#6b707a" } });
+    fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($("termbox"));
+    term.onData(d => { if (termUp) { if (!/^\x1b\[(\d+;\d+R|[IO])$/.test(d)) termTyped = true; call("term_in", { data: d }); } else if (d === "\r") termStart(); });
+    term.onResize(({ cols, rows }) => { if (termUp) call("term_resize", { cols, rows }); });
+    term.parser.registerOscHandler(7, data => {          // file://машина/путь
+      if (!expectDir) return true;
+      expectDir = false;
+      const m = /^file:\/\/[^/]*(\/.*)$/.exec(data); if (m) shellCwd(m[1]); return true;
+    });
+    term.parser.registerOscHandler(133, data => {
+      const part = data.split(";");
+      if (part[0] === "C") { termIdle = false; conState(t("выполняется…", "running…"), "run"); }
+      else if (part[0] === "D" && termToken && part[2] === termToken) {
+        integrated = true; termIdle = true; termTyped = false; expectDir = true;
+        const code = parseInt(part[1], 10); conState(code ? t("код ", "exit code ") + code : "", code ? "err" : ""); commandDone();
+      }
+      return true;
+    });
+    // полноэкранная программа (vim, htop, mc) - окно разворачивается само и сворачивается после
+    term.buffer.onBufferChange(b => {
+      if (b.type === "alternate" && !document.body.classList.contains("conmax")) { autoMax = true; setMax(true); }
+      else if (b.type === "normal" && autoMax) { autoMax = false; setMax(false); }
+    });
+    term.attachCustomKeyEventHandler(ev => {
+      if (ev.type !== "keydown") return true;
+      const k = ev.key.toLowerCase();
+      if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && (k === "o" || ev.code === "Backquote")) return false;     // наши: развернуть, скрыть
+      if (ev.ctrlKey && ev.shiftKey && k === "c") { if (term.hasSelection()) copyText(term.getSelection()); return false; }
+      if (ev.ctrlKey && (k === "v")) return false;          // вставка - обычной вставкой браузера
+      return true;
+    });
+    new ResizeObserver(fitSoon).observe($("termbox"));
+  }
+  if (!termUp) await termStart();
+  return true;
+}
+async function termStart() {
+  try { fit.fit(); } catch (_) {}
+  conState(t("подключаюсь…", "connecting…"), "run");
+  termIdle = false; integrated = false; shellDir = null; termTyped = false; expectDir = false; termToken = "";
+  const r = await call("term_open", { cols: term.cols, rows: term.rows, dir });
+  if (r && r.error) { conState(r.error, "err"); term.write("\r\n\x1b[31m" + r.error + "\x1b[0m\r\n"); return; }
+  termToken = (r && r.token) || ""; termUp = true; conTitle();
+}
+window.__termData = b64 => {
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  if (!term) { call("term_ack"); return; }
+  term.write(u, () => call("term_ack"));          // нарисовано - можно следующий кусок
+};
+window.__termExit = () => {
+  termUp = false; termIdle = false; integrated = false;
+  if (autoMax) { autoMax = false; setMax(false); }
+  conState(t("сессия закончилась", "session ended"), "err");
+  if (term) term.write("\r\n\x1b[90m" + t("[сессия закончилась - Enter, чтобы подключиться снова]", "[session ended - press Enter to reconnect]") + "\x1b[0m\r\n");
+};
+function copyText(text) { const area = el("textarea", { value: text }); document.body.append(area); area.select(); try { document.execCommand("copy"); } catch (_) {} area.remove(); if (term) term.focus(); }
+async function showConsole(on) {
+  document.body.classList.toggle("con", on);
+  $("con").classList.toggle("active", on);
+  if (!on) { setMax(false); $("list").focus(); return; }
+  conTitle();
+  if (await ensureTerm()) { fitSoon(); term.focus(); }
+}
+function setMax(on) {
+  document.body.classList.toggle("conmax", on);
+  fitSoon();
+  if (term) term.focus();
+}
+// оболочка сменила папку - менеджер туда же
+function shellCwd(path) {
+  shellDir = path; conTitle();
+  if (path !== dir && !busy) go(path, "shell");
+}
+// менеджер сменил папку - оболочка туда же, если она свободна (пробел в начале: bash не пишет такую команду в историю)
+function shellFollow() {
+  conTitle();
+  // обратная черта в пути: в кавычках fish её не записать надёжно - такую папку оболочке не передаём
+  if (!termUp || !integrated || !termIdle || termTyped || !dir || shellDir === dir || dir.includes("\\")) return;
+  shellDir = dir; termIdle = false;
+  call("term_in", { data: " cd -- " + sq(dir) + "\r" });
+}
+let refreshTimer = 0;
+function commandDone() {          // команда закончилась - список файлов мог измениться
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => { if (!busy && shellDir === dir) go(dir, "shell"); }, 150);
+}
+// Ctrl+Enter в менеджере: выбранные имена - в строку оболочки (в кавычках), как в MC
+function insertSelected() {
+  const names = chosen().map(e => sq(e.name)).join(" ");
+  if (!names || !termUp) return false;
+  call("term_in", { data: names + " " }); termTyped = true;
+  if (term) term.focus();
+  return true;
+}
+$("con").onclick = () => showConsole(!document.body.classList.contains("con"));
+$("conhide").onclick = () => showConsole(false);
+$("conmax").onclick = () => { autoMax = false; setMax(!document.body.classList.contains("conmax")); };
+$("termbox").addEventListener("mousedown", () => setTimeout(() => term && term.focus(), 0));
+// высота консоли тянется за верхний край
+$("congrip").onmousedown = e => {
+  e.preventDefault();
+  const move = ev => { const h = Math.max(120, Math.min(innerHeight - 160, innerHeight - ev.clientY - $("status").offsetHeight)); document.body.style.setProperty("--conh", h + "px"); fitSoon(); };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); store.set("conh", getComputedStyle(document.body).getPropertyValue("--conh")); };
+  addEventListener("mousemove", move); addEventListener("mouseup", up);
+};
+{ const h = store.get("conh"); if (h) document.body.style.setProperty("--conh", h); }
+// общие клавиши консоли; true - событие разобрано (или принадлежит консоли)
+function consoleKeys(ev) {
+  const k = ev.key.toLowerCase(), inConsole = ev.target.closest && ev.target.closest("#console");
+  if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.code === "Backquote") { showConsole(!document.body.classList.contains("con")); ev.preventDefault(); return true; }
+  if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && k === "o" && document.body.classList.contains("con")) { autoMax = false; setMax(!document.body.classList.contains("conmax")); ev.preventDefault(); return true; }
+  return !!inConsole;
+}
+
 (async () => {
   const init = await call("init");
+  machine = init.title || "";
   hasEditor = !!init.editor;
   LANG = init.lang === "en" ? "en" : "ru"; applyLang();
   document.title = init.title + " - " + t("файлы", "files");
@@ -676,6 +841,7 @@ setInterval(async () => {
   if (QUERY.has("filtmenu")) $("filt").click();
   if (QUERY.has("select")) { pick(shown[3].name); pick(shown[5].name, { ctrlKey: true }); }          // для снимков при проверке
   if (QUERY.has("meter")) { pick("dump.sql.gz"); download(); }          // для снимков: индикатор передачи
+  if (QUERY.has("console")) { await showConsole(true); if (term) { term.write("\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ ls -la\r\ntotal 48\r\ndrwxr-xr-x 5 admin admin 4096 Dec 10 12:00 \x1b[34mconfig\x1b[0m\r\n-rw-r--r-- 1 admin admin  412 Dec 10 12:00 .env\r\n\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ "); } if (QUERY.has("conmax")) setMax(true); }          // для снимков
   if (QUERY.has("menu")) { const r = $("list").querySelector(".row.sel").getBoundingClientRect(); $("list").querySelector(".row.sel").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 260, clientY: r.top + 14 })); }
 })();
 </script>
