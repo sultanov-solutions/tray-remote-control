@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-11
+
+"Connect" for any AI agent started in the program's folder.
+
 ### Added
 - An agent started in the program's folder and told "connect" adds the MCP server to its own
   client: `AGENTS.md` has the steps for Claude Code, Codex, Gemini CLI, Qwen Code, opencode, Cursor,
@@ -134,6 +138,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.4.2]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.2
 [0.4.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.1
 [0.4.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.3.0
