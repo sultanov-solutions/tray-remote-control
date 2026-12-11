@@ -32,7 +32,7 @@ Pushing and tagging are done only on the owner's explicit request.
 
 The `Package` step of `release.yml` copies into each archive: the two executables, `README.md`,
 `README.ru.md`, `LICENSE`, `CHANGELOG.md`, `config.example.json`, `vendor/LICENSE-kubectl`,
-`packaging/agent/AGENTS.md` (as `AGENTS.md`) and `packaging/agent/skills/` (as `skills/`), plus the
+`packaging/agent/AGENTS.md` (as `AGENTS.md`), `packaging/agent/{CLAUDE,GEMINI,QWEN}.md` (pointers to it for clients that read their own file) and `packaging/agent/skills/` (as `skills/`), plus the
 pinned kubectl from `packaging/fetch-kubectl.sh`. On macOS the executables and kubectl go into
 `Tray Remote Control.app/Contents/MacOS/` (`packaging/macos/bundle.sh`, ad-hoc signature).
 Files added from Windows are stored without the executable bit (`core.fileMode` is false):

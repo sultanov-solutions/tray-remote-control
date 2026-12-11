@@ -15,12 +15,21 @@ The server is a mode of the settings executable, started by the agent client ove
 | Linux | `<folder>/tray-remote-control-settings --mcp` |
 | macOS | `/Applications/Tray Remote Control.app/Contents/MacOS/tray-remote-control-settings --mcp` |
 
-Claude Code: `claude mcp add --scope user tray-remote-control -- "<full path>" --mcp`.
-Claude Desktop, Cursor and most clients:
+Register it in the client you are running in, for the user (all projects):
+
+- Claude Code: `claude mcp add --scope user tray-remote-control -- "<full path>" --mcp`
+- Codex CLI: `codex mcp add tray-remote-control -- "<full path>" --mcp`
+- Qwen Code: `qwen mcp add tray-remote-control "<full path>" --mcp` (no `--`)
+- Gemini CLI, Cursor, Claude Desktop and most others: the `mcpServers` entry in the user config
+  (`~/.gemini/settings.json`, `~/.cursor/mcp.json`, `claude_desktop_config.json`):
 
 ```json
 { "mcpServers": { "tray-remote-control": { "command": "<full path>", "args": ["--mcp"] } } }
 ```
+
+opencode, VS Code and other clients, and the checks after adding: section *Connect* of
+`AGENTS.md` next to the program. Check what was written (`<cli> mcp list` or the file), then tell
+the person to restart the client: most load MCP servers only at start.
 
 Do not pass a settings path after `--mcp`: the server uses the tray's own settings file, and the
 master switch is bound to that file.

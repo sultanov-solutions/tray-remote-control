@@ -4,6 +4,9 @@ This file ships with the program. It tells an AI agent how to help a person **us
 Control: write and fix its settings, explain what it can do, and find out why something does not
 work. It is not about changing the program's code.
 
+**Asked to connect to the program ("connect", "подключись", "there is an MCP here")?** Follow the
+section *Connect* below exactly.
+
 Answer the person in their own language. The program itself speaks English and Russian.
 
 ## What the program is
@@ -19,6 +22,56 @@ runs `ssh` / `kubectl` commands for them.
 | kubectl | `kubectl(.exe)` | Pinned Kubernetes client used for clusters. Must stay next to the tray executable. |
 
 On macOS all three are inside `Tray Remote Control.app/Contents/MacOS/`.
+
+## Connect: add the program's MCP server to your own client
+
+When the person says "connect", "подключись", "there is an MCP here" or similar, they want *you*
+(the agent reading this) to get the program's tools. The program has an MCP server over stdio:
+
+- **Command**: the settings executable with one argument `--mcp`, by **absolute path**. You are
+  probably started in the program's folder - take the path from it:
+  Windows `<folder>\tray-remote-control-settings.exe`, Linux `<folder>/tray-remote-control-settings`,
+  macOS `<folder>/Tray Remote Control.app/Contents/MacOS/tray-remote-control-settings`
+  (installed apps: `/Applications/Tray Remote Control.app/...`). Check that the file exists.
+- **Name**: `tray-remote-control`. **Transport**: stdio. No URL, port, token or environment.
+- Do not add a settings path after `--mcp`.
+
+Find out which client you are running in, then use its way. Clients differ in details (`--` before
+the command, default scope), so check `<cli> mcp add --help` before using a command; if unsure, edit
+the config file. Add the server for the user (all projects), not only for this folder.
+
+| Client | Command | Or config file |
+|--------|---------|----------------|
+| Claude Code | `claude mcp add --scope user tray-remote-control -- "<path>" --mcp` (`--` is required) | `~/.claude.json` → `mcpServers` |
+| Codex CLI | `codex mcp add tray-remote-control -- "<path>" --mcp` (`--` is required; always global) | `~/.codex/config.toml`: `[mcp_servers.tray-remote-control]` with `command = '<path>'` and `args = ["--mcp"]` (single quotes keep Windows backslashes) |
+| Gemini CLI | edit the file (the default scope of `gemini mcp add` is the project, and how it passes `--mcp` is not confirmed) | `~/.gemini/settings.json` → `mcpServers` |
+| Qwen Code | `qwen mcp add tray-remote-control "<path>" --mcp` (**no** `--`: it breaks the command; user scope by default) | `~/.qwen/settings.json` → `mcpServers` |
+| opencode | - (`opencode mcp add` is interactive) | `~/.config/opencode/opencode.json` (or `.jsonc`): current versions `"mcp": { "servers": { "tray-remote-control": { "type": "local", "command": ["<path>", "--mcp"] } } }`; older ones `"mcp": { "tray-remote-control": { "type": "local", "command": ["<path>", "--mcp"], "enabled": true } }` - follow the shape already in the file or the version's docs |
+| Cursor | - | `~/.cursor/mcp.json` → `mcpServers` |
+| VS Code (Copilot, Cline, Continue …) | - | the extension's MCP settings; VS Code itself: `mcp.json` → `"servers": { "tray-remote-control": { "type": "stdio", "command": "<path>", "args": ["--mcp"] } }` |
+| Claude Desktop | - | `claude_desktop_config.json` → `mcpServers` |
+
+`mcpServers` means this entry (JSON: escape Windows backslashes as `\\` or use `/`):
+
+```json
+{ "mcpServers": { "tray-remote-control": { "command": "<path>", "args": ["--mcp"] } } }
+```
+
+A model name (GLM, Qwen, DeepSeek, Kimi …) says nothing about the client: these models run inside
+one of the clients above (or another one) - configure that client. An unknown client: look for
+"MCP" in its documentation or `--help`; any client that runs a local stdio server with a command and
+arguments will do.
+
+Then:
+1. Add the server, keep the rest of the client's config as it is (back it up first if you edit a file).
+   Then check what was written (`<cli> mcp list` or the file): command = the full path, arguments =
+   exactly `--mcp`. Config files can hold other servers' tokens: do not print them.
+2. Most clients load MCP servers only at start: tell the person to restart the client or the
+   session, or reload MCP servers if the client can.
+3. The tools answer only after the person allows it: *Agent access (MCP)* on in the tray menu, and
+   `read` or `act` on each machine or cluster (Settings → the machine → *Agent access (MCP)*). Off
+   by default. Tell the person; do not change it yourself.
+4. Check with the `list_targets` tool. What to do next: the `tray-remote-control-mcp` skill.
 
 ## Skills
 

@@ -338,6 +338,10 @@ claude mcp add --scope user tray-remote-control -- "C:\Tools\TrayRemoteControl\t
 { "mcpServers": { "tray-remote-control": { "command": "C:\\Tools\\TrayRemoteControl\\tray-remote-control-settings.exe", "args": ["--mcp"] } } }
 ```
 
+Or let the agent do it: start it in the program's folder and say "connect". `AGENTS.md` there
+(`CLAUDE.md`, `GEMINI.md` and `QWEN.md` point to it) tells it how for Claude Code, Codex, Gemini CLI,
+Qwen Code, opencode, Cursor, VS Code and other clients.
+
 The MCP process uses the same settings file as the tray and reads it on every call; the tray
 itself does not need to run.
 

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An agent started in the program's folder and told "connect" adds the MCP server to its own
+  client: `AGENTS.md` has the steps for Claude Code, Codex, Gemini CLI, Qwen Code, opencode, Cursor,
+  VS Code and others; release archives also contain `CLAUDE.md`, `GEMINI.md` and `QWEN.md` pointing to it.
+
 ## [0.4.1] - 2026-12-11
 
 Windows notifications under the program's own name, a clear message when GitHub limits update checks.

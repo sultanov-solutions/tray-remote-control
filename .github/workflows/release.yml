@@ -73,6 +73,8 @@ jobs:
           cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md vendor/LICENSE-kubectl config.example.json "$dir/"
           # instructions and skills for AI agents that set the program up for a user
           cp packaging/agent/AGENTS.md "$dir/AGENTS.md"
+          # clients that read their own file instead of AGENTS.md (Claude Code, Gemini CLI, Qwen Code) import it
+          cp packaging/agent/CLAUDE.md packaging/agent/GEMINI.md packaging/agent/QWEN.md "$dir/"
           cp -r packaging/agent/skills "$dir/skills"
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$dir.zip" "$dir" > /dev/null
