@@ -605,13 +605,18 @@ fn b64(data: &[u8]) -> String {
     s
 }
 
-/// Запуск оболочки в консоли пода. `kubectl exec` не передаёт TERM - без него программы не выводят
-/// цвет; задаём его, если в контейнере его нет. Сценарий - одна строка без кавычек и знака процента:
-/// на Windows он проходит через командную строку cmd.exe. Настройки цвета едут в base64 и
-/// разворачиваются во временный файл; нет base64 или mktemp - оболочка запускается как есть.
+/// TERM для контейнера, где его нет (`kubectl exec` его не передаёт): xterm-256color, если в образе
+/// есть его описание; если есть только xterm - xterm; без каталогов terminfo вовсе - xterm-256color
+/// (описание тогда никто и не читает). Иначе `clear`, `top`, `less` ругались бы на неизвестный
+/// терминал. Одна строка без кавычек и знака процента.
+pub const PICK_TERM: &str = "case ${TERM:-dumb} in dumb) t=; for d in /usr/share/terminfo /lib/terminfo /etc/terminfo /usr/lib/terminfo; do { [ -e $d/x/xterm-256color ] || [ -e $d/78/xterm-256color ]; } && t=xterm-256color && break; [ -z $t ] && { [ -e $d/x/xterm ] || [ -e $d/78/xterm ]; } && t=xterm; done; export TERM=${t:-xterm-256color};; esac;";
+
+/// Запуск оболочки в консоли пода. Сценарий - одна строка без кавычек и знака процента: на Windows
+/// он проходит через командную строку cmd.exe. Настройки цвета едут в base64 и разворачиваются во
+/// временный файл; нет base64 или mktemp - оболочка запускается как есть.
 pub fn console_script() -> String {
     format!(
-        "case ${{TERM:-dumb}} in dumb) export TERM=xterm-256color;; esac; if command -v bash >/dev/null 2>&1; then f=$(mktemp 2>/dev/null) && echo {} | base64 -d > $f 2>/dev/null && export __trc_rc=$f && exec bash --rcfile $f -i; exec bash; else f=$(mktemp 2>/dev/null) && echo {} | base64 -d > $f 2>/dev/null && export ENV=$f && exec sh -i; exec sh; fi",
+        "{PICK_TERM} if command -v bash >/dev/null 2>&1; then f=$(mktemp 2>/dev/null) && {{ echo {} | base64 -d > $f 2>/dev/null && export __trc_rc=$f && exec bash --rcfile $f -i; rm -f $f; }}; exec bash; else f=$(mktemp 2>/dev/null) && {{ echo {} | base64 -d > $f 2>/dev/null && export ENV=$f && exec sh -i; rm -f $f; }}; exec sh; fi",
         b64(BASH_RC.as_bytes()),
         b64(SH_RC.as_bytes())
     )

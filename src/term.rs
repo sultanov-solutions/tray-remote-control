@@ -81,7 +81,7 @@ pub fn remote_command(dir: &str, token: &str) -> String {
 /// Запуск оболочки в контейнере пода. В контейнере обычно не задан SHELL: тогда берётся bash, если
 /// он есть, иначе sh; «домашняя» папка - рабочая папка контейнера, как и в окне файлов.
 pub fn pod_launcher() -> String {
-    format!("case ${{TERM:-dumb}} in dumb) export TERM=xterm-256color;; esac\nif [ -z \"$SHELL\" ] && command -v bash >/dev/null 2>&1; then SHELL=$(command -v bash); export SHELL; fi\n[ \"$PWD\" = / ] || HOME=\"$PWD\"; export HOME\n{LAUNCHER}")
+    format!("{}\nif [ -z \"$SHELL\" ] && command -v bash >/dev/null 2>&1; then SHELL=$(command -v bash); export SHELL; fi\n[ \"$PWD\" = / ] || HOME=\"$PWD\"; export HOME\n{LAUNCHER}", crate::kube::PICK_TERM)
 }
 
 /// Случайный ключ сессии.

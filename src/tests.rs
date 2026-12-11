@@ -646,3 +646,76 @@ fn kube_console_colors() {
     assert!(text.contains("ls --color=auto"), "{text}");
     assert!(text.contains("COLOR"), "{text}");
 }
+
+/// Выбор TERM по тому, какие описания терминалов есть в образе.
+#[cfg(unix)]
+#[test]
+fn kube_term_choice() {
+    use std::process::Command;
+    let base = std::env::temp_dir().join(format!("trc-terminfo-{}", std::process::id()));
+    let pick = |files: &[&str], term: Option<&str>| -> String {
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        for f in files {
+            let p = base.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        }
+        // каталоги образа подменяются пробными; несуществующие пропускаются
+        let b = base.display().to_string();
+        let script = crate::kube::PICK_TERM.replace("/usr/share/terminfo", &format!("{b}/a")).replace("/lib/terminfo", &format!("{b}/b")).replace("/etc/terminfo", &format!("{b}/c")).replace("/usr/lib/terminfo", &format!("{b}/d"));
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg(format!("{script} echo $TERM"));
+        match term {
+            Some(t) => cmd.env("TERM", t),
+            None => cmd.env_remove("TERM"),
+        };
+        String::from_utf8_lossy(&cmd.output().unwrap().stdout).trim().to_string()
+    };
+    assert_eq!(pick(&["b/x/xterm"], None), "xterm");
+    assert_eq!(pick(&["a/x/xterm", "c/x/xterm-256color"], None), "xterm-256color");
+    assert_eq!(pick(&["d/78/xterm-256color"], Some("dumb")), "xterm-256color");
+    assert_eq!(pick(&[], None), "xterm-256color");
+    assert_eq!(pick(&["a/x/xterm"], Some("screen")), "screen");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// «Бедный» образ: ни bash, ни base64. Консоль запускается без ошибок и мусора во временной папке.
+#[cfg(unix)]
+#[test]
+fn kube_console_poor_image() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let base = std::env::temp_dir().join(format!("trc-poor-{}", std::process::id()));
+    let (bin, tmp) = (base.join("bin"), base.join("tmp"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&tmp).unwrap();
+    for b in ["sh", "mktemp", "rm", "cat", "ls"] {
+        let Ok(out) = Command::new("sh").arg("-c").arg(format!("command -v {b}")).output() else { return };
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if path.is_empty() {
+            return;
+        }
+        std::os::unix::fs::symlink(path, bin.join(b)).unwrap();
+    }
+    let mut child = Command::new(bin.join("sh"))
+        .arg("-c")
+        .arg(crate::kube::console_script())
+        .env_clear()
+        .env("PATH", &bin)
+        .env("HOME", &tmp)
+        .env("TMPDIR", &tmp)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"echo TERM=$TERM; exit 0\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let (text, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("TERM=xterm"), "{text}\n{err}");
+    assert!(out.status.success(), "{text}\n{err}");
+    assert!(!err.contains("not found") && !err.contains("rror"), "{err}");
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "во временной папке остался мусор");
+    let _ = std::fs::remove_dir_all(&base);
+}
