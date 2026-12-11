@@ -83,6 +83,10 @@
   .kres { color: var(--muted); font-size: 12px; line-height: 17px; user-select: text; }
   .kres.ok { color: #7cc48a; } .kres.bad { color: var(--danger); }
   .nslist { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow-y: auto; }
+  .nsfind { position: relative; margin-bottom: 8px; }
+  .nsfind input { padding-left: 32px; }
+  .nsfind svg { position: absolute; left: 11px; top: 11px; }
+  .nsfind .cnt { position: absolute; right: 12px; top: 10px; color: var(--faint); font-size: 12px; }
   .ns { padding: 6px 0; border-bottom: 1px solid var(--line); } .ns:last-child { border-bottom: 0; }
   .ns .check { margin: 2px 0; }
   .ns .pats { margin: 6px 0 4px 28px; }
@@ -440,9 +444,31 @@ function renderNamespaces(d, name) {
   const cache = kc(name), chosen = d.namespaces;
   const names = Object.keys(chosen).concat((cache.namespaces || []).filter(n => !has(chosen, n)));
   const box = el("div", { className: "nslist" });
+  // быстрый поиск: прячет строки, не пересобирая список, чтобы ввод не сбивался
+  const find = el("input", { type: "text", spellcheck: false, value: cache.nsQuery || "", placeholder: tx("Быстрый поиск пространства имён", "Quick namespace search") });
+  const cnt = el("span", { className: "cnt" });
+  const nothing = el("div", { className: "none", textContent: tx("Ничего не найдено", "Nothing found") });
+  const filterRows = () => {
+    const q = find.value.trim().toLowerCase(); cache.nsQuery = find.value;
+    let shown = 0;
+    for (const r of box.querySelectorAll(".ns")) { const on = !q || r.dataset.ns.includes(q); r.style.display = on ? "" : "none"; if (on) shown++; }
+    nothing.style.display = q && !shown && names.length ? "" : "none";
+    cnt.textContent = q ? shown + " / " + names.length : names.length ? String(names.length) : "";
+  };
+  find.oninput = filterRows;
+  find.onkeydown = e => {
+    if (e.key === "Escape" && find.value) { e.stopPropagation(); find.value = ""; filterRows(); }
+    else if (e.key === "Enter") {
+      // одно совпадение - отметить его сразу
+      const vis = [...box.querySelectorAll(".ns")].filter(r => r.style.display !== "none");
+      if (vis.length === 1 && !has(chosen, vis[0].dataset.ns)) { chosen[vis[0].dataset.ns] = []; cache.nsFocus = true; renderForm(); }
+    }
+  };
+  hint(find, tx("Начните вводить часть имени. Enter отмечает пространство имён, если найдено одно; Esc очищает поиск.", "Start typing part of a name. Enter ticks the namespace if exactly one is found; Esc clears the search."));
   if (!names.length) box.append(el("div", { className: "none", textContent: tx("Нажмите «Проверить подключение», чтобы получить список, или впишите пространство имён ниже.", "Press \u201cTest connection\u201d to get the list, or type a namespace below.") }));
   for (const ns of names) {
     const row = el("div", { className: "ns" });
+    row.dataset.ns = ns;
     row.append(check(ns, has(chosen, ns), on => { if (on) chosen[ns] = []; else delete chosen[ns]; renderForm(); }));
     if (has(chosen, ns)) {
       const pats = el("div", { className: "pats" });
@@ -475,7 +501,10 @@ function renderNamespaces(d, name) {
   addB.onclick = () => { const n = add.value.trim().toLowerCase(); if (!nsOk(n)) return help(tx("Пространство имён: строчные латинские буквы, цифры и дефис", "Namespace: lowercase Latin letters, digits and hyphen"), true); if (!has(chosen, n)) chosen[n] = []; renderForm(); };
   add.onkeydown = e => { if (e.key === "Enter") addB.click(); };
   box.append(el("div", { className: "addns" }, add, addB));
-  cell(tx("Пространства имён и фильтры подов", "Namespaces and pod filters"), box, cache.denied || tx("Отмеченные пространства имён видны в меню значка; у каждого можно оставить все поды или задать фильтры имён.", "Ticked namespaces are shown in the tray menu; each can show all pods or only those matching name filters."), true);
+  box.insertBefore(nothing, box.querySelector(".addns"));
+  cell(tx("Пространства имён и фильтры подов", "Namespaces and pod filters"), el("div", null, el("div", { className: "nsfind" }, find, svg(13, 13, "M5.5 1a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM9 9l3.5 3.5"), cnt), box), cache.denied || tx("Отмеченные пространства имён видны в меню значка; у каждого можно оставить все поды или задать фильтры имён.", "Ticked namespaces are shown in the tray menu; each can show all pods or only those matching name filters."), true);
+  filterRows();
+  if (cache.nsFocus) { cache.nsFocus = false; find.focus(); }
 }
 
 // ---------------------------------------------------------------- добавить и удалить
