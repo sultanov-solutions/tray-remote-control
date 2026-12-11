@@ -121,6 +121,12 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
     };
     let mut ok = std::fs::write(&local, &body).is_ok();
     ok &= step("список папки", files::list(&r, dir).map(|(p, e)| format!("{p}, записей {}", e.len())));
+    ok &= step("места: только существующие", files::existing(&r, &["/etc", "/nonexistent-trc-place", "/tmp"]).and_then(|f| if f == ["/etc", "/tmp"] { Ok(f.join(" ")) } else { Err(format!("получено {f:?}")) }));
+    ok &= step("отсутствующая папка - понятная ошибка", match files::list(&r, "/nonexistent-trc-place") {
+        Err(e) if !e.contains("sh:") => Ok(e),
+        Err(e) => Err(format!("сырой текст: {e}")),
+        Ok(_) => Err("папка открылась".into()),
+    });
     ok &= step("новая папка", files::mkdir(&r, dir, &test).map(|_| test.clone()));
     ok &= step("отправка файла", files::upload(&r, &local, &files::join(&inside, "a 'b' $c.txt")).map(|_| format!("{} байт", body.len())));
     ok &= step("переименование", files::rename(&r, &inside, "a 'b' $c.txt", "готово.txt").map(|_| "готово.txt".into()));

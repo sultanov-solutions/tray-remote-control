@@ -218,6 +218,7 @@ function applyLang() {
   }
 }
 function mock(cmd, args) {          // страница, открытая просто в браузере: образец для проверки вида и поведения
+  if (cmd === "places") return { found: args.paths.filter(p => p !== "/var/www") };
   if (cmd === "init") return { title: "Dev server", path: "~", editor: true, lang: QUERY.get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en") };
   if (cmd === "list") {
     const path = args.path === "~" ? "/home/admin" : args.path;
@@ -283,7 +284,13 @@ function passes(e) {
 }
 const filtered = () => only !== "all" || period !== 0;
 function resetFilter() { only = "all"; period = 0; render(); }
-let recent = []; try { recent = JSON.parse(store.get("recent") || "[]"); } catch (_) {}
+let recent = [], recentKey = "";          // недавние папки - свои у каждой машины: у контейнера и у сервера разные папки
+function loadRecent(machineId) {
+  recentKey = "recent:" + machineId;
+  try { recent = JSON.parse(store.get(recentKey) || "[]").filter(p => typeof p === "string"); } catch (_) { recent = []; }
+  try { localStorage.removeItem("recent"); } catch (_) {}          // прежний общий список всех машин
+}
+function saveRecent() { if (recentKey) store.set(recentKey, JSON.stringify(recent)); }
 
 function status(text, isError) { $("status").querySelector(".msg").textContent = text || ""; $("status").classList.toggle("err", !!isError); }
 function size(n) {
@@ -331,12 +338,14 @@ function crumbs() {
   parts.forEach((p, i) => { path += "/" + p; if (i) box.append(el("span", { className: "sep", textContent: "›" })); box.append(seg(p, path)); });
   box.scrollLeft = box.scrollWidth;
 }
+const PLACE_PATHS = ["/etc", "/var/log", "/tmp", "/opt", "/var/www"];
+let placesFound = null;          // какие стандартные места есть на машине; пока не знаем - показываем все
 function places() {
   const side = $("side"); side.textContent = "";
   const place = (label, path, icon) => { const p = el("div", { className: "place" + (path === dir ? " on" : ""), title: path, innerHTML: ICON[icon] }, el("span", { textContent: label })); p.onclick = () => go(path); side.append(p); };
   side.append(el("div", { className: "cap", textContent: t("МЕСТА", "PLACES") }));
   place(t("Домашняя папка", "Home folder"), home || "~", "home"); place(t("Корень  /", "Root  /"), "/", "disk");
-  for (const [label, path] of [[t("Настройки  /etc", "Config  /etc"), "/etc"], [t("Журналы  /var/log", "Logs  /var/log"), "/var/log"], [t("Временные  /tmp", "Temp  /tmp"), "/tmp"], [t("Программы  /opt", "Programs  /opt"), "/opt"], [t("Сайты  /var/www", "Websites  /var/www"), "/var/www"]]) place(label, path, "d");
+  for (const [label, path] of [[t("Настройки  /etc", "Config  /etc"), "/etc"], [t("Журналы  /var/log", "Logs  /var/log"), "/var/log"], [t("Временные  /tmp", "Temp  /tmp"), "/tmp"], [t("Программы  /opt", "Programs  /opt"), "/opt"], [t("Сайты  /var/www", "Websites  /var/www"), "/var/www"]]) if (!placesFound || placesFound.includes(path)) place(label, path, "d");
   const rest = recent.filter(p => p !== home && p !== "/");
   if (rest.length) side.append(el("div", { className: "cap", textContent: t("НЕДАВНИЕ", "RECENT") }));
   for (const p of rest.slice(0, 8)) place(p.split("/").pop() || p, p, "d");
@@ -464,6 +473,7 @@ async function go(path, how) {          // how: undefined - обычный пе�
   if (!r) return false;
   if (r.error) {
     status(t("Папку не открыть: ", "Cannot open the folder: ") + r.error, true);
+    if (recent.includes(path)) { recent = recent.filter(p => p !== path); saveRecent(); places(); }          // папки больше нет на этой машине
     if (!entries.length) { $("list").textContent = ""; $("list").append(el("div", { className: "note err", textContent: t("Папку не открыть: ", "Cannot open the folder: ") + r.error })); }
     return false;
   }
@@ -474,7 +484,7 @@ async function go(path, how) {          // how: undefined - обычный пе�
     $("list").scrollTop = 0;
   }
   dir = r.path; entries = r.entries;
-  recent = [dir, ...recent.filter(p => p !== dir)].slice(0, 12); store.set("recent", JSON.stringify(recent));
+  recent = [dir, ...recent.filter(p => p !== dir)].slice(0, 12); saveRecent();
   status(""); render();
   if (how !== "shell") shellFollow();
   return true;
@@ -831,11 +841,13 @@ function consoleKeys(ev) {
 (async () => {
   const init = await call("init");
   machine = init.title || "";
+  loadRecent(init.machine || machine);
   hasEditor = !!init.editor;
   LANG = init.lang === "en" ? "en" : "ru"; applyLang();
   document.title = init.title + " - " + t("файлы", "files");
   buttons(); $("list").focus();
   if (!await go(init.path || "~") && init.path !== "~") await go("~");
+  call("places", { paths: PLACE_PATHS }).then(r => { if (Array.isArray(r.found)) { placesFound = r.found; places(); } });
   if (QUERY.get("view")) { view = QUERY.get("view"); render(); }
   if (QUERY.get("only")) { only = QUERY.get("only"); render(); }
   if (QUERY.has("filtmenu")) $("filt").click();

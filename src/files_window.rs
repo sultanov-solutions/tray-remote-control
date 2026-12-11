@@ -127,6 +127,10 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
     match cmd {
         "list" => list(remote, &s("path")),
+        "places" => match files::existing(remote, &names(&args["paths"]).iter().map(String::as_str).collect::<Vec<_>>()) {
+            Ok(found) => json!({ "found": found }),
+            Err(e) => json!({ "error": e }),
+        },
         "mkdir" => done(files::mkdir(remote, &s("dir"), &s("name"))),
         "rename" => done(files::rename(remote, &s("dir"), &s("old"), &s("new"))),
         "delete" => done(files::delete(remote, &s("dir"), &s("name"), args["all"].as_bool() == Some(true))),
@@ -435,7 +439,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                         let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
-                    "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "machine": remote.alias, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
                     "close" => {
                         term = None;
                         std::process::exit(0)

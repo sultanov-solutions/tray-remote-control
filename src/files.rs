@@ -112,6 +112,8 @@ const RENAME: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r a; IFS= read -r b; 
 // папки целиком: упаковка в tar на машине и распаковка там же. Упаковывается содержимое папки
 // («.» изнутри неё): так и папка-ссылка передаётся своим содержимым, а имя, начинающееся с
 // минуса, не становится ключом
+/// Какие из стандартных мест боковой панели есть на машине: пути приходят построчно на вход.
+const PLACES: &str = r#"sh -c 'while IFS= read -r p; do [ -d "$p" ] && printf "%s\n" "$p"; done'"#;
 const PACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; IFS= read -r n; cd -- "$d" || exit 3; [ -d "$n" ] || { echo not a folder >&2; exit 5; }; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; cd -- "./$n" || exit 3; tar -c -f - .'"#;
 const UNPACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; cd -- "$d" || exit 3; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; tar -x -f -'"#;
 const MEASURE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; n=$(find "$f" 2>/dev/null | wc -l); k=$(du -sk --apparent-size -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=$(du -sk -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=0; echo "$n $k"'"#;
@@ -167,6 +169,7 @@ fn explain(stderr: &[u8], code: Option<i32>) -> String {
     let known = [
         ("permission denied (publickey", crate::lang::t("машина не приняла ключ", "the machine did not accept the key")),
         ("permission denied", crate::lang::t("нет прав: у пользователя на машине нет доступа к этому месту", "permission denied: the user on the machine has no access to this place")),
+        ("can't cd to", crate::lang::t("такой папки нет или к ней нет доступа", "no such folder, or no access to it")),
         ("no such file or directory", crate::lang::t("такого файла или папки нет", "no such file or folder")),
         ("directory not empty", crate::lang::t("папка не пуста - удаляются только пустые папки", "the folder is not empty - only empty folders can be deleted")),
         ("file exists", crate::lang::t("такое имя уже занято", "this name is already taken")),
@@ -287,6 +290,13 @@ pub fn parse_list(text: &str, asked: &str) -> (String, Vec<Entry>) {
     }
     entries.sort_by(|a, b| (a.kind != 'd').cmp(&(b.kind != 'd')).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     (real, entries)
+}
+
+/// Оставляет из путей только папки, которые есть на машине.
+pub fn existing(r: &Remote, paths: &[&str]) -> Result<Vec<String>, String> {
+    let paths: Vec<&str> = paths.iter().copied().filter(|p| path_ok(p)).take(32).collect();
+    let out = run(r, PLACES, &paths, None)?;
+    Ok(String::from_utf8_lossy(&out).lines().filter(|l| paths.contains(l)).map(String::from).collect())
 }
 
 /// Скачивает файл с машины в файл на этом компьютере.
