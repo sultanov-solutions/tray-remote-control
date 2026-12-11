@@ -156,6 +156,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         "push" => {
             let file = s("file");
             let Some(local) = opened.lock().ok().and_then(|m| m.get(&file).map(|o| o.local.clone())) else { return json!({ "error": crate::lang::t("этот файл не открыт", "this file is not open") }) };
+            files::expect(files::local_size(&local));
             let stamp = modified(&local);
             let r = files::upload(remote, &local, &file);
             if r.is_ok() {
@@ -237,6 +238,35 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
     }
 }
 
+/// Сколько байт ожидается в этом действии: размеры из списка папки, размеры папок на машине
+/// (их приходится спросить) и размеры файлов на этом компьютере.
+fn expect_for(remote: &Remote, cmd: &str, args: &Value, picked: &[PathBuf]) {
+    let dir = args["dir"].as_str().unwrap_or("");
+    let items = |key: &str| args[key].as_array().cloned().unwrap_or_default();
+    match cmd {
+        "open" => files::expect(args["size"].as_u64().unwrap_or(0)),
+        "download" | "drag" => {
+            for it in items("items") {
+                if it["kind"].as_str() == Some("d") {
+                    if let Ok((_, kb)) = files::measure(remote, dir, it["name"].as_str().unwrap_or("")) {
+                        files::expect(kb * 1024);
+                    }
+                } else {
+                    files::expect(it["size"].as_u64().unwrap_or(0));
+                }
+            }
+        }
+        // папка уходит потоком tar: заголовки и выравнивание тоже считаются
+        "upload" | "upload_dir" | "upload_paths" => {
+            let paths: Vec<PathBuf> = if cmd == "upload_paths" { names(&args["paths"]).into_iter().map(PathBuf::from).collect() } else { picked.to_vec() };
+            for p in paths {
+                files::expect(if p.is_dir() { files::local_tar_size(&p) } else { files::local_size(&p) });
+            }
+        }
+        _ => {}
+    }
+}
+
 fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
     let _ = proxy.send_event(format!("\u{1}{id}\u{1}{value}"));
 }
@@ -246,6 +276,8 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
     // те же настройки, с которыми работает значок: язык и редактор берутся из них
     let editor = config::Config::load(Path::new(cfg_file), false).editor;
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
+    // ход текущей передачи: страница спрашивает его, пока идёт действие
+    let progress = Arc::new(files::Progress::new());
     let cache: DragCache = Arc::new(Mutex::new(HashMap::new()));
     // идёт перетаскивание ИЗ окна: брошенное в это время в само окно - наши же файлы, их не отправляем
     let dragging_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -365,6 +397,11 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                 let cmd = msg["cmd"].as_str().unwrap_or("").to_string();
                 let args = msg["args"].clone();
                 match cmd.as_str() {
+                    "progress" => {
+                        let secs = progress.started.lock().map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+                        let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
+                        reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
+                    }
                     "init" => reply(&proxy, id, json!({ "title": title, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
                     "close" => std::process::exit(0),
                     _ => {
@@ -376,7 +413,14 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                             _ => Vec::new(),
                         };
                         let (remote, opened, cache, editor, proxy) = (remote.clone(), opened.clone(), cache.clone(), editor.clone(), proxy.clone());
+                        // скачивание «заранее» идёт молча; всё остальное считается с нуля
+                        let counter = (cmd != "prefetch").then(|| progress.clone());
+                        if let Some(p) = &counter {
+                            p.reset();
+                        }
                         std::thread::spawn(move || {
+                            files::track(counter);
+                            expect_for(&remote, &cmd, &args, &picked);
                             if cmd == "drag" {
                                 // скачать в фоне, а само перетаскивание начнёт главный поток
                                 let (paths, errors) = fetch(&remote, &cache, args["dir"].as_str().unwrap_or(""), &args["items"]);

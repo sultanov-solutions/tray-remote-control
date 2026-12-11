@@ -314,4 +314,47 @@ fn hostile_folder_stream_stays_inside() {
     names.sort();
     assert_eq!(names, ["ok.txt", "sub"]);
     let _ = std::fs::remove_dir_all(&base);
+
+    // служебная запись в гигабайт: поток обрывается на заголовке, память не тратится
+    let mut huge = Vec::new();
+    entry(&mut huge, "././@LongLink", tar::EntryType::GNULongName, "", b"");
+    let size = format!("{:011o}", 3u64 << 30);
+    huge[124..135].copy_from_slice(size.as_bytes());
+    let mut h = tar::Header::from_byte_slice(&huge[..512]).clone();
+    h.set_cksum();
+    huge[..512].copy_from_slice(h.as_bytes());
+    std::fs::create_dir_all(&dest).unwrap();
+    let mut tree = crate::files::Tree::default();
+    let broken = crate::files::unpack(&huge[..], &dest, &mut tree);
+    assert!(!broken.is_empty() && tree.files == 0, "огромная служебная запись должна остановить поток: {broken:?}");
+
+    // размер больше 64 бит в двоичном виде - подлог, поток останавливается
+    let mut forged = Vec::new();
+    entry(&mut forged, "./x.txt", Regular, "", b"");
+    forged[124] = 0x80;
+    forged[125] = 1;
+    forged[132..136].copy_from_slice(&[0, 0, 2, 0]);
+    let mut h = tar::Header::from_byte_slice(&forged[..512]).clone();
+    h.set_cksum();
+    forged[..512].copy_from_slice(h.as_bytes());
+    let mut tree = crate::files::Tree::default();
+    assert!(!crate::files::unpack(&forged[..], &dest, &mut tree).is_empty(), "подлог размера должен остановить поток");
+    assert_eq!(crate::files::header_size(&[0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0]), Some(512));
+    assert_eq!(crate::files::header_size(b"00000001000 "), Some(512));
+
+    // обычное длинное имя (своя служебная запись) проходит
+    let mut normal = Vec::new();
+    {
+        let mut b = tar::Builder::new(&mut normal);
+        let long = format!("./{}file.txt", "папка-с-длинным-именем/".repeat(6)); // путь длиннее 100 байт
+        let mut hd = tar::Header::new_gnu();
+        hd.set_size(2);
+        hd.set_mode(0o644);
+        b.append_data(&mut hd, &long, &b"ok"[..]).unwrap();
+        b.finish().unwrap();
+    }
+    let mut tree = crate::files::Tree::default();
+    assert_eq!(crate::files::unpack(&normal[..], &dest, &mut tree), "");
+    assert_eq!(tree.files, 1, "{tree:?}");
+    let _ = std::fs::remove_dir_all(&base);
 }

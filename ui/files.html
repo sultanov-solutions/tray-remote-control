@@ -102,7 +102,14 @@
   .note { padding: 50px 14px; color: var(--faint); text-align: center; line-height: 1.6; }
   .note.err { color: var(--danger); }
   #status { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); background: var(--side); flex: none; }
+  #status { position: relative; }
   #status .msg { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* ход передачи: полоска над строкой состояния; без известного объёма - бегущая */
+  #meter { position: absolute; left: 0; right: 0; top: -1px; height: 2px; overflow: hidden; display: none; }
+  #meter.on { display: block; }
+  #meter i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--accent); transition: width .3s; }
+  #meter.flow i { width: 30%; animation: flow 1.2s linear infinite; }
+  @keyframes flow { from { left: -30%; } to { left: 100%; } }
   #status.err .msg { color: var(--danger); }
 
   /* контекстное меню */
@@ -154,7 +161,7 @@
     <div id="list" tabindex="0"></div>
   </div>
 </div>
-<div id="status"><span class="msg"></span><span class="count"></span></div>
+<div id="status"><div id="meter"><i></i></div><span class="msg"></span><span class="count"></span></div>
 <div id="drop" data-en="Release to send the files to this folder">Отпустите, чтобы отправить файлы в эту папку</div>
 <div id="menu"></div>
 <div id="ask"><div class="box"><div class="text"></div><input type="text" spellcheck="false"><div class="btns"></div></div></div>
@@ -197,6 +204,8 @@ function mock(cmd, args) {          // страница, открытая про
       { name: ".env", kind: "f", size: 412, mtime: 1765350000 }, { name: "docker-compose.yml", kind: "f", size: 1830, mtime: 1765340000 }, { name: "README.md", kind: "f", size: 5120, mtime: 1765000000 },
       { name: "nginx.conf", kind: "f", size: 2210, mtime: 1764900000 }, { name: "dump.sql.gz", kind: "f", size: 48211456, mtime: 1763000000 }, { name: "old-link", kind: "N", size: 0, mtime: 0 }] };
   }
+  if (cmd === "progress") return QUERY.has("meter") ? { done: 12.6e6, total: 46e6, secs: 4 } : {};
+  if (cmd === "download" && QUERY.has("meter")) return new Promise(done => setTimeout(() => done({ done: 1, errors: [] }), 60000));
   if (cmd === "measure") return { count: 13, kb: 340 };
   if (cmd === "changed") return { files: QUERY.has("changed") ? ["/home/admin/nginx.conf"] : [] };
   return {};
@@ -403,11 +412,29 @@ window.__dropped = async paths => {
 $("list").addEventListener("dblclick", ev => { const name = rowOf(ev); if (name) { sel = new Set([name]); cursor = name; paint(); act(); } });
 
 // ------------------------------------------------------------ переходы
-async function during(text, job) {       // пока идёт действие, кнопки не нажимаются
+async function during(text, job) {       // пока идёт действие, кнопки не нажимаются; идёт передача - видно, сколько прошло
   if (busy) return null;
   busy = true; buttons(); status(text);
-  try { return await job(); } finally { busy = false; buttons(); }
+  const meter = $("meter"), fill = meter.querySelector("i"), run = {};
+  meter.className = "on flow"; fill.style.width = "";
+  const tick = setInterval(async () => {
+    const p = await call("progress");
+    if (!busy || run.over || !p || !p.done) return;
+    const speed = p.secs > 0.5 ? p.done / p.secs : 0;
+    const rate = speed ? ", " + size(Math.round(speed)) + t("/с", "/s") : "";
+    if (p.total > 0) {
+      const part = Math.min(0.99, p.done / p.total);
+      meter.className = "on"; fill.style.width = (part * 100).toFixed(1) + "%";
+      const left = speed ? Math.max(0, (p.total - p.done) / speed) : 0;
+      const eta = left >= 1 ? t(", осталось ", ", ") + clock(left) + t("", " left") : "";
+      status(text + "  " + size(Math.min(p.done, p.total)) + t(" из ", " of ") + size(p.total) + " (" + Math.floor(part * 100) + " %)" + rate + eta);
+    } else {
+      status(text + "  " + size(p.done) + rate);
+    }
+  }, 400);
+  try { return await job(); } finally { run.over = true; clearInterval(tick); meter.className = ""; busy = false; buttons(); }
 }
+function clock(s) { s = Math.round(s); return s < 60 ? s + t(" с", " s") : s < 3600 ? Math.floor(s / 60) + t(" мин ", " min ") + (s % 60) + t(" с", " s") : Math.floor(s / 3600) + t(" ч ", " h ") + Math.floor(s % 3600 / 60) + t(" мин", " min"); }
 async function go(path, how) {          // how: undefined - обычный переход, "keep" - обновление на месте, "back"/"fwd" - по истории
   hideMenu();
   const r = await during(t("Читаю ", "Reading ") + path + "…", () => call("list", { path }));
@@ -480,7 +507,7 @@ async function act(inEditor) {       // двойной щелчок, Enter ил�
   if (e.kind === "d") return go(child(e.name));
   if (e.kind !== "f") return status(t("Это не обычный файл - открыть его нельзя.", "This is not a regular file - it cannot be opened."), true);
   if (e.size > 200 * 1024 * 1024 && !await ask(t("Файл большой: " + size(e.size) + ". Он целиком скачается на этот компьютер. Открыть?", "The file is large: " + size(e.size) + ". It will be downloaded to this computer in full. Open it?"), [[t("Нет", "No"), "", null], [t("Открыть", "Open"), "primary", true]])) return;
-  const r = await during(t("Скачиваю ", "Downloading ") + e.name + "…", () => call("open", { dir, name: e.name, editor: !!inEditor }));
+  const r = await during(t("Скачиваю ", "Downloading ") + e.name + "…", () => call("open", { dir, name: e.name, size: e.size, editor: !!inEditor }));
   if (r) status(r.error ? t("Не открылось: ", "Could not open: ") + r.error : e.name + t(" открыт. Сохраните изменения в своей программе - здесь появится предложение отправить их на машину.", " opened. Save your changes in its program - an offer to send them to the machine will appear here."), !!r.error);
 }
 function report(r, what) {       // итог действия над несколькими файлами
@@ -648,6 +675,7 @@ setInterval(async () => {
   if (QUERY.get("only")) { only = QUERY.get("only"); render(); }
   if (QUERY.has("filtmenu")) $("filt").click();
   if (QUERY.has("select")) { pick(shown[3].name); pick(shown[5].name, { ctrlKey: true }); }          // для снимков при проверке
+  if (QUERY.has("meter")) { pick("dump.sql.gz"); download(); }          // для снимков: индикатор передачи
   if (QUERY.has("menu")) { const r = $("list").querySelector(".row.sel").getBoundingClientRect(); $("list").querySelector(".row.sel").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 260, clientY: r.top + 14 })); }
 })();
 </script>

@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The settings window stays open after *Save*: the tray picks up the saved file by itself
+  within a few seconds (it now notices any change of the settings file, also edits made in an
+  editor). Closing the window with unsaved changes asks first; Ctrl+S saves. Machines whose
+  description did not change keep their state and open tunnels; a settings file with a syntax
+  error is not applied instead of dropping everything.
+- File window: a transfer indicator - progress bar, how much is done of how much, speed and time
+  left, for downloads, uploads, opening files and dragging in both directions.
 - English interface. The language follows the system (Russian or English); `"language"` in the
   settings (or the settings window) sets it explicitly.
 - File window: whole folders - download, upload (button, menu or dropping a folder into the
@@ -17,7 +24,9 @@ All notable changes to this project are documented here. The format follows
 - Names coming from a machine are checked before they become local paths: a hostile or broken
   server can no longer make the file window write or delete outside the chosen folder on Windows
   (names like `D:` or `..\x`). Downloads, answers and messages from a machine have size limits;
-  downloaded files are marked as coming from the internet on Windows.
+  downloaded files are marked as coming from the internet on Windows. Archive streams from a
+  machine are checked before the tar library reads them: oversized metadata records and forged
+  sizes stop the transfer.
 
 ## [0.2.0] - 2026-12-10
 

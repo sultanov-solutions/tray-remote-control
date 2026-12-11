@@ -66,12 +66,24 @@ fn check(text: &str) -> Value {
 
 /// Записывает настройки; прежний файл остаётся рядом с расширением .bak.
 fn save(file: &Path, text: &str) -> Result<(), String> {
+    // файл настроек может быть ссылкой (например, из папки с dotfiles): пишем туда, куда она ведёт
+    let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let file = real.as_path();
     if file.is_file() {
         let mut bak = file.as_os_str().to_owned();
         bak.push(".bak");
         std::fs::copy(file, PathBuf::from(bak)).map_err(|e| e.to_string())?;
     }
-    std::fs::write(file, text).map_err(|e| e.to_string())
+    // сначала во временный файл рядом, потом подменой: значок, который следит за файлом, не
+    // прочитает его недописанным
+    let mut part = file.as_os_str().to_owned();
+    part.push(".saving");
+    let part = PathBuf::from(part);
+    std::fs::write(&part, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, file).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
 }
 
 fn pick(args: &Value) -> Value {
@@ -121,6 +133,17 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
         Ok(()) => Err("папка с файлом удалилась".into()),
     });
     ok &= step("удаление файла", files::delete(&r, &inside, "готово.txt", false).map(|_| "удалён".into()));
+    // индикатор: счётчик видит всё, что прошло туда и обратно
+    let big = std::env::temp_dir().join(format!("trc-big-{}.bin", std::process::id()));
+    let data: Vec<u8> = (0..(8u32 << 20)).map(|i| (i % 251) as u8).collect();
+    let progress = std::sync::Arc::new(files::Progress::new());
+    files::track(Some(progress.clone()));
+    let count = |p: &files::Progress| (p.done.load(std::sync::atomic::Ordering::Relaxed), p.total.load(std::sync::atomic::Ordering::Relaxed));
+    ok &= step("ход отправки", std::fs::write(&big, &data).map_err(|e| e.to_string()).and_then(|_| { progress.reset(); files::expect(data.len() as u64); files::upload(&r, &big, &files::join(&inside, "big.bin")) }).and_then(|_| match count(&progress) { (d, t) if d == t && t == data.len() as u64 => Ok(format!("{d} из {t} байт")), (d, t) => Err(format!("счётчик {d} из {t}")) }));
+    ok &= step("ход скачивания", { progress.reset(); files::expect(data.len() as u64); files::download(&r, &files::join(&inside, "big.bin"), &big) }.and_then(|_| match count(&progress) { (d, t) if d == t && std::fs::read(&big).map(|b| b == data).unwrap_or(false) => Ok(format!("{d} из {t} байт, совпало")), (d, t) => Err(format!("счётчик {d} из {t}")) }));
+    files::track(None);
+    let _ = std::fs::remove_file(&big);
+    ok &= step("удаление большого файла", files::delete(&r, &inside, "big.bin", false).map(|_| "удалён".into()));
     // папки целиком: дерево с вложенными папками и странными именами туда и обратно
     let tree = std::env::temp_dir().join(format!("trc-tree-{}", std::process::id()));
     let made = (|| -> std::io::Result<()> {
@@ -218,10 +241,21 @@ fn main() {
         builder.build_gtk(window.default_vbox().expect("окно")).expect("страница настроек")
     };
 
+    let mut last_close: Option<std::time::Instant> = None;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => std::process::exit(1),
+            // крестик окна: страница спросит про несохранённое; не ответила - просто закрываемся
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                // второй щелчок по крестику подряд закрывает окно в любом случае
+                if last_close.map(|t: std::time::Instant| t.elapsed() < std::time::Duration::from_secs(2)).unwrap_or(false) {
+                    std::process::exit(0);
+                }
+                last_close = Some(std::time::Instant::now());
+                if webview.evaluate_script("window.__closeRequested ? window.__closeRequested() : window.ipc.postMessage(JSON.stringify({ id: 0, cmd: 'close' }))").is_err() {
+                    std::process::exit(0);
+                }
+            }
             // сообщение от страницы: { id, cmd, args } → ответ уходит обратно в страницу
             Event::UserEvent(body) => {
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
@@ -237,11 +271,12 @@ fn main() {
                         let _ = std::fs::write(prefs_file(), args.to_string());
                         json!({})
                     }
+                    // окно остаётся открытым: значок сам заметит новый файл и перечитает его
                     "save" => match save(&file, args["text"].as_str().unwrap_or("")) {
-                        Ok(()) => std::process::exit(0),
+                        Ok(()) => json!({ "saved": true }),
                         Err(e) => json!({ "error": e }),
                     },
-                    "close" => std::process::exit(1),
+                    "close" => std::process::exit(0),
                     _ => json!({}),
                 };
                 let id = msg["id"].as_u64().unwrap_or(0);

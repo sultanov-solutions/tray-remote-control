@@ -45,8 +45,6 @@ enum UserEvent {
     Poll { idx: usize, gen: u64, out: ssh::Output },
     Done(Done),
     Tunnel { key: String, gen: u64, problem: Option<String> },
-    /// Окно настроек сохранило файл.
-    Reload,
 }
 
 /// Итог действия со службой, питанием или контейнером.
@@ -81,6 +79,14 @@ struct TunnelRun {
 struct App {
     cfg: Config,
     cfg_file: PathBuf,
+    /// Размер и время изменения файла настроек при последнем чтении: изменился - перечитать.
+    cfg_stamp: Option<(std::time::SystemTime, u64)>,
+    /// Новая отметка файла, замеченная на прошлом шаге: перечитать, если она не изменится.
+    cfg_pending: Option<(std::time::SystemTime, u64)>,
+    /// Когда закрылось окно настроек: только что сохранённое им не требует уведомления.
+    settings_closed: Arc<Mutex<Option<Instant>>>,
+    /// Когда последний раз говорили «Настройки перечитаны».
+    notified: Option<Instant>,
     ssh_cfg: PathBuf,
     start_problem: String,
     gen: u64,
@@ -102,6 +108,11 @@ fn port_open(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(400)).is_ok()
 }
 
+/// Размер и время изменения файла: по ним видно, что его переписали.
+fn stamp(file: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    std::fs::metadata(file).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())))
+}
+
 fn kill(slot: &Arc<Mutex<Option<Child>>>) {
     if let Ok(mut g) = slot.lock() {
         if let Some(mut c) = g.take() {
@@ -116,6 +127,10 @@ impl App {
         let mut app = App {
             cfg: Config::default(),
             cfg_file: platform::config_file(),
+            cfg_stamp: None,
+            cfg_pending: None,
+            settings_closed: Arc::new(Mutex::new(None)),
+            notified: None,
             ssh_cfg: ssh::config_path(),
             start_problem: String::new(),
             gen: 0,
@@ -133,13 +148,52 @@ impl App {
     }
 
     /// Читает настройки заново. Открытые туннели закрываются: их машины могли измениться.
+    /// Читает настройки заново. Машины, описание которых не изменилось, сохраняют своё состояние и
+    /// открытые туннели: сохранение в окне настроек не должно сбрасывать всё подряд.
     fn load(&mut self) {
-        for t in self.tunnels.values() {
-            kill(&t.child);
+        self.load_from(true);
+    }
+
+    /// `create` - записать образец, если файла нет (при запуске; при слежении за файлом - нет:
+    /// редактор мог на миг убрать его, сохраняя).
+    fn load_from(&mut self, create: bool) {
+        // отметка - до чтения: запись, пришедшая во время чтения, будет замечена в следующий раз
+        self.cfg_stamp = stamp(&self.cfg_file);
+        let fresh = Config::load(&self.cfg_file, create);
+        // файл с ошибкой (или дописываемый прямо сейчас) не должен сбрасывать машины и туннели:
+        // остаётся прежнее, а в меню видно, что не так с файлом
+        if fresh.unreadable && !self.cfg.machines.is_empty() {
+            self.start_problem = tr!("файл настроек не применён: {}", "the settings file was not applied: {}", fresh.problems.join("; "));
+            return;
         }
-        self.tunnels.clear();
         self.gen += 1;
-        self.cfg = Config::load(&self.cfg_file, true);
+        let old = std::mem::replace(&mut self.cfg, fresh);
+        let mut kept: Vec<Option<usize>> = self.cfg.machines.iter().map(|m| old.machines.iter().position(|o| o == m)).collect();
+        // машина, в которую входят «через» изменившуюся машину, тоже считается изменившейся
+        loop {
+            let changed: Vec<String> = self.cfg.machines.iter().zip(&kept).filter(|(_, k)| k.is_none()).map(|(m, _)| m.id.clone()).collect();
+            let mut more = false;
+            for (m, k) in self.cfg.machines.iter().zip(kept.iter_mut()) {
+                if k.is_some() && !m.jump.is_empty() && changed.contains(&m.jump) {
+                    *k = None;
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        // туннель живёт, если его машина не менялась и он уже открыт (открывающийся ждал бы ответа
+        // прежнего поколения, который теперь отбрасывается)
+        let unchanged: Vec<String> = self.cfg.machines.iter().zip(&kept).filter(|(_, k)| k.is_some()).map(|(m, _)| m.id.clone()).collect();
+        self.tunnels.retain(|_, t| {
+            let keep = t.up && unchanged.contains(&t.machine);
+            if !keep {
+                kill(&t.child);
+            }
+            keep
+        });
+        let (mut old_states, mut old_timing): (Vec<Option<MState>>, Vec<Option<Timing>>) = (std::mem::take(&mut self.states).into_iter().map(Some).collect(), std::mem::take(&mut self.timing).into_iter().map(Some).collect());
         self.start_problem = match ssh::write_config(&self.cfg) {
             Ok(f) => {
                 self.ssh_cfg = f;
@@ -148,8 +202,44 @@ impl App {
             Err(e) => tr!("не удалось записать настройки ssh: {e}", "could not write the ssh settings: {e}"),
         };
         let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
-        self.states = self.cfg.machines.iter().map(|_| MState::default()).collect();
-        self.timing = self.cfg.machines.iter().map(|_| Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false }).collect();
+        self.states = kept
+            .iter()
+            .map(|k| match k.and_then(|j| old_states.get_mut(j).and_then(Option::take)) {
+                // ответы и итоги действий прежнего поколения больше не придут
+                Some(mut s) => {
+                    s.refreshing = false;
+                    s.busy = false;
+                    s
+                }
+                None => MState::default(),
+            })
+            .collect();
+        self.timing = kept.iter().map(|k| k.and_then(|j| old_timing.get_mut(j).and_then(Option::take)).unwrap_or(Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false })).collect();
+    }
+
+    /// Файл настроек изменился (сохранило окно настроек или правка в редакторе) - перечитать.
+    fn watch_settings(&mut self) {
+        let now = stamp(&self.cfg_file);
+        if now == self.cfg_stamp {
+            self.cfg_pending = None;
+            return;
+        }
+        // перечитывается, только когда файл два раза подряд одинаков: редактор, пишущий его по
+        // частям, не будет пойман на середине
+        if self.cfg_pending != now {
+            self.cfg_pending = now;
+            return;
+        }
+        self.cfg_pending = None;
+        self.load_from(false);
+        self.render();
+        // окно настроек само говорит, что сохранено; правку руками стоит подтвердить, но не чаще
+        // раза в минуту (редактор с автосохранением иначе засыпал бы уведомлениями)
+        let window = self.settings_open.load(Ordering::SeqCst) || self.settings_closed.lock().map(|t| t.map(|t| t.elapsed() < Duration::from_secs(15)).unwrap_or(false)).unwrap_or(false);
+        if !window && self.notified.map(|t| t.elapsed() > Duration::from_secs(60)).unwrap_or(true) {
+            self.notified = Some(Instant::now());
+            notify(config::APP, crate::lang::t("Настройки перечитаны", "Settings reloaded"));
+        }
     }
 
     // -------------------------------------------------------------- показ
@@ -199,6 +289,7 @@ impl App {
     // -------------------------------------------------------------- опрос
 
     fn tick(&mut self) {
+        self.watch_settings();
         let now = Instant::now();
         for i in 0..self.cfg.machines.len() {
             let period = if now < self.timing[i].fast_until { TICK } else { Duration::from_secs(self.cfg.refresh) };
@@ -709,14 +800,15 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         match Command::new(&exe).arg(&self.cfg_file).spawn() {
             Ok(mut child) => {
-                let (flag, proxy) = (self.settings_open.clone(), self.proxy.clone());
+                let (flag, closed) = (self.settings_open.clone(), self.settings_closed.clone());
                 flag.store(true, Ordering::SeqCst);
+                // сохранённое окно не ждёт закрытия: значок замечает изменение файла сам
                 std::thread::spawn(move || {
-                    let saved = child.wait().map(|s| s.code() == Some(0)).unwrap_or(false);
-                    flag.store(false, Ordering::SeqCst);
-                    if saved {
-                        let _ = proxy.send_event(UserEvent::Reload);
+                    let _ = child.wait();
+                    if let Ok(mut t) = closed.lock() {
+                        *t = Some(Instant::now());
                     }
+                    flag.store(false, Ordering::SeqCst);
                 });
             }
             Err(_) => {
@@ -968,12 +1060,6 @@ fn main() {
             Event::UserEvent(UserEvent::Poll { idx, gen, out }) if gen == app.gen => app.on_poll(idx, out),
             Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
-            Event::UserEvent(UserEvent::Reload) => {
-                app.load();
-                app.render();
-                app.tick();
-                notify(config::APP, crate::lang::t("Настройки сохранены и применены", "Settings saved and applied"));
-            }
             _ => {}
         }
         if *control_flow != ControlFlow::Exit {

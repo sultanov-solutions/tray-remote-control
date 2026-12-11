@@ -7,6 +7,7 @@
 use serde_json::{Map, Value};
 use std::path::Path;
 
+#[derive(PartialEq)]
 pub struct Service {
     pub id: String,
     pub label: String,
@@ -22,6 +23,7 @@ pub struct Service {
 }
 
 /// Своя команда: пункт меню открывает терминал на машине и сразу её выполняет.
+#[derive(PartialEq)]
 pub struct Cmd {
     pub id: String,
     pub label: String,
@@ -74,6 +76,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("none", ""),
 ];
 
+#[derive(PartialEq)]
 pub struct Tunnel {
     pub id: String,
     pub label: String,
@@ -87,6 +90,7 @@ pub struct Tunnel {
     pub requires: Vec<String>,
 }
 
+#[derive(PartialEq)]
 pub struct Machine {
     pub id: String,
     pub label: String,
@@ -124,11 +128,13 @@ pub struct Config {
     pub editor: String,
     pub machines: Vec<Machine>,
     pub problems: Vec<String>,
+    /// Файл не прочитан или не разобран: машин в нём не видно вовсе (а не «их нет»).
+    pub unreadable: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), problems: Vec::new() }
+        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), problems: Vec::new(), unreadable: false }
     }
 }
 
@@ -393,6 +399,7 @@ impl Config {
             Err(e) => {
                 crate::lang::set("auto");
                 c.problems.push(tr!("файл не читается: {e}", "the file cannot be read: {e}"));
+                c.unreadable = true;
                 return c;
             }
         };
@@ -403,6 +410,7 @@ impl Config {
             Ok(Value::Object(m)) => m,
             Ok(_) => {
                 c.problems.push(crate::lang::t("ожидались фигурные скобки с настройками", "curly braces with the settings were expected").into());
+                c.unreadable = true;
                 return c;
             }
             Err(e) => {
@@ -412,6 +420,7 @@ impl Config {
                     e.line(),
                     e.column()
                 ));
+                c.unreadable = true;
                 return c;
             }
         };

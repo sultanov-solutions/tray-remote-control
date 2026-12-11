@@ -6,6 +6,85 @@
 // кавычками или знаком доллара - это просто имя.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Ход передачи для индикатора в окне: сколько байт уже прошло и сколько ожидается (0 - неизвестно).
+pub struct Progress {
+    pub done: AtomicU64,
+    pub total: AtomicU64,
+    pub started: Mutex<std::time::Instant>,
+}
+
+impl Progress {
+    pub fn new() -> Self {
+        Progress { done: AtomicU64::new(0), total: AtomicU64::new(0), started: Mutex::new(std::time::Instant::now()) }
+    }
+    /// Новое действие: счёт с нуля.
+    pub fn reset(&self) {
+        self.done.store(0, Ordering::Relaxed);
+        self.total.store(0, Ordering::Relaxed);
+        if let Ok(mut s) = self.started.lock() {
+            *s = std::time::Instant::now();
+        }
+    }
+}
+
+thread_local! {
+    /// Куда считать байты в этом потоке; у фонового скачивания «заранее» счёта нет.
+    static CURRENT: std::cell::RefCell<Option<Arc<Progress>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Задаёт счётчик для действий, которые выполняет этот поток.
+pub fn track(p: Option<Arc<Progress>>) {
+    CURRENT.with(|c| *c.borrow_mut() = p);
+}
+
+fn current() -> Option<Arc<Progress>> {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+/// Добавляет к ожидаемому объёму.
+pub fn expect(bytes: u64) {
+    if let Some(p) = current() {
+        p.total.fetch_add(bytes, Ordering::Relaxed);
+    }
+}
+
+/// Запись, которая считает прошедшие через неё байты.
+struct Counting<W> {
+    inner: W,
+    progress: Option<Arc<Progress>>,
+}
+
+impl<W: Write> Write for Counting<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        if let Some(p) = &self.progress {
+            p.done.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn counting<W: Write>(inner: W) -> Counting<W> {
+    Counting { inner, progress: current() }
+}
+
+/// Сколько байт в файлах папки (или в самом файле) на этом компьютере.
+pub fn local_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::metadata(path) else { return 0 };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    std::fs::read_dir(path).map(|it| it.flatten().map(|e| local_size(&e.path())).sum()).unwrap_or(0)
+}
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -35,7 +114,7 @@ const RENAME: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r a; IFS= read -r b; 
 // минуса, не становится ключом
 const PACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; IFS= read -r n; cd -- "$d" || exit 3; [ -d "$n" ] || { echo not a folder >&2; exit 5; }; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; cd -- "./$n" || exit 3; tar -c -f - .'"#;
 const UNPACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; cd -- "$d" || exit 3; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; tar -x -f -'"#;
-const MEASURE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; n=$(find "$f" 2>/dev/null | wc -l); k=$(du -sk -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=0; echo "$n $k"'"#;
+const MEASURE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; n=$(find "$f" 2>/dev/null | wc -l); k=$(du -sk --apparent-size -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=$(du -sk -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=0; echo "$n $k"'"#;
 // перед «rm -rf» путь проверяется с раскрытыми ссылками: папку в самом корне не удалить и через ссылку
 const DELETE_TREE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; if [ -d "$f" ] && [ ! -L "$f" ]; then p=$(cd -P -- "$f/.." 2>/dev/null && pwd -P); t=$(cd -P -- "$f" 2>/dev/null && pwd -P); if [ -z "$p" ] || [ "$p" = / ] || [ "$t" = / ]; then echo refusing a top-level folder >&2; exit 8; fi; rm -rf -- "$f"; else rm -f -- "$f"; fi; if [ -e "$f" ] || [ -L "$f" ]; then echo could not remove everything: permission denied >&2; exit 7; fi'"#;
 const DELETE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; if [ -d "$f" ] && [ ! -L "$f" ]; then rmdir -- "$f"; else rm -f -- "$f"; fi'"#;
@@ -121,8 +200,8 @@ type Feed = Box<dyn FnOnce(&mut dyn Write) -> std::io::Result<()> + Send>;
 /// Вывод сценария возвращается целиком.
 fn run(r: &Remote, script: &str, lines: &[&str], body: Option<&Path>) -> Result<Vec<u8>, String> {
     let feed = body.map(|p| {
-        let p = p.to_path_buf();
-        Box::new(move |w: &mut dyn Write| std::io::copy(&mut std::fs::File::open(p)?, w).map(|_| ())) as Feed
+        let (p, progress) = (p.to_path_buf(), current());
+        Box::new(move |w: &mut dyn Write| std::io::copy(&mut std::fs::File::open(p)?, &mut Counting { inner: w, progress }).map(|_| ())) as Feed
     });
     run_feed(r, script, lines, feed)
 }
@@ -231,7 +310,7 @@ pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     let stderr = drain(child.stderr.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?, MAX_ERRORS);
     // не больше MAX_BYTES: «файл» может оказаться бесконечным (ссылка на /dev/zero и т.п.)
     let mut stdout = child.stdout.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
-    let copied = std::io::copy(&mut std::io::Read::take(&mut stdout, MAX_BYTES + 1), &mut target);
+    let copied = std::io::copy(&mut std::io::Read::take(&mut stdout, MAX_BYTES + 1), &mut counting(&mut target));
     let too_big = matches!(copied, Ok(n) if n > MAX_BYTES);
     if too_big {
         let _ = child.kill();
@@ -432,7 +511,7 @@ pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: 
 /// Возвращает описание сбоя потока (пусто - поток прочитан до конца).
 pub fn unpack<R: std::io::Read>(reader: R, dest: &Path, tree: &mut Tree) -> String {
     let mut broken = String::new();
-    let mut archive = tar::Archive::new(reader);
+    let mut archive = tar::Archive::new(TarGuard::new(reader));
     let mut seen = 0usize;
     match archive.entries() {
         Ok(entries) => {
@@ -464,7 +543,7 @@ pub fn unpack<R: std::io::Read>(reader: R, dest: &Path, tree: &mut Tree) -> Stri
                         }
                     }
                     tar::EntryType::Regular | tar::EntryType::Continuous if !rel.as_os_str().is_empty() => {
-                        let written = target.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::File::create(&target)).and_then(|mut f| std::io::copy(&mut std::io::Read::take(&mut entry, MAX_BYTES - tree.bytes), &mut f));
+                        let written = target.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::File::create(&target)).and_then(|f| std::io::copy(&mut std::io::Read::take(&mut entry, MAX_BYTES - tree.bytes), &mut counting(f)));
                         match written {
                             Ok(n) => {
                                 mark_downloaded(&target);
@@ -498,6 +577,129 @@ pub fn unpack<R: std::io::Read>(reader: R, dest: &Path, tree: &mut Tree) -> Stri
     broken
 }
 
+/// Самое большее для служебной записи архива (длинное имя, расширенные заголовки): их библиотека
+/// tar читает в память целиком, и машина могла бы объявить запись в гигабайты.
+pub const MAX_META: u64 = 1 << 20;
+
+/// Проверка потока tar до того, как его увидит библиотека: следит за границами записей и обрывает
+/// поток, если служебная запись (L, K, x, g) объявлена больше MAX_META. Сами данные не трогает.
+pub struct TarGuard<R> {
+    inner: R,
+    /// Сколько байт текущей записи (с выравниванием до 512) ещё пропустить до следующего заголовка.
+    skip: u64,
+    /// Сколько из них - сами данные записи (а не выравнивание).
+    data: u64,
+    head: Vec<u8>,
+    /// Содержимое текущей записи PAX (x): в ней может быть size= для следующего файла.
+    pax: Option<Vec<u8>>,
+    /// Размер следующего файла из записи PAX: он заменяет размер из заголовка, как и в библиотеке.
+    pax_size: Option<u64>,
+}
+
+impl<R> TarGuard<R> {
+    pub fn new(inner: R) -> Self {
+        TarGuard { inner, skip: 0, data: 0, head: Vec::with_capacity(512), pax: None, pax_size: None }
+    }
+}
+
+fn bad(text: &'static str, en: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, crate::lang::t(text, en))
+}
+
+/// Размер из заголовка tar: восьмеричные цифры или, если старший бит первого байта поднят, двоичное
+/// число (так пишут размеры больше 8 ГБ). Значение больше 64 бит - не размер, а подлог.
+pub fn header_size(field: &[u8]) -> Option<u64> {
+    if field.first().map(|b| b & 0x80 != 0).unwrap_or(false) {
+        let (high, low) = field.split_at(field.len().saturating_sub(8));
+        if high.first().map(|b| b & 0x7f != 0).unwrap_or(false) || high.iter().skip(1).any(|b| *b != 0) {
+            return None;
+        }
+        Some(low.iter().fold(0u64, |n, b| (n << 8) | *b as u64))
+    } else {
+        field.iter().skip_while(|b| **b == b' ').take_while(|b| (b'0'..=b'7').contains(b)).try_fold(0u64, |n, b| n.checked_mul(8)?.checked_add((b - b'0') as u64))
+    }
+}
+
+/// size= из записи PAX («длина ключ=значение\n» подряд).
+fn pax_size(record: &[u8]) -> Option<u64> {
+    let text = String::from_utf8_lossy(record);
+    text.lines().filter_map(|l| l.split_once(' ').map(|(_, kv)| kv)).find_map(|kv| kv.strip_prefix("size=")).and_then(|v| v.trim().parse().ok())
+}
+
+impl<R: std::io::Read> std::io::Read for TarGuard<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        let mut rest = &buf[..n];
+        while !rest.is_empty() {
+            if self.skip > 0 {
+                let k = (self.skip.min(rest.len() as u64)) as usize;
+                let body = (self.data.min(k as u64)) as usize;
+                if let Some(pax) = self.pax.as_mut() {
+                    pax.extend_from_slice(&rest[..body]);
+                }
+                self.data -= body as u64;
+                self.skip -= k as u64;
+                rest = &rest[k..];
+                if self.skip == 0 {
+                    if let Some(pax) = self.pax.take() {
+                        self.pax_size = pax_size(&pax);
+                    }
+                }
+                continue;
+            }
+            let k = (512 - self.head.len()).min(rest.len());
+            self.head.extend_from_slice(&rest[..k]);
+            rest = &rest[k..];
+            if self.head.len() < 512 {
+                break;
+            }
+            let kind = self.head[156];
+            let size = header_size(&self.head[124..136]);
+            let empty = self.head.iter().all(|b| *b == 0);
+            self.head.clear();
+            if empty {
+                continue;
+            }
+            let Some(mut size) = size else { return Err(bad("неверный размер в заголовке архива - поток остановлен", "invalid size in an archive header - stream stopped")) };
+            let meta = matches!(kind, b'L' | b'K' | b'x' | b'g');
+            if meta && size > MAX_META {
+                return Err(bad("служебная запись архива слишком велика - поток остановлен", "an archive metadata record is too large - stream stopped"));
+            }
+            if kind == b'x' {
+                self.pax = Some(Vec::with_capacity(size as usize));
+            } else if !meta {
+                if let Some(s) = self.pax_size.take() {
+                    size = s;
+                }
+            }
+            self.data = size;
+            self.skip = size.div_ceil(512).checked_mul(512).ok_or_else(|| bad("неверный размер в заголовке архива - поток остановлен", "invalid size in an archive header - stream stopped"))?;
+            if self.skip == 0 {
+                if let Some(pax) = self.pax.take() {
+                    self.pax_size = pax_size(&pax);
+                }
+            }
+        }
+        Ok(n)
+    }
+}
+
+/// Сколько займёт папка в потоке tar: заголовок на каждую запись, данные с выравниванием и конец
+/// архива. По этому числу считается ход отправки папки.
+pub fn local_tar_size(path: &Path) -> u64 {
+    fn walk(p: &Path, depth: u32) -> u64 {
+        let Ok(meta) = std::fs::symlink_metadata(p) else { return 0 };
+        if meta.is_file() {
+            512 + meta.len().div_ceil(512) * 512
+        } else if meta.is_dir() && depth < 64 {
+            512 + std::fs::read_dir(p).map(|it| it.flatten().map(|e| walk(&e.path(), depth + 1)).sum()).unwrap_or(0)
+        } else {
+            512
+        }
+    }
+    walk(path, 0) + 1024
+}
+
 /// Отправляет папку с этого компьютера в папку `dir` машины целиком. Файлы с теми же именами
 /// на машине перезаписываются, остальное в её папке остаётся.
 pub fn upload_tree(r: &Remote, from: &Path, dir: &str) -> Result<Tree, String> {
@@ -522,9 +724,9 @@ pub fn upload_tree(r: &Remote, from: &Path, dir: &str) -> Result<Tree, String> {
             }
         }
     }
-    let (src, root) = (from.to_path_buf(), name.clone());
+    let (src, root, progress) = (from.to_path_buf(), name.clone(), current());
     let feed: Feed = Box::new(move |w: &mut dyn Write| {
-        let mut b = tar::Builder::new(w);
+        let mut b = tar::Builder::new(Counting { inner: w, progress });
         b.follow_symlinks(false);
         b.append_dir_all(&root, &src)?;
         b.finish()

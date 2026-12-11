@@ -86,7 +86,7 @@
   <div id="scroll"><div id="form"></div></div>
   <div id="bar">
     <div id="help"></div>
-    <button id="cancel" data-en="Cancel">Отмена</button>
+    <button id="cancel" data-en="Close">Закрыть</button>
     <button id="save" class="primary" data-en="Save">Сохранить</button>
   </div>
 </div>
@@ -430,8 +430,29 @@ async function save() {
     if (!await ask(tx("В настройках есть замечания:\n\n", "There are issues in the settings:\n\n") + list + tx("\n\nСохранить всё равно?", "\n\nSave anyway?"), [[tx("Нет", "No"), "outline", false], [tx("Сохранить", "Save"), "primary", true]])) return;
   }
   const s = await call("save", { text });
-  if (s && s.error) help(tx("Не удалось сохранить: ", "Could not save: ") + s.error, true);
+  if (s && s.error) { help(tx("Не удалось сохранить: ", "Could not save: ") + s.error, true); return false; }
+  savedText = text;
+  help(tx("Сохранено. Значок применит изменения через пару секунд; окно можно не закрывать.", "Saved. The tray icon applies the changes within a couple of seconds; the window can stay open."));
+  return true;
 }
+
+// что записано в файл в последний раз: с ним сравнивается текущее, чтобы знать, есть ли несохранённое
+let savedText = null;
+const unsaved = () => savedText !== null && write() !== savedText;
+
+/** Закрыть окно; если есть несохранённые изменения - сначала спросить. */
+async function closeWindow() {
+  if ($("ask").classList.contains("on")) return;
+  if (document.activeElement) document.activeElement.blur();
+  if (unsaved()) {
+    const choice = await ask(tx("Есть несохранённые изменения. Сохранить их перед закрытием?", "There are unsaved changes. Save them before closing?"),
+      [[tx("Не сохранять", "Don't save"), "outline", "drop"], [tx("Отмена", "Cancel"), "outline", null], [tx("Сохранить", "Save"), "primary", "save"]]);
+    if (choice === null) return;
+    if (choice === "save" && !await save()) return;
+  }
+  call("close");
+}
+window.__closeRequested = closeWindow;
 
 /** Ширина и видимость боковой панели запоминаются программой окна. */
 function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 280, noside: document.body.classList.contains("noside") }); }
@@ -448,8 +469,11 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   };
   grip.ondblclick = () => { document.body.classList.add("noside"); savePrefs(); };
   $("save").onclick = save;
-  $("cancel").onclick = () => call("close");
-  addEventListener("keydown", e => { if (e.key === "Escape") { if ($("ask").classList.contains("on")) return; call("close"); } });
+  $("cancel").onclick = closeWindow;
+  addEventListener("keydown", e => {
+    if (e.key === "Escape") { if (!$("ask").classList.contains("on")) closeWindow(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!$("ask").classList.contains("on")) save(); }
+  });
   addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
 
   const r = await call("load");
@@ -468,7 +492,8 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
   renderSide(); renderForm();
   if (want === "machine") help(tx("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.", "Address or name. If you log in through another machine - as that machine sees it."));
-  if (r.auto) save();      // проверка без человека: загрузили - сохранили
+  savedText = write();
+  if (r.auto) { if (await save()) call("close"); }      // проверка без человека: загрузили, сохранили, закрыли
 })();
 </script>
 </body>
