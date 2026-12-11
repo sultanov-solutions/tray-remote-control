@@ -53,11 +53,14 @@ fn load(file: &Path) -> Value {
 /// Замечания, которые программа выдала бы на такой файл.
 fn check(text: &str) -> Value {
     let tmp = std::env::temp_dir().join(format!("trc-check-{}.json", std::process::id()));
+    // проверка читает правленый текст, а язык окна остаётся тем, с которым оно открылось
+    let was = lang::code();
     let problems = match std::fs::write(&tmp, text) {
         Ok(()) => config::Config::load(&tmp, false).problems,
         Err(e) => vec![tr!("не удалось проверить настройки: {e}", "could not check the settings: {e}")],
     };
     let _ = std::fs::remove_file(&tmp);
+    lang::set(was);
     json!({ "problems": problems })
 }
 
@@ -146,6 +149,17 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
     ok &= step("удаление папки со всем содержимым", files::delete(&r, dir, &test, true).map(|_| "удалена".into()));
     let _ = std::fs::remove_dir_all(&tree);
     let _ = std::fs::remove_dir_all(&down);
+    // если рядом подготовлена папка trc-links (папка real с жёсткой ссылкой и ссылка link на неё) - проверить и её
+    let links = files::join(dir, "trc-links");
+    if files::list(&r, &links).is_ok() {
+        for name in ["link", "real"] {
+            ok &= step(&format!("скачивание {name}"), files::download_tree(&r, &links, name, &down, false).and_then(|(p, t)| {
+                let same = std::fs::read_to_string(p.join("f.txt")).ok() == Some("hi\n".into()) && std::fs::read_to_string(p.join("hard.txt")).ok() == Some("hi\n".into());
+                if same && t.warning.is_empty() { Ok(format!("файлов {}", t.files)) } else { Err(format!("не совпало: {t:?}")) }
+            }));
+        }
+        let _ = std::fs::remove_dir_all(&down);
+    }
     ok &= step("после уборки", files::list(&r, dir).and_then(|(_, e)| if e.iter().any(|x| x.name == test) { Err("пробная папка осталась".into()) } else { Ok("чисто".into()) }));
     let _ = std::fs::remove_file(&local);
     let _ = std::fs::remove_file(&back);
@@ -159,8 +173,8 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() == 6 && args[1] == "--files" {
-        return files_window::run(&args[2], &args[3], &args[4], &args[5]);
+    if args.len() == 7 && args[1] == "--files" {
+        return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }
     if args.len() == 6 && args[1] == "--files-check" {
         std::process::exit(files_check(&args[2], &args[3], &args[4], &args[5]));

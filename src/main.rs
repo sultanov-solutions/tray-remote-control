@@ -10,6 +10,7 @@
 mod lang;
 mod config;
 #[cfg(test)]
+#[allow(dead_code)]
 mod files;
 mod icon;
 mod menu;
@@ -492,7 +493,7 @@ impl App {
             return;
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
-        if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).spawn() {
+        if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).arg(&self.cfg_file).spawn() {
             notify(crate::lang::t("Не удалось открыть окно с файлами", "Could not open the files window"), &format!("{}: {e}", exe.display()));
         }
     }

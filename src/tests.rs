@@ -245,10 +245,73 @@ fn menu_follows_state() {
 }
 
 #[test]
+fn names_from_machines_stay_in_their_folder() {
+    use crate::files::{inside, local_name_ok};
+    use std::path::Path;
+    for good in ["a.txt", "папка $x", "-n.txt", ".env", "a 'b'"] {
+        assert!(local_name_ok(good), "{good}");
+    }
+    for bad in ["COM¹", "conin$", "CONOUT$.txt", "D:", "C:x", "a:b", "..\\..\\x", "a\\b", "x?", "con", "CON.txt", "lpt1", "name.", "name ", "..", ".", "", "a/b"] {
+        assert!(!local_name_ok(bad), "{bad}");
+    }
+    assert_eq!(inside(Path::new("./sub/f.txt")).unwrap(), Path::new("sub").join("f.txt"));
+    assert_eq!(inside(Path::new("./")).unwrap(), Path::new(""));
+    for bad in ["./../x", "/x", "./sub/../../x", "./C:/Users/x", "./a\\..\\..\\x", "./con"] {
+        assert!(inside(Path::new(bad)).is_none(), "{bad}");
+    }
+}
+
+#[test]
 fn language_pairs() {
     crate::lang::pin("ru");
     let n = 5;
     assert_eq!(tr!("{n} машин", "{n} machines"), "5 машин");
     assert_eq!(tr!("{} из {}", "{} of {}", 1, 2), "1 из 2");
     assert_eq!(crate::lang::t("да", "yes"), "да");
+}
+
+/// Поток tar с машины, которой нельзя доверять: распаковка не выходит за пределы папки.
+#[test]
+fn hostile_folder_stream_stays_inside() {
+    fn entry(out: &mut Vec<u8>, path: &str, kind: tar::EntryType, link: &str, body: &[u8]) {
+        let mut h = tar::Header::new_gnu();
+        h.as_old_mut().name[..path.len()].copy_from_slice(path.as_bytes());
+        h.as_old_mut().linkname[..link.len()].copy_from_slice(link.as_bytes());
+        h.set_entry_type(kind);
+        h.set_size(body.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        out.extend_from_slice(h.as_bytes());
+        out.extend_from_slice(body);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    use tar::EntryType::{Directory, Link, Regular, Symlink};
+    let mut t = Vec::new();
+    entry(&mut t, "./", Directory, "", b"");
+    entry(&mut t, "./ok.txt", Regular, "", b"hello");
+    entry(&mut t, "./../evil.txt", Regular, "", b"x");
+    entry(&mut t, "./sub/again.txt", Link, "./ok.txt", b"");
+    entry(&mut t, "./outside.txt", Link, "./../../etc/passwd", b"");
+    entry(&mut t, "./s", Symlink, "/etc", b"");
+    entry(&mut t, "./con", Regular, "", b"x");
+    entry(&mut t, "./a:b", Regular, "", b"x");
+    entry(&mut t, "./sub/../../x.txt", Regular, "", b"x");
+    entry(&mut t, "/abs.txt", Regular, "", b"x");
+    t.extend_from_slice(&[0u8; 1024]);
+
+    let base = std::env::temp_dir().join(format!("trc-unpack-{}", std::process::id()));
+    let dest = base.join("top");
+    std::fs::create_dir_all(&dest).unwrap();
+    let mut tree = crate::files::Tree::default();
+    let broken = crate::files::unpack(&t[..], &dest, &mut tree);
+    let read = |p: &std::path::Path| std::fs::read_to_string(p).ok();
+    assert_eq!(broken, "");
+    assert_eq!(read(&dest.join("ok.txt")).as_deref(), Some("hello"));
+    assert_eq!(read(&dest.join("sub").join("again.txt")).as_deref(), Some("hello"), "второе имя файла - копией");
+    assert_eq!((tree.files, tree.skipped), (2, 7), "{tree:?}");
+    assert!(!base.join("evil.txt").exists() && !dest.join("s").exists() && !dest.join("outside.txt").exists());
+    let mut names: Vec<String> = std::fs::read_dir(&dest).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["ok.txt", "sub"]);
+    let _ = std::fs::remove_dir_all(&base);
 }

@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
   window), drag a folder out, delete a folder with everything in it (the question shows how many
   items and how much space). Folders in the root of a machine are never deleted whole.
 
+### Security
+- Names coming from a machine are checked before they become local paths: a hostile or broken
+  server can no longer make the file window write or delete outside the chosen folder on Windows
+  (names like `D:` or `..\x`). Downloads, answers and messages from a machine have size limits;
+  downloaded files are marked as coming from the internet on Windows.
+
 ## [0.2.0] - 2026-12-10
 
 Files: a built-in file window for remote machines and folders of containers.

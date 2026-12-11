@@ -391,6 +391,7 @@ impl Config {
                 "{}".to_string() // настроек ещё нет, но этот компьютер в меню быть должен
             }
             Err(e) => {
+                crate::lang::set("auto");
                 c.problems.push(tr!("файл не читается: {e}", "the file cannot be read: {e}"));
                 return c;
             }
@@ -443,7 +444,7 @@ impl Config {
                     Value::Object(m) => {
                         for (name, pv) in m {
                             match local_path(&text(pv)) {
-                                _ if !safe_name(name) => c.problems.push(tr!("keys: недопустимое имя ключа «{}»", "keys: invalid key name «{}»", clean(name, 20))),
+                                _ if !safe_name(name) => c.problems.push(tr!("keys: недопустимое имя ключа «{}»", "keys: invalid key name \"{}\"", clean(name, 20))),
                                 None => c.problems.push(tr!("keys.{name}: недопустимый путь к файлу ключа", "keys.{name}: invalid path to the key file")),
                                 Some(p) => {
                                     if !Path::new(&p).is_file() {
@@ -463,7 +464,7 @@ impl Config {
                         c.problems.push(tr!("language: допустимо auto, ru или en", "language: use auto, ru or en"));
                     }
                 }
-                other => c.problems.push(tr!("неизвестный ключ «{}»", "unknown key «{}»", clean(other, 20))),
+                other => c.problems.push(tr!("неизвестный ключ «{}»", "unknown key \"{}\"", clean(other, 20))),
             }
         }
 
@@ -575,7 +576,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                 if let Some((_, p)) = keys.iter().find(|(name, _)| *name == s) {
                     m.identity = p.clone();
                 } else if !s.contains(['/', '\\', ':', '~']) {
-                    problems.push(tr!("{pre}identity: в разделе keys нет ключа «{}»", "{pre}identity: there is no key «{}» in the keys section", clean(&s, 30)));
+                    problems.push(tr!("{pre}identity: в разделе keys нет ключа «{}»", "{pre}identity: there is no key \"{}\" in the keys section", clean(&s, 30)));
                 } else {
                     match local_path(&s) {
                         Some(p) => {
@@ -612,7 +613,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                             Value::String(run) => (String::new(), run.trim().to_string()),
                             Value::Object(o) => {
                                 if let Some(k) = o.keys().find(|k| !["label", "run", "icon"].contains(&k.as_str())) {
-                                    problems.push(tr!("{name}неизвестный ключ «{}»", "{name}unknown key «{}»", clean(k, 20)));
+                                    problems.push(tr!("{name}неизвестный ключ «{}»", "{name}unknown key \"{}\"", clean(k, 20)));
                                     continue;
                                 }
                                 if let Some(want) = o.get("icon").map(text).filter(|x| !x.is_empty()) {
@@ -620,7 +621,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                                         Some((_, sign)) => icon = sign.to_string(),
                                         None => {
                                             let names: Vec<&str> = ICONS.iter().map(|(n, _)| *n).collect();
-                                            problems.push(tr!("{name}нет значка «{}»; есть: {}", "{name}no icon «{}»; available: {}", clean(&want, 20), names.join(", ")));
+                                            problems.push(tr!("{name}нет значка «{}»; есть: {}", "{name}no icon \"{}\"; available: {}", clean(&want, 20), names.join(", ")));
                                         }
                                     }
                                 }
@@ -657,13 +658,13 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                 }
                 _ => problems.push(tr!("{pre}tunnels: ожидались фигурные скобки", "{pre}tunnels: curly braces were expected")),
             },
-            other => problems.push(tr!("{pre}неизвестный ключ «{}»", "{pre}unknown key «{}»", clean(other, 20))),
+            other => problems.push(tr!("{pre}неизвестный ключ «{}»", "{pre}unknown key \"{}\"", clean(other, 20))),
         }
     }
     for t in &m.tunnels {
         for r in &t.requires {
             if !m.services.iter().any(|s| s.id == *r) {
-                problems.push(tr!("{pre}туннель {} требует службу «{r}», которой нет у машины", "{pre}tunnel {} requires the service «{r}», which the machine does not have", t.id));
+                problems.push(tr!("{pre}туннель {} требует службу «{r}», которой нет у машины", "{pre}tunnel {} requires the service \"{r}\", which the machine does not have", t.id));
             }
         }
     }

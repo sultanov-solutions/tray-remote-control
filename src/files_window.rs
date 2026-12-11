@@ -1,5 +1,5 @@
 // Окно-проводник: папка удалённой машины. Запускается значком как
-//     tray-remote-control-settings --files <файл настроек ssh> <запись машины> <название> <путь>
+//     tray-remote-control-settings --files <файл настроек ssh> <запись машины> <название> <путь> <файл настроек>
 //
 // Страница (ui/files.html) только показывает; всё, что касается машины и файлов этого компьютера,
 // делает эта программа. Долгие действия (список, скачивание, отправка) идут в фоне, чтобы окно
@@ -41,7 +41,7 @@ fn fetch(remote: &Remote, cache: &DragCache, dir: &str, items: &Value) -> (Vec<P
     for item in items.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
         let name = item["name"].as_str().unwrap_or("").to_string();
         let (size, mtime) = (item["size"].as_u64().unwrap_or(0), item["mtime"].as_u64().unwrap_or(0));
-        if !files::name_ok(&name) {
+        if !files::local_name_ok(&name) {
             errors.push(tr!("{name}: недопустимое имя", "{name}: invalid name"));
             continue;
         }
@@ -88,8 +88,9 @@ fn modified(p: &Path) -> Option<SystemTime> {
 fn local_copy(alias: &str, remote_dir: &str, name: &str) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    remote_dir.hash(&mut h);
-    ssh::config_path().with_file_name("files").join(alias).join(format!("{:08x}", h.finish() as u32)).join(name)
+    // и имя тоже: в Windows «A.txt» и «a.txt» с машины иначе делили бы одну копию
+    (remote_dir, name).hash(&mut h);
+    ssh::config_path().with_file_name("files").join(alias).join(format!("{:016x}", h.finish())).join(name)
 }
 
 fn list(r: &Remote, dir: &str) -> Value {
@@ -133,7 +134,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         // скачать копию и открыть её программой системы или редактором из настроек
         "open" => {
             let (dir, name) = (s("dir"), s("name"));
-            if !files::name_ok(&name) {
+            if !files::local_name_ok(&name) {
                 return json!({ "error": crate::lang::t("недопустимое имя", "invalid name") });
             }
             let (file, local) = (files::join(&dir, &name), local_copy(&remote.alias, &dir, &name));
@@ -180,6 +181,8 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
                 let name = item["name"].as_str().unwrap_or("").to_string();
                 let result = if item["kind"].as_str() == Some("d") {
                     files::download_tree(remote, &dir, &name, folder, false).map(|(_, tree)| tree.warning)
+                } else if !files::local_name_ok(&name) {
+                    Err(crate::lang::t("такое имя недопустимо на этом компьютере", "this name is not allowed on this computer").into())
                 } else {
                     files::download(remote, &files::join(&dir, &name), &folder.join(&name)).map(|_| String::new())
                 };
@@ -238,9 +241,10 @@ fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
     let _ = proxy.send_event(format!("\u{1}{id}\u{1}{value}"));
 }
 
-pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
+pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str) {
     let remote = Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
-    let editor = config::Config::load(&platform::config_file(), false).editor;
+    // те же настройки, с которыми работает значок: язык и редактор берутся из них
+    let editor = config::Config::load(Path::new(cfg_file), false).editor;
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
     let cache: DragCache = Arc::new(Mutex::new(HashMap::new()));
     // идёт перетаскивание ИЗ окна: брошенное в это время в само окно - наши же файлы, их не отправляем
