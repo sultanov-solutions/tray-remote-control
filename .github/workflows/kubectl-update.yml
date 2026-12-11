@@ -1,0 +1,70 @@
+name: kubectl update
+
+# Once a week: move the pinned kubectl to the latest stable release, run the full CI (with a real
+# kind cluster) on a branch, then put it on main. With nothing unreleased on main it also tags a
+# patch version and publishes it; otherwise the change waits in [Unreleased] for a release by hand.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: kubectl-update
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      kubectl: ${{ steps.update.outputs.kubectl }}
+      tag: ${{ steps.update.outputs.tag }}
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: update
+        run: bash packaging/kubectl-update.sh
+      - id: push
+        if: steps.update.outputs.kubectl != ''
+        env:
+          KUBECTL: ${{ steps.update.outputs.kubectl }}
+          TAG: ${{ steps.update.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "kubectl ${KUBECTL#v}${TAG:+, release ${TAG#v}}"
+          git push --force origin HEAD:refs/heads/auto/kubectl
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: prepare
+    if: needs.prepare.outputs.sha != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  publish:
+    needs: [prepare, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          # только перемотка вперёд: если в main за это время что-то пришло, ничего не публикуем -
+          # через неделю попытка повторится уже поверх нового main
+          git push origin HEAD:refs/heads/main
+          git push origin --delete auto/kubectl
+          if [ -n "$TAG" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Tray Remote Control ${TAG#v}"
+            git push origin "$TAG"
+            gh workflow run release.yml -f tag="$TAG"
+          fi

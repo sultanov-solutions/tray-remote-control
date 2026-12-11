@@ -4,6 +4,15 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # the weekly kubectl update starts it by hand: a tag pushed by a workflow starts no other workflow
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish, like v1.2.3
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -15,14 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # release notes: the section of CHANGELOG.md for this version
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           awk -v v="$version" '/^## \[/{p = index($0, "[" v "]") > 0} p' CHANGELOG.md | sed '1d' > notes.md
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Tray Remote Control $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "Tray Remote Control $TAG" --notes-file notes.md --verify-tag
 
   build:
     needs: release
@@ -37,6 +48,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev
@@ -47,7 +60,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          dir="tray-remote-control-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          dir="tray-remote-control-${TAG}-${{ matrix.name }}"
           mkdir "$dir"
           bin="target/${{ matrix.target }}/release"
           # kubectl for the Kubernetes clusters: the pinned version, checked by its SHA-256
@@ -66,7 +79,7 @@ jobs:
           elif [ "${{ runner.os }}" = "macOS" ]; then
             # macOS gets an application bundle instead of two bare executables
             rm "$dir/tray-remote-control" "$dir/tray-remote-control-settings"
-            packaging/macos/bundle.sh "$bin" "${GITHUB_REF_NAME#v}" "$dir"
+            packaging/macos/bundle.sh "$bin" "${TAG#v}" "$dir"
             ditto -c -k --keepParent "$dir" "$dir.zip"
           else
             tar -czf "$dir.tar.gz" "$dir"
@@ -80,4 +93,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" tray-remote-control-"$GITHUB_REF_NAME"-${{ matrix.name }}.* --clobber
+        run: gh release upload "$TAG" tray-remote-control-"$TAG"-${{ matrix.name }}.* --clobber

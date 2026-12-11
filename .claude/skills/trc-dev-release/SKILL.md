@@ -41,6 +41,18 @@ directly, so keep its mode `100755` (`git update-index --chmod=+x` for any new s
 
 ## Updating kubectl
 
+Automatic: `.github/workflows/kubectl-update.yml` runs every Monday (and by hand from the Actions
+tab). `packaging/kubectl-update.sh` moves the pin to `https://dl.k8s.io/release/stable.txt` with
+the official checksums; the full CI runs on branch `auto/kubectl` (plus `--kube-check` against a
+kind cluster); then main is fast-forwarded. With an empty `[Unreleased]` the script also bumps the
+patch version and writes the changelog section, and the workflow tags it and starts `release.yml`
+(a tag pushed by a workflow starts nothing by itself). With unreleased work on main the kubectl
+line joins `[Unreleased]` and nothing is published. If main moved during the run, the push is
+refused and the next run tries again. Keep `[Unreleased]` empty after a release: CI-only changes
+do not go to the changelog.
+
+By hand (another version, or the robot is off):
+
 1. Pick a release from `https://dl.k8s.io/release/stable.txt`.
 2. Fetch the official checksums
    `https://dl.k8s.io/release/<v>/bin/<os>/<arch>/kubectl[.exe].sha256` for windows/amd64,

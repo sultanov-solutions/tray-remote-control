@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # the weekly kubectl update runs the same checks on its branch before publishing
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 jobs:
   build:
@@ -14,6 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev
@@ -35,6 +43,16 @@ jobs:
           cat folders.txt
           grep -F "/data   →   $PWD/assets" folders.txt
           docker rm -f trc-ci
+      - name: The pinned kubectl works with a real cluster (kind)
+        if: runner.os == 'Linux'
+        run: |
+          bash packaging/fetch-kubectl.sh linux amd64 target/release
+          kind create cluster --name trc --kubeconfig "$PWD/kind.yaml" --wait 180s
+          printf '{ "clusters": { "kind": { "label": "kind", "kubeconfig": "%s" } } }\n' "$PWD/kind.yaml" > kube.json
+          ok=0; ./target/release/tray-remote-control-settings --kube-check kube.json kind kube.txt || ok=$?
+          cat kube.txt
+          kind delete cluster --name trc
+          exit $ok
       - name: The macOS application bundle is assembled
         if: runner.os == 'macOS'
         run: |
