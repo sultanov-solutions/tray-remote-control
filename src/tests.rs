@@ -621,3 +621,28 @@ fn kube_pod_files_end_to_end() {
     let _ = std::fs::remove_dir_all(&work);
     let _ = std::fs::remove_file(&fake);
 }
+
+#[test]
+fn kube_console_script() {
+    let s = crate::kube::console_script();
+    // одна строка без кавычек и процентов: так она проходит через cmd.exe
+    assert!(!s.contains('"') && !s.contains('%') && !s.contains('\n') && !s.ends_with('\\'), "{s}");
+}
+
+/// Консоль пода в оболочке, как её увидит контейнер: без TERM, bash есть.
+#[cfg(unix)]
+#[test]
+fn kube_console_colors() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if Command::new("bash").arg("-c").arg("true").status().is_err() {
+        return;
+    }
+    let mut child = Command::new("sh").arg("-c").arg(crate::kube::console_script()).env_remove("TERM").env("HOME", std::env::temp_dir()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"echo TERM=$TERM; alias ls; case $PS1 in *32m*) echo COLOR;; esac; exit\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("TERM=xterm-256color"), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("ls --color=auto"), "{text}");
+    assert!(text.contains("COLOR"), "{text}");
+}

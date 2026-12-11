@@ -425,8 +425,8 @@ impl App {
     /// Консоль в контейнере пода - обычное окно терминала, как SSH-терминал у машин:
     /// `kubectl exec -it`, внутри bash, если он есть в образе, иначе sh.
     fn pod_console(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
-        const INNER: &str = "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi";
-        let tail = ["exec", "-it", "-n", ns, pod, "-c", container, "--", "sh", "-c", INNER].iter().map(|x| x.to_string()).collect();
+        let inner = kube::console_script();
+        let tail = ["exec", "-it", "-n", ns, pod, "-c", container, "--", "sh", "-c", &inner].iter().map(|x| x.to_string()).collect();
         self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("Консоль пода не открыта", "Pod console not opened"));
     }
 

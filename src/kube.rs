@@ -575,6 +575,48 @@ pub fn ensure(slot: &std::sync::Mutex<Option<Socks>>, ssh_cfg: &Path, alias: &st
     Ok(port)
 }
 
+// ---------------------------------------------------------------- консоль в поде
+
+/// Настройки bash в консоли пода: сначала ~/.bashrc образа, затем цвет - только там, где образ его
+/// не задал сам (приглашение без цвета, ls и grep без --color).
+const BASH_RC: &str = r#"[ -r ~/.bashrc ] && . ~/.bashrc
+rm -f -- "$__trc_rc"; unset __trc_rc
+case "$PS1" in *'\e['*|*'\033['*|*$'\e'*) ;; *) PS1='\[\e[1;32m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ ' ;; esac
+alias ls >/dev/null 2>&1 || { ls --color=auto -d / >/dev/null 2>&1 && alias ls='ls --color=auto'; }
+alias grep >/dev/null 2>&1 || { echo x | grep --color=auto x >/dev/null 2>&1 && alias grep='grep --color=auto'; }
+"#;
+
+/// То же для sh без bash (busybox ash понимает цветное приглашение, dash - нет).
+const SH_RC: &str = r#"rm -f -- "$ENV"
+alias ls >/dev/null 2>&1 || { ls --color=auto -d / >/dev/null 2>&1 && alias ls='ls --color=auto'; }
+case "$(readlink -f /bin/sh 2>/dev/null)" in *busybox*) PS1='\[\e[1;32m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ ' ;; esac
+"#;
+
+fn b64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        s.push(A[(n >> 18) as usize & 63] as char);
+        s.push(A[(n >> 12) as usize & 63] as char);
+        s.push(if c.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
+        s.push(if c.len() > 2 { A[n as usize & 63] as char } else { '=' });
+    }
+    s
+}
+
+/// Запуск оболочки в консоли пода. `kubectl exec` не передаёт TERM - без него программы не выводят
+/// цвет; задаём его, если в контейнере его нет. Сценарий - одна строка без кавычек и знака процента:
+/// на Windows он проходит через командную строку cmd.exe. Настройки цвета едут в base64 и
+/// разворачиваются во временный файл; нет base64 или mktemp - оболочка запускается как есть.
+pub fn console_script() -> String {
+    format!(
+        "case ${{TERM:-dumb}} in dumb) export TERM=xterm-256color;; esac; if command -v bash >/dev/null 2>&1; then f=$(mktemp 2>/dev/null) && echo {} | base64 -d > $f 2>/dev/null && export __trc_rc=$f && exec bash --rcfile $f -i; exec bash; else f=$(mktemp 2>/dev/null) && echo {} | base64 -d > $f 2>/dev/null && export ENV=$f && exec sh -i; exec sh; fi",
+        b64(BASH_RC.as_bytes()),
+        b64(SH_RC.as_bytes())
+    )
+}
+
 /// Возраст коротко: 45s, 12m, 3h, 5d.
 pub fn age(created: i64, now: i64) -> String {
     if created <= 0 || now < created {
