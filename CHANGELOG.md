@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - README rewritten: what the program does and how, settings reference, file window, keys.
+- README: badges, a banner and screenshots of the file window and the settings window.
+- CONTRIBUTING.md, SECURITY.md (private vulnerability reports) and issue forms.
 
 ## [0.3.0] - 2026-12-11
 

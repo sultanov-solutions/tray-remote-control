@@ -139,7 +139,7 @@ function mock(cmd) {
   if (cmd === "load") return { lang: new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en"), text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
       services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
-      commands: { hosts: { label: "Править /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
+      commands: { hosts: { label: "Edit /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } },

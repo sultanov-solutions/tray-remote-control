@@ -1,5 +1,11 @@
 # <img src="assets/icon.png" width="40" align="top" alt=""> Tray Remote Control
 
+[![CI](https://github.com/sultanov-solutions/tray-remote-control/actions/workflows/ci.yml/badge.svg)](https://github.com/sultanov-solutions/tray-remote-control/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sultanov-solutions/tray-remote-control)](https://github.com/sultanov-solutions/tray-remote-control/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/sultanov-solutions/tray-remote-control/total)](https://github.com/sultanov-solutions/tray-remote-control/releases)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-informational)
+[![License: MIT](https://img.shields.io/github/license/sultanov-solutions/tray-remote-control)](LICENSE)
+
 A tray app that manages Linux machines over plain SSH and Kubernetes clusters through a bundled
 kubectl: state at a glance, services, tunnels, Docker containers, pods, files and terminals.
 
@@ -8,6 +14,8 @@ Windows tray executable is about 1 MB.
 
 > Русская версия: [README.ru.md](README.ru.md) · Working with the program through an AI agent:
 > [packaging/agent/AGENTS.md](packaging/agent/AGENTS.md) · Developing it: [AGENTS.md](AGENTS.md)
+
+![Tray Remote Control](assets/social-preview.png)
 
 ## Features
 
@@ -25,6 +33,15 @@ Windows tray executable is about 1 MB.
 | Console | A terminal inside the file window running your own shell with your startup files; it and the file list follow each other from folder to folder. |
 | Kubernetes | Pods by namespace with state, readiness, restarts, age and node; live logs; a console in a container; the container's files. All pods or chosen namespaces with pod name filters. A cluster can be reached through a machine. |
 | Languages | English and Russian, the system language by default. |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![](docs/screenshots/files-console.png) | ![](docs/screenshots/files-transfer.png) |
+| File window with the console | Transfer progress |
+| ![](docs/screenshots/settings-machine.png) | ![](docs/screenshots/settings-cluster.png) |
+| Machine settings | Kubernetes cluster: namespaces and pod filters |
 
 ## Install
 

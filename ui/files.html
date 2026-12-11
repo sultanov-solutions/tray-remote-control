@@ -855,7 +855,7 @@ function consoleKeys(ev) {
   if (QUERY.has("filtmenu")) $("filt").click();
   if (QUERY.has("select")) { pick(shown[3].name); pick(shown[5].name, { ctrlKey: true }); }          // для снимков при проверке
   if (QUERY.has("meter")) { pick("dump.sql.gz"); download(); }          // для снимков: индикатор передачи
-  if (QUERY.has("console")) { await showConsole(true); if (term) { term.write("\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ ls -la\r\ntotal 48\r\ndrwxr-xr-x 5 admin admin 4096 Dec 10 12:00 \x1b[34mconfig\x1b[0m\r\n-rw-r--r-- 1 admin admin  412 Dec 10 12:00 .env\r\n\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ "); } if (QUERY.has("conmax")) setMax(true); }          // для снимков
+  if (QUERY.has("console")) { await showConsole(true); conState("", ""); if (term) { term.write("\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ ls -la\r\ntotal 48\r\ndrwxr-xr-x 5 admin admin 4096 Dec 10 12:00 \x1b[34mconfig\x1b[0m\r\n-rw-r--r-- 1 admin admin  412 Dec 10 12:00 .env\r\n\x1b[32madmin@dev\x1b[0m:\x1b[34m/home/admin\x1b[0m$ "); } if (QUERY.has("conmax")) setMax(true); }          // для снимков
   if (QUERY.has("menu")) { const r = $("list").querySelector(".row.sel").getBoundingClientRect(); $("list").querySelector(".row.sel").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 260, clientY: r.top + 14 })); }
 })();
 </script>

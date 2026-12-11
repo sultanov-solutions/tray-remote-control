@@ -1,5 +1,11 @@
 # <img src="assets/icon.png" width="40" align="top" alt=""> Tray Remote Control
 
+[![CI](https://github.com/sultanov-solutions/tray-remote-control/actions/workflows/ci.yml/badge.svg)](https://github.com/sultanov-solutions/tray-remote-control/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sultanov-solutions/tray-remote-control)](https://github.com/sultanov-solutions/tray-remote-control/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/sultanov-solutions/tray-remote-control/total)](https://github.com/sultanov-solutions/tray-remote-control/releases)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-informational)
+[![License: MIT](https://img.shields.io/github/license/sultanov-solutions/tray-remote-control)](LICENSE)
+
 Программа в трее для управления Linux-машинами по обычному SSH и кластерами Kubernetes через
 встроенный kubectl: состояние с одного взгляда, службы, туннели, контейнеры Docker, поды, файлы и
 терминалы.
@@ -9,6 +15,8 @@
 
 > English: [README.md](README.md) · Работа с программой через ИИ-агента:
 > [packaging/agent/AGENTS.md](packaging/agent/AGENTS.md) · Разработка: [AGENTS.md](AGENTS.md)
+
+![Tray Remote Control](assets/social-preview.png)
 
 ## Возможности
 
@@ -26,6 +34,15 @@
 | Консоль | Терминал в окне файлов с вашей оболочкой и её файлами запуска; консоль и список файлов ходят по папкам вместе. |
 | Kubernetes | Поды по пространствам имён: состояние, готовность, перезапуски, возраст, узел; журнал; консоль в контейнере; файлы контейнера. Все поды или выбранные пространства имён с фильтрами имён подов. В кластер можно ходить через машину. |
 | Языки | Русский и английский, по умолчанию - язык системы. |
+
+## Скриншоты
+
+| | |
+|---|---|
+| ![](docs/screenshots/files-console.png) | ![](docs/screenshots/files-transfer.png) |
+| Окно файлов с консолью | Ход передачи |
+| ![](docs/screenshots/settings-machine.png) | ![](docs/screenshots/settings-cluster.png) |
+| Настройки машины | Кластер Kubernetes: пространства имён и фильтры подов |
 
 ## Установка
 
