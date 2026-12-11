@@ -12,8 +12,14 @@
 mod lang;
 #[path = "../config.rs"]
 mod config;
+#[path = "../agents.rs"]
+mod agents;
 #[path = "../files.rs"]
 mod files;
+#[path = "../mcp.rs"]
+mod mcp;
+#[path = "../poll.rs"]
+mod poll;
 #[path = "../kube.rs"]
 mod kube;
 #[path = "../term.rs"]
@@ -511,6 +517,11 @@ fn main() {
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }
+    // сервер MCP для агентов: настройки - те же, что у значка (или из указанного файла)
+    if (args.len() == 2 || args.len() == 3) && args[1] == "--mcp" {
+        let file = args.get(2).map(PathBuf::from).unwrap_or_else(platform::config_file);
+        std::process::exit(mcp::run(&file.display().to_string()));
+    }
     if args.len() == 7 && args[1] == "--pod" {
         std::process::exit(pod_window(&args[2], &args[3], &args[4], &args[5], &args[6]));
     }
@@ -601,6 +612,12 @@ fn main() {
                     "load" => load(&file),
                     "check" => check(args["text"].as_str().unwrap_or("")),
                     "pick" => pick(args),
+                    // общий выключатель доступа агентов: не в настройках, а отдельным файлом
+                    "mcp_get" => json!({ "enabled": agents::enabled_for(&file) }),
+                    "mcp_set" => match agents::set_enabled(args["on"].as_bool() == Some(true), &file) {
+                        Ok(()) => json!({ "enabled": agents::enabled_for(&file) }),
+                        Err(e) => json!({ "error": e.to_string() }),
+                    },
                     "pref" => {
                         if let Some(dir) = prefs_file().parent() {
                             let _ = std::fs::create_dir_all(dir);

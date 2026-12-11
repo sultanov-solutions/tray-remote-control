@@ -32,6 +32,7 @@ Windows tray executable is about 1 MB.
 | Files | A file window for a machine or a pod: browse, open in your editor and send changes back, download, upload, rename, delete, whole folders, drag and drop in both directions, transfer progress. |
 | Console | A terminal inside the file window running your own shell with your startup files; it and the file list follow each other from folder to folder. |
 | Kubernetes | Pods by namespace with state, readiness, restarts, age and node; live logs; a console in a container; the container's files. All pods or chosen namespaces with pod name filters. A cluster can be reached through a machine. |
+| AI agents | An MCP server: agents (Claude Code and others) do the same through tools, only where you allowed it; every call is logged. |
 | Languages | English and Russian, the system language by default. |
 
 ## Screenshots
@@ -162,6 +163,7 @@ The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 | `jump` | Name of another machine to connect through. That machine must be reachable directly. |
 | `docker` | `true` - show and manage the machine's Docker containers (the user must be allowed to run `docker`). |
 | `local` | `true` - this computer: commands run here without SSH (replaces the built-in "This computer" entry). |
+| `mcp` | AI agent access: `read` or `act`; default none. See [AI agents](#ai-agents-mcp). |
 | `services`, `tunnels`, `commands` | See below. |
 
 ### Service (`services.<name>`)
@@ -243,6 +245,7 @@ it, set `"local": false` at the top level.
 | `kubeconfig` | Full path to a kubeconfig file on this computer (network shares are refused). Read only. |
 | `context` | Context from that file; empty - the file's current context. |
 | `via` | A machine to reach the API server through. The program opens `ssh -D` to it and sends kubectl through that SOCKS proxy. |
+| `mcp` | AI agent access: `read` or `act`; default none. |
 | `namespaces` | Without it all pods are shown. With it - only these namespaces; each has a list of pod name filters (`*` matches anything), an empty list shows every pod of the namespace. |
 
 Pod names change with every deploy; filters such as `shop-toolbox-*` keep matching the new pods.
@@ -261,6 +264,65 @@ Each pod in the menu has:
 A pod with several containers asks which one. The console and the files are available while the
 pod is Running (or NotReady) and need `sh` in the image; whole folders need `tar`. Logs are always
 available. A cluster answer with more than 3000 pods is cut, with a warning in the menu.
+
+## AI agents (MCP)
+
+AI agents (Claude Code, Claude Desktop, Cursor and other MCP clients) can do through the program
+what you do in its menu: look at machines and clusters, read logs and files, run commands,
+restart containers, run a command in a pod. The agent client starts
+`tray-remote-control-settings --mcp` and talks to it over stdin/stdout; no port is opened.
+
+Access is granted in three layers:
+
+1. **Master switch** - *Agent access (MCP)* in the tray menu (and in *Settings → General*). Off by
+   default. While it is off every call is refused; switching it off works immediately, also in the
+   middle of an agent's session.
+2. **Per machine and per cluster** - *Agent access (MCP)* in their settings (`"mcp"` in the file):
+   none (default; the agent does not even see it), `read`, or `act`. For a cluster with chosen
+   namespaces, only those namespaces are available.
+3. **Never available** - tools for shutdown or reboot, commands on this computer, the keys and
+   kubeconfig files of this computer, `sudo` with a password.
+
+On a remote machine `read` can return any file its SSH user can read, and `act` can run anything
+that user can (`sudo -n` included) - open to agents only what you would let them touch. The switch
+is turned on for one settings file: an agent client started with another settings file finds it
+off. The model holds against agents that cannot write files on this computer themselves; an agent
+with its own local file access could edit the settings.
+
+Every call is written to the agent log: *Agent log…* in the tray menu (time, tool, target,
+command, result).
+
+| Tool | Level | Does |
+|------|-------|------|
+| `list_targets` | read | Machines and clusters open to agents, with their level |
+| `machine_status` | read | OS, CPU, memory, disk, uptime, services, containers |
+| `list_dir`, `read_file` | read | Folders and text files on a machine (up to 1 MB) |
+| `container_logs` | read | Last lines of a Docker container's log |
+| `cluster_pods` | read | Pods with status, readiness, restarts, age |
+| `cluster_workloads` | read | Deployments, StatefulSets, DaemonSets: replicas, images, `rollout_complete` |
+| `pod_logs` | read | Last lines of a pod's log; the pod may be given as a filter (`shop-app-*`) |
+| `cluster_events` | read | Recent events of a namespace |
+| `run_command` | act | A shell command on a machine, e.g. `cd /srv/app && php artisan migrate --force` |
+| `write_file` | act | Write a text file on a machine |
+| `container_action` | act | Start, stop, restart a container |
+| `service_action` | act | Turn a configured service on or off (not the one the connection goes through) |
+| `pod_exec` | act | A shell command in a running pod |
+
+Connect a client (use the full path of `tray-remote-control-settings`; on macOS
+`/Applications/Tray Remote Control.app/Contents/MacOS/tray-remote-control-settings`):
+
+```sh
+# Claude Code
+claude mcp add --scope user tray-remote-control -- "C:\Tools\TrayRemoteControl\tray-remote-control-settings.exe" --mcp
+```
+
+```json
+// Claude Desktop (claude_desktop_config.json), Cursor (~/.cursor/mcp.json) and most other clients
+{ "mcpServers": { "tray-remote-control": { "command": "C:\\Tools\\TrayRemoteControl\\tray-remote-control-settings.exe", "args": ["--mcp"] } } }
+```
+
+The MCP process uses the same settings file as the tray and reads it on every call; the tray
+itself does not need to run.
 
 ## File window
 

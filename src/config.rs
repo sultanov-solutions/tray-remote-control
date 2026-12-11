@@ -109,12 +109,35 @@ pub struct Machine {
     pub services: Vec<Service>,
     pub commands: Vec<Cmd>,
     pub tunnels: Vec<Tunnel>,
+    /// Что можно агентам через MCP.
+    pub mcp: Access,
 }
 
 impl Machine {
     /// Имя записи в файле настроек ssh.
     pub fn alias(&self) -> String {
         format!("trc-{}", self.id)
+    }
+}
+
+/// Доступ агентов (MCP) к машине или кластеру: по умолчанию нет никакого.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Access {
+    #[default]
+    None,
+    /// Смотреть: состояние, журналы, файлы, поды.
+    Read,
+    /// Смотреть и действовать: команды, запись файлов, перезапуски.
+    Act,
+}
+
+/// Значение ключа `mcp`; `None` - недопустимое.
+fn access(v: &str) -> Option<Access> {
+    match v {
+        "" | "off" | "none" => Some(Access::None),
+        "read" => Some(Access::Read),
+        "act" => Some(Access::Act),
+        _ => None,
     }
 }
 
@@ -132,6 +155,8 @@ pub struct Cluster {
     /// Какие поды показывать: `None` - все; иначе пространства имён и фильтры имён подов в каждом
     /// (пустой список фильтров - все поды пространства имён).
     pub only: Option<Vec<(String, Vec<String>)>>,
+    /// Что можно агентам через MCP.
+    pub mcp: Access,
 }
 
 /// Название программы: в подсказке значка, шапке меню, заголовках вопросов и уведомлений.
@@ -650,6 +675,10 @@ fn parse_cluster(id: &str, d: &Map<String, Value>, machines: &[Machine], pre: &s
                     }
                 }
             }
+            "mcp" => match access(&t) {
+                Some(a) => k.mcp = a,
+                None => problems.push(tr!("{pre}mcp: допустимо read или act", "{pre}mcp: use read or act")),
+            },
             "namespaces" => match v {
                 Value::Object(map) => {
                     let mut list = Vec::new();
@@ -708,6 +737,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
         services: Vec::new(),
         commands: Vec::new(),
         tunnels: Vec::new(),
+        mcp: Access::None,
     };
     for (k, v) in d {
         let s = text(v);
@@ -729,6 +759,10 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
             "jump" => problems.push(tr!("{pre}недопустимый jump", "{pre}invalid jump")),
             "docker" => m.docker = v.as_bool().unwrap_or(false),
             "local" => m.local = v.as_bool().unwrap_or(false),
+            "mcp" => match access(&s) {
+                Some(a) => m.mcp = a,
+                None => problems.push(tr!("{pre}mcp: допустимо read или act", "{pre}mcp: use read or act")),
+            },
             "vmctl" => problems.push(tr!("{pre}vmctl больше не используется - эту строку можно удалить", "{pre}vmctl is no longer used - this line can be removed")),
             "identity" if s.is_empty() => {}
             "identity" => {

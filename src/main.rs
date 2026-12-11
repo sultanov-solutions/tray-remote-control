@@ -12,9 +12,13 @@ mod config;
 #[cfg(test)]
 #[allow(dead_code)]
 mod files;
+mod agents;
 mod icon;
 #[allow(dead_code)] // подсказки фильтров и список контекстов нужны только окну настроек
 mod kube;
+#[cfg(test)]
+#[allow(dead_code)]
+mod mcp;
 mod menu;
 mod model;
 mod platform;
@@ -288,6 +292,11 @@ impl App {
         let open: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.up).map(|(k, _)| k.clone()).collect();
         let starting: Vec<String> = self.tunnels.iter().filter(|(_, t)| !t.up).map(|(k, _)| k.clone()).collect();
         let mut items = model::build_with(&self.cfg, &self.states, &self.kube, &open, &starting, platform::autostart_enabled());
+        // доступ агентов: общий выключатель и журнал - рядом с автозапуском
+        if let Some(at) = items.iter().position(|it| it.id == "autostart") {
+            items.insert(at + 1, model::Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: model::Kind::Check(agents::enabled_for(&self.cfg_file)), dot: None });
+            items.insert(at + 2, model::Item { id: "mcplog".into(), text: crate::lang::t("Журнал агентов…", "Agent log…").into(), enabled: true, kind: model::Kind::Action, dot: None });
+        }
         if !self.start_problem.is_empty() {
             items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
         }
@@ -911,6 +920,21 @@ impl App {
                     notify(crate::lang::t("Автозапуск", "Autostart"),&e.to_string());
                 }
                 self.render();
+            }
+            "mcp" => {
+                if let Err(e) = agents::set_enabled(!agents::enabled_for(&self.cfg_file), &self.cfg_file) {
+                    notify(crate::lang::t("Доступ агентов", "Agent access"), &e.to_string());
+                }
+                self.render();
+            }
+            "mcplog" => {
+                let f = agents::log_file();
+                if !f.is_file() {
+                    agents::log("-", "-", crate::lang::t("журнал создан", "log created"), "");
+                }
+                if let Err(e) = platform::edit(&f, &self.cfg.editor) {
+                    notify(crate::lang::t("Не удалось открыть журнал", "Could not open the log"), &e.to_string());
+                }
             }
             "settings" => self.settings(),
             "edit" => {

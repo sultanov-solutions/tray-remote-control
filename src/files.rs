@@ -407,6 +407,27 @@ pub fn mark_downloaded(file: &Path) {
 
 /// Отправляет файл с этого компьютера на машину (существующий файл перезаписывается на месте:
 /// его права и владелец остаются прежними).
+/// Записывает данные из памяти в файл на машине - без временного файла на этом компьютере.
+pub fn upload_bytes(r: &Remote, data: Vec<u8>, file: &str) -> Result<(), String> {
+    if !path_ok(file) {
+        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+    }
+    run_feed(r, WRITE, &[file], Some(Box::new(move |w: &mut dyn Write| w.write_all(&data)))).map(|_| ())
+}
+
+/// Начало обычного файла на машине: его полный размер и первые `limit` байт. Устройства, каналы
+/// и прочее, что можно читать бесконечно, не читаются вовсе.
+pub fn read_head(r: &Remote, file: &str, limit: usize) -> Result<(u64, Vec<u8>), String> {
+    if !path_ok(file) {
+        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+    }
+    let script = format!(r#"sh -c 'IFS= read -r f; [ -f "$f" ] || {{ echo not a regular file >&2; exit 5; }}; wc -c < "$f"; head -c {limit} -- "$f"'"#);
+    let out = run(r, &script, &[file], None)?;
+    let at = out.iter().position(|b| *b == b'\n').ok_or_else(|| crate::lang::t("непонятный ответ машины", "unexpected answer from the machine").to_string())?;
+    let size = String::from_utf8_lossy(&out[..at]).trim().parse::<u64>().map_err(|_| crate::lang::t("непонятный ответ машины", "unexpected answer from the machine").to_string())?;
+    Ok((size, out[at + 1..].to_vec()))
+}
+
 pub fn upload(r: &Remote, from: &Path, file: &str) -> Result<(), String> {
     if !path_ok(file) {
         return Err(crate::lang::t("недопустимый путь", "invalid path").into());

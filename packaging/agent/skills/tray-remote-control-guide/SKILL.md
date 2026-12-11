@@ -29,6 +29,7 @@ To change the settings file, use the `tray-remote-control-settings` skill.
 | Files in a pod | Built in | Pod → *Pod files…* |
 | Pod logs | Built in | Pod → *Show logs* (`kubectl logs -f`, last 500 lines) |
 | Start with the system | Built in | Menu → *Start with the system* |
+| Let an AI agent check or do things on servers and clusters | MCP server (`--mcp`), master switch *Agent access (MCP)* in the menu, `"mcp": "read"/"act"` per machine and cluster | Agent log: menu → *Agent log…*; see the `tray-remote-control-mcp` skill |
 
 ## What it does not do
 

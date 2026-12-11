@@ -753,3 +753,186 @@ fn kube_compact_answer() {
     assert!(parse_compact("a\tb\tc").is_err());
     assert_eq!(parse_compact("").unwrap().len(), 0);
 }
+
+// ---------------------------------------------------------------- MCP
+
+/// Тесты MCP делят один файл-выключатель: по одному.
+static MCP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn mcp_protocol_and_access() {
+    use crate::mcp::Server;
+    use serde_json::json;
+    crate::lang::pin("en");
+    let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = std::env::temp_dir().join(format!("trc-mcp-{}.json", std::process::id()));
+    let kc = std::env::temp_dir().join(format!("trc-mcp-{}.yaml", std::process::id()));
+    std::fs::write(&kc, "apiVersion: v1").unwrap();
+    let k = kc.display().to_string().replace('\\', "/");
+    std::fs::write(
+        &file,
+        format!(
+            r#"{{ "local": false, "machines": {{
+                "open":   {{ "host": "10.0.0.1", "user": "u", "mcp": "read" }},
+                "closed": {{ "host": "10.0.0.2", "user": "u" }},
+                "bad":    {{ "host": "10.0.0.3", "user": "u", "mcp": "root" }} }},
+              "clusters": {{ "k": {{ "kubeconfig": "{k}", "mcp": "act", "namespaces": {{ "shop": [] }} }} }} }}"#
+        ),
+    )
+    .unwrap();
+    let mut s = Server::new(&file.display().to_string());
+    let call = |s: &mut Server, name: &str, args: serde_json::Value| s.handle(&json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": args } })).unwrap()["result"].clone();
+    let text = |r: &serde_json::Value| r["content"][0]["text"].as_str().unwrap_or("").to_string();
+
+    // рукопожатие и список инструментов
+    let init = s.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
+    assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(init["result"]["serverInfo"]["name"], "tray-remote-control");
+    assert!(s.handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+    assert_eq!(s.handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "nope" })).unwrap()["error"]["code"], -32601);
+    let tools = s.handle(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).unwrap();
+    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"list_targets") && names.contains(&"cluster_workloads") && names.contains(&"pod_logs"));
+
+    // общий выключатель: выключен - отказ на всё
+    
+    crate::agents::set_enabled(false, &file).unwrap();
+    let r = call(&mut s, "list_targets", json!({}));
+    assert_eq!(r["isError"], true);
+    assert!(text(&r).contains("turned off"));
+
+    // включён - видно только открытое агентам
+    crate::agents::set_enabled(true, &file).unwrap();
+    let r = call(&mut s, "list_targets", json!({}));
+    assert_eq!(r["isError"], false, "{}", text(&r));
+    let v: serde_json::Value = serde_json::from_str(&text(&r)).unwrap();
+    assert_eq!(v["machines"].as_array().unwrap().len(), 1);
+    assert_eq!(v["machines"][0]["name"], "open");
+    assert_eq!(v["machines"][0]["access"], "read");
+    assert_eq!(v["clusters"][0]["access"], "act");
+    assert_eq!(v["clusters"][0]["namespaces"], json!(["shop"]));
+    assert_eq!(v["not_open_to_agents"], 2);
+    // закрытая машина, Docker без docker, чужое пространство имён, неизвестный инструмент
+    assert!(text(&call(&mut s, "machine_status", json!({ "machine": "closed" }))).contains("not open to agents"));
+    assert!(text(&call(&mut s, "machine_status", json!({ "machine": "nope" }))).contains("no machine"));
+    assert!(text(&call(&mut s, "container_logs", json!({ "machine": "open", "container": "web" }))).contains("Docker is not enabled"));
+    assert!(text(&call(&mut s, "container_logs", json!({ "machine": "open", "container": "a;b" }))).contains("invalid container"));
+    assert!(text(&call(&mut s, "cluster_events", json!({ "cluster": "k", "namespace": "kube-system" }))).contains("not among the namespaces"));
+    assert!(text(&call(&mut s, "read_file", json!({ "machine": "open" }))).contains("\"path\" is required"));
+    assert_eq!(call(&mut s, "drop_everything", json!({}))["isError"], true);
+    // каждый вызов записан в журнал
+    let log = std::fs::read_to_string(crate::agents::log_file()).unwrap_or_default();
+    assert!(log.contains("drop_everything") && log.contains("machine_status"));
+
+    crate::agents::set_enabled(false, &file).unwrap();
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(&kc);
+}
+
+#[test]
+fn mcp_actions_need_act() {
+    use crate::mcp::Server;
+    use serde_json::json;
+    crate::lang::pin("en");
+    let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = std::env::temp_dir().join(format!("trc-mcp-act-{}.json", std::process::id()));
+    let kc = std::env::temp_dir().join(format!("trc-mcp-act-{}.yaml", std::process::id()));
+    std::fs::write(&kc, "apiVersion: v1").unwrap();
+    let k = kc.display().to_string().replace('\\', "/");
+    std::fs::write(
+        &file,
+        format!(
+            r#"{{ "local": false, "machines": {{
+                "ro": {{ "host": "10.0.0.1", "user": "u", "mcp": "read", "docker": true }},
+                "rw": {{ "host": "10.0.0.2", "user": "u", "mcp": "act", "services": {{ "vpn": {{ "systemctl": "wg-quick@wg0", "iface": "wg0" }} }} }} }},
+              "clusters": {{ "view": {{ "kubeconfig": "{k}", "mcp": "read" }}, "ops": {{ "kubeconfig": "{k}", "mcp": "act", "namespaces": {{ "shop": [] }} }} }} }}"#
+        ),
+    )
+    .unwrap();
+    
+    crate::agents::set_enabled(true, &file).unwrap();
+    let mut s = Server::new(&file.display().to_string());
+    let mut text = |name: &str, args: serde_json::Value| -> String {
+        let r = s.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })).unwrap();
+        r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string()
+    };
+    // уровень read: действия запрещены
+    assert!(text("run_command", json!({ "machine": "ro", "command": "id" })).contains("reading only"));
+    assert!(text("container_action", json!({ "machine": "ro", "container": "web", "action": "stop" })).contains("reading only"));
+    assert!(text("pod_exec", json!({ "cluster": "view", "namespace": "shop", "pod": "a-*", "command": "id" })).contains("reading only"));
+    // уровень act: проверки до выполнения
+    assert!(text("container_action", json!({ "machine": "rw", "container": "web", "action": "kill" })).contains("start, stop or restart"));
+    assert!(text("service_action", json!({ "machine": "rw", "service": "nope", "action": "on" })).contains("no service"));
+    assert!(text("service_action", json!({ "machine": "rw", "service": "vpn", "action": "pause" })).contains("on or off"));
+    assert!(text("pod_exec", json!({ "cluster": "ops", "namespace": "other", "pod": "a-*", "command": "id" })).contains("not among the namespaces"));
+    assert!(text("pod_exec", json!({ "cluster": "ops", "namespace": "shop", "pod": "a;b", "command": "id" })).contains("invalid pod"));
+    assert!(text("write_file", json!({ "machine": "rw", "path": "/tmp/x" })).contains("\"content\" is required"));
+    assert!(text("run_command", json!({ "machine": "rw", "command": "x".repeat(9000) })).contains("too long"));
+    // выключатель выключен - даже уровень act ничего не может
+    crate::agents::set_enabled(false, &file).unwrap();
+    assert!(text("run_command", json!({ "machine": "rw", "command": "id" })).contains("turned off"));
+    crate::agents::set_enabled(false, &file).unwrap();
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(&kc);
+}
+
+#[test]
+fn mcp_review_fixes() {
+    use crate::mcp::Server;
+    use serde_json::json;
+    crate::lang::pin("en");
+    let _one = MCP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir();
+    let (a, b) = (dir.join(format!("trc-mcp-a-{}.json", std::process::id())), dir.join(format!("trc-mcp-b-{}.json", std::process::id())));
+    let body = r#"{ "local": false, "machines": {
+        "gw":  { "host": "10.0.0.1", "user": "u", "mcp": "act", "label": "web", "services": { "vpn": { "systemctl": "wg-quick@wg0", "iface": "wg0" } } },
+        "web": { "host": "10.0.0.2", "user": "u", "mcp": "read", "jump": "gw" },
+        "Web": { "host": "10.0.0.3", "user": "u", "mcp": "act" } } }"#;
+    std::fs::write(&a, body).unwrap();
+    std::fs::write(&b, body).unwrap();
+    // выключатель включён для файла a - сервер с файлом b его не видит
+    crate::agents::set_enabled(true, &a).unwrap();
+    let mut sb = Server::new(&b.display().to_string());
+    let r = sb.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_targets", "arguments": {} } })).unwrap();
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("turned off"));
+    let mut s = Server::new(&a.display().to_string());
+    let mut text = |name: &str, args: serde_json::Value| -> String {
+        let r = s.handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": name, "arguments": args } })).unwrap();
+        r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string()
+    };
+    // точное имя побеждает; неоднозначное по регистру и названию - отказ
+    assert!(text("run_command", json!({ "machine": "web", "command": "id" })).contains("reading only"));
+    assert!(text("run_command", json!({ "machine": "WEB", "command": "id" })).contains("several entries"));
+    // машина-шлюз: свою сеть агенту не выключить
+    assert!(text("service_action", json!({ "machine": "gw", "service": "vpn", "action": "off" })).contains("way to other machines"));
+    crate::agents::set_enabled(false, &a).unwrap();
+    // протокол: ответы клиента без method не получают ответа, tools/call без имени - ошибка
+    assert!(s.handle(&json!({ "jsonrpc": "2.0", "id": 5, "result": {} })).is_none());
+    assert_eq!(s.handle(&json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {} })).unwrap()["error"]["code"], -32602);
+    let _ = std::fs::remove_file(&a);
+    let _ = std::fs::remove_file(&b);
+}
+
+/// Чтение начала файла и запись из памяти - через «под» с поддельным kubectl, как в окне файлов.
+#[cfg(unix)]
+#[test]
+fn files_read_head_and_upload_bytes() {
+    use crate::files::{self, PodTarget, Remote};
+    use std::os::unix::fs::PermissionsExt;
+    let fake = crate::kube::kubectl();
+    if !fake.exists() {
+        std::fs::write(&fake, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let work = std::env::temp_dir().join(format!("trc-head-{}", std::process::id()));
+    std::fs::create_dir_all(&work).unwrap();
+    let r = Remote { ssh_cfg: "none".into(), alias: "t".into(), pod: Some(PodTarget { cluster: crate::config::Cluster { kubeconfig: "k".into(), ..Default::default() }, ns: "a".into(), pod: "p".into(), container: "c".into(), socks: None }) };
+    let f = files::join(&work.display().to_string(), "big.txt");
+    files::upload_bytes(&r, "x".repeat(5000).into_bytes(), &f).unwrap();
+    let (size, head) = files::read_head(&r, &f, 100).unwrap();
+    assert_eq!((size, head.len()), (5000, 100));
+    // устройство и папка - не обычные файлы
+    assert!(files::read_head(&r, "/dev/zero", 100).is_err());
+    assert!(files::read_head(&r, &work.display().to_string(), 100).is_err());
+    let _ = std::fs::remove_dir_all(&work);
+}

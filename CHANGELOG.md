@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- MCP server for AI agents (`tray-remote-control-settings --mcp`): agents such as Claude Code
+  look at machines and clusters (status, files, container and pod logs, workloads with
+  `rollout_complete`, events) and act on them (commands, file writes, container and service
+  actions, a command in a pod). Access: a master switch *Agent access (MCP)* in the tray menu
+  (off by default, bound to the settings file) and `"mcp": "read" | "act"` per machine and cluster
+  (none by default). No tools for machine power or for this computer. Every call is in the agent
+  log (*Agent log…* in the tray menu). Release archives get a `tray-remote-control-mcp` skill.
+
+### Fixed
+- The tray no longer grows in memory with a Kubernetes cluster: pods are asked for with a compact
+  template instead of the full JSON (about 10 times less data every poll).
+
+### Added
 - Release archives contain `AGENTS.md` and `skills/`: instructions for AI agents that set the
   program up for a user, explain its features and read its error messages.
 - `AGENTS.md` and `.claude/skills/` in the repository: how to continue the development.

@@ -72,6 +72,7 @@ one, so keep all names unique.
 | `jump` | machine name | Connect through that machine (ProxyCommand `ssh -W`). The jump machine must itself be direct (no `jump`) and not `local`. One level only. |
 | `docker` | `true` | Show Docker containers (start/stop/restart, shell, logs, mounted folders). The user must be allowed to run `docker` (docker group). |
 | `local` | `true` | This computer, no SSH; replaces the built-in entry. `services` work except on Windows; tunnels are skipped; `jump` is ignored; there is no file window, SSH terminal or shutdown. On Windows its `commands` run in `cmd.exe` (no `sudo`). |
+| `mcp` | `"read"` or `"act"` | AI agent access through MCP; default none (the agent does not see the machine). `read`: state, logs, any file the SSH user can read; `act`: also commands, file writes, container and service actions. Set it only when the person asks. |
 | `services` | object | See below. |
 | `tunnels` | object | See below. |
 | `commands` | object | See below. |
@@ -137,6 +138,7 @@ terminal on the machine (`ssh -t`) and runs it there. `icon`: `terminal`,
 | `kubeconfig` | absolute path | Required. A file on this computer; network shares (`\\server\...`, `//server/...`) and relative paths are refused. Only read, never changed or copied. |
 | `context` | context name | Optional; default = current-context of the file. Letters, digits and `. _ - : @ / + =`, up to 253. |
 | `via` | machine name | Optional. A remote machine (not `local`) that can reach the API server; the program opens `ssh -D` to it and sends kubectl through it. The machine may itself use `jump`. |
+| `mcp` | `"read"` or `"act"` | AI agent access through MCP; default none. Limited to the chosen namespaces. Set it only when the person asks. |
 | `namespaces` | `{ "ns": ["filter", ...] }` | Optional. Without it: all pods of the cluster. With it: only these namespaces. |
 | `label` | text | Menu title. |
 
