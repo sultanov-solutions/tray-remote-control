@@ -48,6 +48,8 @@ jobs:
         run: |
           bash packaging/fetch-kubectl.sh linux amd64 target/release
           kind create cluster --name trc --kubeconfig "$PWD/kind.yaml" --wait 180s
+          # пока поды кластера встают, два запроса подряд видят разное: ждём, когда всё готово
+          target/release/kubectl --kubeconfig "$PWD/kind.yaml" wait --for=condition=Ready pods --all --all-namespaces --timeout=180s
           printf '{ "clusters": { "kind": { "label": "kind", "kubeconfig": "%s" } } }\n' "$PWD/kind.yaml" > kube.json
           ok=0; ./target/release/tray-remote-control-settings --kube-check kube.json kind kube.txt || ok=$?
           cat kube.txt
