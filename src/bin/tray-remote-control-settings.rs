@@ -187,11 +187,11 @@ fn kube_reply(cmd: &str, args: &Value) -> Value {
                 Ok(x) => x,
                 Err(e) => return json!({ "error": e }),
             };
-            let out = kube::run(&k, port, &["get".into(), "pods".into(), "-n".into(), ns, "-o".into(), "json".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+            let out = kube::run(&k, port, &["get".into(), "pods".into(), "-n".into(), ns, "-o".into(), kube::POD_FIELDS.into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
             if out.code != 0 {
                 return json!({ "error": kube::explain(if out.err.is_empty() { &out.out } else { &out.err }) });
             }
-            match kube::parse_pods(&out.out) {
+            match kube::parse_compact(&out.out) {
                 Ok(pods) => json!({ "suggest": kube::suggestions(&pods), "pods": pods.iter().map(|p| p.name.clone()).collect::<Vec<_>>() }),
                 Err(e) => json!({ "error": e }),
             }
@@ -231,6 +231,13 @@ fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
     let polled = kube::poll(&k, port);
     let pods = polled.as_ref().map(|a| a.pods.clone()).unwrap_or_default();
     step("поды с фильтрами", polled.as_ref().map(|a| format!("{} шт., предупреждений {}", a.pods.len(), a.warnings.len())).map_err(|e| e.clone()));
+    // краткий ответ по шаблону должен давать то же, что полный JSON
+    let full = kube::run(&k, port, &["get".into(), "pods".into(), "--all-namespaces".into(), "-o".into(), "json".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+    let short = kube::run(&k, port, &["get".into(), "pods".into(), "--all-namespaces".into(), "-o".into(), kube::POD_FIELDS.into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
+    if full.code == 0 && short.code == 0 {
+        let (a, b) = (kube::parse_pods(&full.out), kube::parse_compact(&short.out));
+        step("краткий ответ равен полному", match (a, b) { (Ok(a), Ok(b)) if a == b => Ok(format!("{} подов, {} байт вместо {}", a.len(), short.out.len(), full.out.len())), (Ok(a), Ok(b)) => Err(format!("различаются: {} и {} подов, первое отличие: {:?}", a.len(), b.len(), a.iter().zip(&b).find(|(x, y)| x != y))), (a, b) => Err(format!("{:?} / {:?}", a.err(), b.err())) });
+    }
     step("все поды проходят фильтры", if pods.iter().all(|p| kube::wanted(&k, p)) { Ok("да".into()) } else { Err("лишние поды в ответе".into()) });
     step("подсказки фильтров", Ok(kube::suggestions(&pods).join(" ")));
     let mut states: Vec<String> = pods.iter().map(|p| p.status.clone()).collect();

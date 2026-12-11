@@ -719,3 +719,37 @@ fn kube_console_poor_image() {
     assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "во временной папке остался мусор");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Краткий ответ по шаблону POD_FIELDS разбирается так же, как полный JSON.
+#[test]
+fn kube_compact_answer() {
+    use crate::kube::{parse_compact, parse_pods};
+    let full = parse_pods(PODS).unwrap();
+    // строки в том виде, в каком их печатает kubectl по шаблону: 15 полей через табуляцию
+    let line = |f: [&str; 15]| f.join("\t");
+    let text = [
+        line(["market", "shop-app-7d9f8c6b5-x2k4q", "", "2026-12-10T12:00:00Z", "7d9f8c6b5", "ReplicaSet", "shop-app-7d9f8c6b5", "node-1", "Running", "", "", "app,nginx,", "",
+            r#"[{"name":"app","ready":true,"restartCount":2,"state":{"running":{}}},{"name":"nginx","ready":true,"restartCount":1,"state":{"running":{}}}]"#, ""]),
+        line(["market", "shop-queue-5c4b-abcde", "", "", "5c4b", "ReplicaSet", "shop-queue-5c4b", "", "Running", "", "", "queue,", "",
+            r#"[{"name":"queue","ready":false,"restartCount":7,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]"#, ""]),
+        line(["market", "redis-0", "2026-12-11T00:00:00Z", "", "", "StatefulSet", "redis", "", "Running", "", "", "redis,", "", "", ""]),
+        line(["market", "init-me", "", "garbage", "", "", "", "", "Pending", "", "", "c,", "",
+            "", r#"[{"name":"i0","state":{"terminated":{"exitCode":0}}},{"name":"i1","state":{"waiting":{"reason":"PodInitializing"}}}]"#]),
+        line(["kube-system", "kube-apiserver-master-1", "", "", "", "Node", "master-1", "", "Running", "", "", "kube-apiserver,", "",
+            r#"[{"ready":true,"restartCount":99999999999,"state":{"running":{}}}]"#, ""]),
+        line(["market", "with-sidecar", "", "", "", "", "", "", "Running", "", "True", "app,", "proxy=Always,",
+            r#"[{"name":"app","ready":true,"state":{"running":{}}}]"#, r#"[{"name":"proxy","started":true,"ready":true,"state":{"running":{}}}]"#]),
+        line(["Bad NS", "x", "", "", "", "", "", "", "", "", "", "", "", "", ""]),
+    ]
+    .join("\n");
+    let short = parse_compact(&text).unwrap();
+    let pick = |list: &[crate::kube::Pod], n: &str| list.iter().find(|p| p.name == n).cloned();
+    for n in ["shop-app-7d9f8c6b5-x2k4q", "shop-queue-5c4b-abcde", "redis-0", "init-me", "kube-apiserver-master-1"] {
+        assert_eq!(pick(&short, n), pick(&full, n), "{n}");
+    }
+    assert_eq!(pick(&short, "with-sidecar").unwrap().status, "Running");
+    assert!(!short.iter().any(|p| p.ns == "Bad NS"));
+    // строка не по шаблону - понятная ошибка
+    assert!(parse_compact("a\tb\tc").is_err());
+    assert_eq!(parse_compact("").unwrap().len(), 0);
+}

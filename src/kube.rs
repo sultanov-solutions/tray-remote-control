@@ -364,11 +364,62 @@ pub fn parse_pods(text: &str) -> Result<Vec<Pod>, String> {
     }
     let v: Value = serde_json::from_str(text).map_err(|_| crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").to_string())?;
     let items = v["items"].as_array().ok_or_else(|| crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").to_string())?;
+    let mut pods: Vec<Pod> = items.iter().take(MAX_PODS).filter_map(pod_from).collect();
+    pods.sort_by(|a, b| a.ns.cmp(&b.ns).then_with(|| a.name.cmp(&b.name)));
+    Ok(pods)
+}
+
+/// Шаблон ответа kubectl: по строке на под, только поля, нужные меню. Полный JSON подов весит
+/// мегабайты (на кластере из сотни подов - больше мегабайта), а его разбор каждые полминуты
+/// раздувал память значка; эти строки в десятки раз меньше.
+pub const POD_FIELDS: &str = r#"jsonpath={range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\t"}{.metadata.creationTimestamp}{"\t"}{.metadata.labels.pod-template-hash}{"\t"}{.metadata.ownerReferences[*].kind}{"\t"}{.metadata.ownerReferences[*].name}{"\t"}{.spec.nodeName}{"\t"}{.status.phase}{"\t"}{.status.reason}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\t"}{range .spec.containers[*]}{.name}{","}{end}{"\t"}{range .spec.initContainers[*]}{.name}{"="}{.restartPolicy}{","}{end}{"\t"}{.status.containerStatuses}{"\t"}{.status.initContainerStatuses}{"\n"}{end}"#;
+
+/// Разбирает ответ по шаблону `POD_FIELDS`: из каждой строки собирается маленький JSON пода с
+/// теми же полями, что в полном ответе, и дальше работает тот же разбор.
+pub fn parse_compact(text: &str) -> Result<Vec<Pod>, String> {
+    if text.len() > MAX_ANSWER {
+        return Err(crate::lang::t("ответ кластера слишком большой", "the cluster answer is too large").into());
+    }
     let mut pods = Vec::new();
-    for p in items.iter().take(MAX_PODS) {
+    for line in text.lines().filter(|l| !l.trim().is_empty()).take(MAX_PODS) {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 15 {
+            return Err(crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").into());
+        }
+        let list = |s: &str| -> Value { if s.trim().is_empty() { Value::Array(Vec::new()) } else { serde_json::from_str(s).unwrap_or(Value::Array(Vec::new())) } };
+        let mut meta = serde_json::Map::new();
+        meta.insert("namespace".into(), f[0].into());
+        meta.insert("name".into(), f[1].into());
+        if !f[2].is_empty() {
+            meta.insert("deletionTimestamp".into(), f[2].into());
+        }
+        meta.insert("creationTimestamp".into(), f[3].into());
+        meta.insert("labels".into(), serde_json::json!({ "pod-template-hash": f[4] }));
+        // владельцев kubectl перечисляет через пробел; нужен первый
+        let (kind, owner) = (f[5].split(' ').next().unwrap_or(""), f[6].split(' ').next().unwrap_or(""));
+        meta.insert("ownerReferences".into(), if owner.is_empty() { serde_json::json!([]) } else { serde_json::json!([{ "kind": kind, "name": owner }]) });
+        let containers: Vec<Value> = f[11].split(',').filter(|n| !n.is_empty()).map(|n| serde_json::json!({ "name": n })).collect();
+        let inits: Vec<Value> = f[12].split(',').filter(|n| !n.is_empty()).map(|n| { let (name, policy) = n.split_once('=').unwrap_or((n, "")); serde_json::json!({ "name": name, "restartPolicy": policy }) }).collect();
+        let conditions = if f[10].is_empty() { serde_json::json!([]) } else { serde_json::json!([{ "type": "Ready", "status": f[10] }]) };
+        let p = serde_json::json!({
+            "metadata": Value::Object(meta),
+            "spec": { "nodeName": f[7], "containers": containers, "initContainers": inits },
+            "status": { "phase": f[8], "reason": f[9], "conditions": conditions, "containerStatuses": list(f[13]), "initContainerStatuses": list(f[14]) },
+        });
+        if let Some(pod) = pod_from(&p) {
+            pods.push(pod);
+        }
+    }
+    pods.sort_by(|a, b| a.ns.cmp(&b.ns).then_with(|| a.name.cmp(&b.name)));
+    Ok(pods)
+}
+
+/// Под из его описания в JSON; `None` - имя пространства имён или пода непригодно.
+fn pod_from(p: &Value) -> Option<Pod> {
+    {
         let (ns, name) = (str_at(p, &["metadata", "namespace"]), str_at(p, &["metadata", "name"]));
         if !label_ok(ns) || !name_ok(name) {
-            continue;
+            return None;
         }
         let empty = Vec::new();
         let statuses = p["status"]["containerStatuses"].as_array().unwrap_or(&empty);
@@ -376,7 +427,7 @@ pub fn parse_pods(text: &str) -> Result<Vec<Pod>, String> {
         let ready = statuses.iter().filter(|c| c["ready"].as_bool() == Some(true)).count() as u32;
         let restarts = statuses.iter().map(|c| c["restartCount"].as_u64().unwrap_or(0)).sum::<u64>().min(u32::MAX as u64) as u32;
         let node = str_at(p, &["spec", "nodeName"]);
-        pods.push(Pod {
+        Some(Pod {
             ns: ns.into(),
             name: name.into(),
             status: pod_status(p),
@@ -386,10 +437,8 @@ pub fn parse_pods(text: &str) -> Result<Vec<Pod>, String> {
             node: if name_ok(node) { node.into() } else { String::new() },
             containers,
             family: family(p, name),
-        });
+        })
     }
-    pods.sort_by(|a, b| a.ns.cmp(&b.ns).then_with(|| a.name.cmp(&b.name)));
-    Ok(pods)
 }
 
 /// Подходит ли под под фильтры кластера; пустой список фильтров - все поды пространства имён.
@@ -420,13 +469,13 @@ pub fn poll(c: &Cluster, port: Option<u16>) -> Result<Answer, String> {
             }
             None => args.push("--all-namespaces".into()),
         }
-        args.extend(["-o".into(), "json".into(), "--request-timeout=20s".into()]);
+        args.extend(["-o".into(), POD_FIELDS.into(), "--request-timeout=20s".into()]);
         let out = run(c, port, &args, Duration::from_secs(30));
         if out.code != 0 {
             let raw = if out.err.is_empty() { &out.out } else { &out.err };
             return Err((raw.to_lowercase().contains("forbidden"), explain(raw)));
         }
-        parse_pods(&out.out).map_err(|e| (false, e))
+        parse_compact(&out.out).map_err(|e| (false, e))
     };
     let mut answer = Answer::default();
     match &c.only {
