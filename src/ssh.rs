@@ -117,13 +117,9 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Запускает ssh и ждёт не дольше `timeout`. Ввод закрыт, вывод и ошибки читаются отдельными
-/// потоками, чтобы процесс не завис на заполненном буфере. Не падает.
-pub fn run(args: &[String], timeout: Duration) -> Output {
-    run_program(&exe(), args, timeout)
-}
-
-/// То же для любой программы: так выполняются команды на этом компьютере (локальная машина).
+/// Запускает программу (ssh или, для этого компьютера, саму команду) и ждёт не дольше `timeout`.
+/// Ввод закрыт, вывод и ошибки читаются отдельными потоками, чтобы процесс не завис на заполненном
+/// буфере. Не падает.
 pub fn run_program(program: &std::path::Path, args: &[String], timeout: Duration) -> Output {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());

@@ -14,6 +14,7 @@ tray-icon = "0.28"
 notify-rust = "4"
 rfd = "0.18"
 drag = { path = "vendor/drag" }
+tar = { version = "0.4", default-features = false }
 wry = "0.58"
 
 [build-dependencies]

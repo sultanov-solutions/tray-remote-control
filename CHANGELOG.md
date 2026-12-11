@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- File window: whole folders - download, upload (button, menu or dropping a folder into the
+  window), drag a folder out, delete a folder with everything in it (the question shows how many
+  items and how much space). Folders in the root of a machine are never deleted whole.
+
 ## [0.2.0] - 2026-12-10
 
 Files: a built-in file window for remote machines and folders of containers.

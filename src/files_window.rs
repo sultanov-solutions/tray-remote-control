@@ -46,6 +46,20 @@ fn fetch(remote: &Remote, cache: &DragCache, dir: &str, items: &Value) -> (Vec<P
             continue;
         }
         let file = files::join(dir, &name);
+        if item["kind"].as_str() == Some("d") {
+            // папка: каждый раз заново (время изменения папки не говорит, менялось ли что-то внутри)
+            let parent = local_copy(&remote.alias, &format!("{dir}\u{0}drag"), &name).parent().map(Path::to_path_buf).unwrap_or_default();
+            match files::download_tree(remote, dir, &name, &parent, true) {
+                Ok((path, tree)) => {
+                    if !tree.warning.is_empty() {
+                        errors.push(format!("{name}: {}", tree.warning));
+                    }
+                    paths.push(path);
+                }
+                Err(e) => errors.push(format!("{name}: {e}")),
+            }
+            continue;
+        }
         let ready = cache.lock().ok().and_then(|c| c.get(&file).filter(|(s, t, p)| *s == size && *t == mtime && p.is_file()).map(|(_, _, p)| p.clone()));
         if let Some(p) = ready {
             paths.push(p);
@@ -110,7 +124,12 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         "list" => list(remote, &s("path")),
         "mkdir" => done(files::mkdir(remote, &s("dir"), &s("name"))),
         "rename" => done(files::rename(remote, &s("dir"), &s("old"), &s("new"))),
-        "delete" => done(files::delete(remote, &s("dir"), &s("name"))),
+        "delete" => done(files::delete(remote, &s("dir"), &s("name"), args["all"].as_bool() == Some(true))),
+        // сколько всего в папке: для вопроса перед удалением со всем содержимым
+        "measure" => match files::measure(remote, &s("dir"), &s("name")) {
+            Ok((count, kb)) => json!({ "count": count, "kb": kb }),
+            Err(e) => json!({ "error": e }),
+        },
         // скачать копию и открыть её программой системы или редактором из настроек
         "open" => {
             let (dir, name) = (s("dir"), s("name"));
@@ -157,9 +176,20 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
         "download" => {
             let Some(folder) = picked.first() else { return json!({ "cancelled": true }) };
             let (dir, mut ok, mut errors) = (s("dir"), 0, Vec::new());
-            for name in names(&args["names"]) {
-                match files::download(remote, &files::join(&dir, &name), &folder.join(&name)) {
-                    Ok(()) => ok += 1,
+            for item in args["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+                let name = item["name"].as_str().unwrap_or("").to_string();
+                let result = if item["kind"].as_str() == Some("d") {
+                    files::download_tree(remote, &dir, &name, folder, false).map(|(_, tree)| tree.warning)
+                } else {
+                    files::download(remote, &files::join(&dir, &name), &folder.join(&name)).map(|_| String::new())
+                };
+                match result {
+                    Ok(warning) => {
+                        ok += 1;
+                        if !warning.is_empty() {
+                            errors.push(format!("{name}: {warning}"));
+                        }
+                    }
                     Err(e) => errors.push(format!("{name}: {e}")),
                 }
             }
@@ -173,19 +203,22 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
             fetch(remote, cache, &s("dir"), &args["items"]);
             json!({})
         }
-        "upload" | "upload_paths" => {
-            // «upload» - файлы из окна выбора, «upload_paths» - файлы, брошенные в окно
+        "upload" | "upload_dir" | "upload_paths" => {
+            // «upload» и «upload_dir» - из окна выбора, «upload_paths» - брошенное в окно
             let picked: Vec<PathBuf> = if cmd == "upload_paths" { names(&args["paths"]).into_iter().map(PathBuf::from).collect() } else { picked };
             if picked.is_empty() {
                 return json!({ "cancelled": true });
             }
             let (dir, mut ok, mut errors) = (s("dir"), 0, Vec::new());
             for from in &picked {
+                let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 if from.is_dir() {
-                    errors.push(format!("{}: папки целиком пока не отправляются", from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+                    match files::upload_tree(remote, from, &dir) {
+                        Ok(_) => ok += 1,
+                        Err(e) => errors.push(format!("{name}: {e}")),
+                    }
                     continue;
                 }
-                let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 if !files::name_ok(&name) {
                     errors.push(format!("{name}: недопустимое имя"));
                     continue;
@@ -335,6 +368,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str) {
                         let picked: Vec<PathBuf> = match cmd.as_str() {
                             "download" => rfd::FileDialog::new().set_title("Куда скачать").pick_folder().into_iter().collect(),
                             "upload" => rfd::FileDialog::new().set_title("Что отправить на машину").pick_files().unwrap_or_default(),
+                            "upload_dir" => rfd::FileDialog::new().set_title("Какую папку отправить на машину").pick_folders().unwrap_or_default(),
                             _ => Vec::new(),
                         };
                         let (remote, opened, cache, editor, proxy) = (remote.clone(), opened.clone(), cache.clone(), editor.clone(), proxy.clone());

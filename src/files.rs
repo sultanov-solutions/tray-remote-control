@@ -30,6 +30,12 @@ const READ: &str = r#"sh -c 'IFS= read -r f; [ -d "$f" ] && { echo this is a fol
 const WRITE: &str = r#"sh -c 'IFS= read -r f; cat > "$f"'"#;
 const MKDIR: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; mkdir -- "$d"'"#;
 const RENAME: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r a; IFS= read -r b; if [ -e "$b" ] || [ -L "$b" ]; then echo File exists >&2; exit 4; fi; mv -- "$a" "$b"'"#;
+// папки целиком: упаковка в tar на машине и распаковка там же; «./» перед именем - чтобы имя,
+// начинающееся с минуса, не стало ключом
+const PACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; IFS= read -r n; cd -- "$d" || exit 3; [ -d "$n" ] || { echo not a folder >&2; exit 5; }; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; tar -c -f - "./$n"'"#;
+const UNPACK: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r d; cd -- "$d" || exit 3; command -v tar >/dev/null 2>&1 || { echo no tar on the machine >&2; exit 6; }; tar -x -f -'"#;
+const MEASURE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; n=$(find "$f" 2>/dev/null | wc -l); k=$(du -sk -- "$f" 2>/dev/null | cut -f1); [ -n "$k" ] || k=0; echo "$n $k"'"#;
+const DELETE_TREE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; if [ -d "$f" ] && [ ! -L "$f" ]; then rm -rf -- "$f"; else rm -f -- "$f"; fi; if [ -e "$f" ] || [ -L "$f" ]; then echo could not remove everything: permission denied >&2; exit 7; fi'"#;
 const DELETE: &str = r#"sh -c 'export LC_ALL=C; IFS= read -r f; if [ -d "$f" ] && [ ! -L "$f" ]; then rmdir -- "$f"; else rm -f -- "$f"; fi'"#;
 
 /// Путь на машине: полный, без перевода строки и управляющих знаков (иначе его не передать строкой).
@@ -70,6 +76,8 @@ fn explain(stderr: &[u8], code: Option<i32>) -> String {
         ("read-only file system", "папка доступна только для чтения"),
         ("no space left", "на машине кончилось место"),
         ("timed out", "машина не ответила вовремя"),
+        ("no tar on the machine", "на машине нет программы tar - папки целиком не передать"),
+        ("not a folder", "это не папка"),
         ("could not resolve", "адрес машины не найден"),
         ("connection refused", "машина отклонила соединение"),
         ("connection closed", "соединение закрылось"),
@@ -84,18 +92,28 @@ fn explain(stderr: &[u8], code: Option<i32>) -> String {
     }
 }
 
+/// Что пишется сценарию после строк с путями: содержимое файла или поток tar с папкой.
+type Feed = Box<dyn FnOnce(&mut dyn Write) -> std::io::Result<()> + Send>;
+
 /// Запускает сценарий: `lines` уходят ему первыми строками ввода, затем `body` (содержимое файла).
 /// Вывод сценария возвращается целиком.
 fn run(r: &Remote, script: &str, lines: &[&str], body: Option<&Path>) -> Result<Vec<u8>, String> {
+    let feed = body.map(|p| {
+        let p = p.to_path_buf();
+        Box::new(move |w: &mut dyn Write| std::io::copy(&mut std::fs::File::open(p)?, w).map(|_| ())) as Feed
+    });
+    run_feed(r, script, lines, feed)
+}
+
+fn run_feed(r: &Remote, script: &str, lines: &[&str], feed: Option<Feed>) -> Result<Vec<u8>, String> {
     let mut child = command(r, script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ssh не запустился: {e}"))?;
     let mut input = child.stdin.take().ok_or("нет связи с ssh")?;
     let head: String = lines.iter().map(|l| format!("{l}\n")).collect();
-    let body = body.map(|p| p.to_path_buf());
     // ввод пишется отдельным потоком: иначе большой файл упрётся в непрочитанный вывод
     let writer = std::thread::spawn(move || -> std::io::Result<()> {
         input.write_all(head.as_bytes())?;
-        if let Some(p) = body {
-            std::io::copy(&mut std::fs::File::open(p)?, &mut input)?;
+        if let Some(f) = feed {
+            f(&mut input)?;
         }
         Ok(())
     });
@@ -194,10 +212,196 @@ pub fn rename(r: &Remote, dir: &str, old: &str, new: &str) -> Result<(), String>
     run(r, RENAME, &[&join(dir, old), &join(dir, new)], None).map(|_| ())
 }
 
-/// Удаляет файл или пустую папку. Папку с содержимым не трогает.
-pub fn delete(r: &Remote, dir: &str, name: &str) -> Result<(), String> {
+/// Удаляет файл или пустую папку; с \`all\` - и папку со всем содержимым. Папки в самом корне
+/// (/etc, /home...) целиком не удаляются ни при каких условиях.
+pub fn delete(r: &Remote, dir: &str, name: &str, all: bool) -> Result<(), String> {
     if !path_ok(dir) || !name_ok(name) {
         return Err("недопустимое имя".into());
     }
-    run(r, DELETE, &[&join(dir, name)], None).map(|_| ())
+    if all && dir.trim_end_matches('/').is_empty() {
+        return Err("папки в самом корне машины целиком не удаляются".into());
+    }
+    run(r, if all { DELETE_TREE } else { DELETE }, &[&join(dir, name)], None).map(|_| ())
+}
+
+/// Сколько в папке всего элементов (с ней самой) и сколько она занимает, КБ.
+pub fn measure(r: &Remote, dir: &str, name: &str) -> Result<(u64, u64), String> {
+    if !path_ok(dir) || !name_ok(name) {
+        return Err("недопустимое имя".into());
+    }
+    let out = run(r, MEASURE, &[&join(dir, name)], None)?;
+    let text = String::from_utf8_lossy(&out);
+    let mut it = text.split_whitespace().map(|x| x.parse::<u64>().unwrap_or(0));
+    Ok((it.next().unwrap_or(0), it.next().unwrap_or(0)))
+}
+
+/// Итог передачи папки.
+#[derive(Default, Debug)]
+pub struct Tree {
+    pub files: usize,
+    pub bytes: u64,
+    /// Что пропущено: ссылки, особые файлы, имена, недопустимые на этом компьютере.
+    pub skipped: usize,
+    /// Машина сообщила о сбое посередине (например, часть файлов не прочитать) - копия неполная.
+    pub warning: String,
+}
+
+/// Путь записи архива внутри папки \`root\`: только обычные звенья пути, первое - сама папка.
+/// Всё, что ведёт выше или в другое место (.., корень, диск), отвергается.
+pub fn inside(path: &Path, root: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut parts = path.components().filter(|c| !matches!(c, Component::CurDir));
+    match parts.next() {
+        Some(Component::Normal(first)) if first == std::ffi::OsStr::new(root) => {}
+        _ => return None,
+    }
+    let mut rel = PathBuf::new();
+    for c in parts {
+        match c {
+            Component::Normal(x) => rel.push(x),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(rel)
+}
+
+/// Свободное имя рядом: «name», «name (2)», «name (3)»...
+fn free_name(parent: &Path, name: &str) -> PathBuf {
+    let first = parent.join(name);
+    if !first.exists() {
+        return first;
+    }
+    (2..1000).map(|n| parent.join(format!("{name} ({n})"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// Скачивает папку машины целиком в \`parent\` на этом компьютере. С \`replace\` прежняя копия с тем
+/// же именем удаляется (так обновляется кэш перетаскивания), иначе берётся свободное имя.
+/// Ссылки и особые файлы не создаются: в копию попадают только папки и обычные файлы.
+pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: bool) -> Result<(PathBuf, Tree), String> {
+    use std::io::Read;
+    if !path_ok(dir) || !name_ok(name) {
+        return Err("недопустимое имя".into());
+    }
+    std::fs::create_dir_all(parent).map_err(|e| format!("не удалось создать папку на этом компьютере: {e}"))?;
+    let dest = if replace {
+        let p = parent.join(name);
+        if p.exists() {
+            std::fs::remove_dir_all(&p).or_else(|_| std::fs::remove_file(&p)).map_err(|e| format!("не удалось убрать прежнюю копию: {e}"))?;
+        }
+        p
+    } else {
+        free_name(parent, name)
+    };
+    let mut child = command(r, PACK).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ssh не запустился: {e}"))?;
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(format!("{dir}\n{name}\n").as_bytes());
+    }
+    let mut stderr = child.stderr.take().ok_or("нет связи с ssh")?;
+    let errors = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        buf
+    });
+    let stdout = child.stdout.take().ok_or("нет связи с ssh")?;
+    let mut tree = Tree::default();
+    let mut broken = String::new();
+    std::fs::create_dir_all(&dest).map_err(|e| format!("не удалось создать папку на этом компьютере: {e}"))?;
+    let mut archive = tar::Archive::new(stdout);
+    match archive.entries() {
+        Ok(entries) => {
+            for entry in entries {
+                let mut entry = match entry {
+                    Ok(e) => e,
+                    Err(e) => {
+                        broken = e.to_string();
+                        break;
+                    }
+                };
+                let rel = match entry.path().ok().and_then(|p| inside(&p, name)) {
+                    Some(rel) => rel,
+                    None => {
+                        tree.skipped += 1;
+                        continue;
+                    }
+                };
+                let target = dest.join(&rel);
+                match entry.header().entry_type() {
+                    tar::EntryType::Directory => {
+                        if std::fs::create_dir_all(&target).is_err() {
+                            tree.skipped += 1;
+                        }
+                    }
+                    tar::EntryType::Regular | tar::EntryType::Continuous if !rel.as_os_str().is_empty() => {
+                        let written = target.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::File::create(&target)).and_then(|mut f| std::io::copy(&mut entry, &mut f));
+                        match written {
+                            Ok(n) => {
+                                tree.files += 1;
+                                tree.bytes += n;
+                            }
+                            Err(_) => {
+                                let _ = std::fs::remove_file(&target);
+                                tree.skipped += 1;
+                            }
+                        }
+                    }
+                    _ => tree.skipped += 1,
+                }
+            }
+        }
+        Err(e) => broken = e.to_string(),
+    }
+    // всё, что не дочитано, машине уже не нужно
+    let status = if broken.is_empty() {
+        child.wait()
+    } else {
+        let _ = child.kill();
+        child.wait()
+    };
+    let err = errors.join().unwrap_or_default();
+    let ok = status.map(|s| s.success()).unwrap_or(false);
+    if !ok || !broken.is_empty() {
+        let why = if err.iter().any(|b| !b.is_ascii_whitespace()) { explain(&err, None) } else { broken.clone() };
+        if tree.files == 0 && tree.skipped == 0 {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(if why.is_empty() { "папку не удалось получить".into() } else { why });
+        }
+        tree.warning = if why.is_empty() { "копия может быть неполной".into() } else { format!("копия неполная: {why}") };
+    }
+    Ok((dest, tree))
+}
+
+/// Отправляет папку с этого компьютера в папку \`dir\` машины целиком. Файлы с теми же именами
+/// на машине перезаписываются, остальное в её папке остаётся.
+pub fn upload_tree(r: &Remote, from: &Path, dir: &str) -> Result<Tree, String> {
+    let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !path_ok(dir) || !name_ok(&name) {
+        return Err("недопустимое имя".into());
+    }
+    if !from.is_dir() {
+        return Err("на этом компьютере такой папки нет".into());
+    }
+    let mut tree = Tree::default();
+    let mut stack = vec![from.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t) if t.is_file() => {
+                    tree.files += 1;
+                    tree.bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+                }
+                _ => tree.skipped += 1,
+            }
+        }
+    }
+    let (src, root) = (from.to_path_buf(), name.clone());
+    let feed: Feed = Box::new(move |w: &mut dyn Write| {
+        let mut b = tar::Builder::new(w);
+        b.follow_symlinks(false);
+        b.append_dir_all(&root, &src)?;
+        b.finish()
+    });
+    run_feed(r, UNPACK, &[dir], Some(feed))?;
+    Ok(tree)
 }

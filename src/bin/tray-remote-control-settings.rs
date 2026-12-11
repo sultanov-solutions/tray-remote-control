@@ -109,12 +109,39 @@ fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
     });
     ok &= step("список пробной папки", files::list(&r, &inside).and_then(|(_, e)| if e.len() == 1 && e[0].name == "готово.txt" && e[0].size == body.len() as u64 { Ok(format!("{} - {} байт", e[0].name, e[0].size)) } else { Err(format!("ожидался один файл, записей {}", e.len())) }));
     ok &= step("скачивание", files::download(&r, &files::join(&inside, "готово.txt"), &back).and_then(|_| if std::fs::read_to_string(&back).map(|t| t == body).unwrap_or(false) { Ok("содержимое совпало".into()) } else { Err("содержимое отличается".into()) }));
-    ok &= step("непустая папка не удаляется", match files::delete(&r, dir, &test) {
+    ok &= step("непустая папка не удаляется", match files::delete(&r, dir, &test, false) {
         Err(e) => Ok(e),
         Ok(()) => Err("папка с файлом удалилась".into()),
     });
-    ok &= step("удаление файла", files::delete(&r, &inside, "готово.txt").map(|_| "удалён".into()));
-    ok &= step("удаление пустой папки", files::delete(&r, dir, &test).map(|_| "удалена".into()));
+    ok &= step("удаление файла", files::delete(&r, &inside, "готово.txt", false).map(|_| "удалён".into()));
+    // папки целиком: дерево с вложенными папками и странными именами туда и обратно
+    let tree = std::env::temp_dir().join(format!("trc-tree-{}", std::process::id()));
+    let made = (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(tree.join("папка $x").join("глубже"))?;
+        std::fs::create_dir_all(tree.join("пустая"))?;
+        std::fs::write(tree.join("a 'b'.txt"), &body)?;
+        std::fs::write(tree.join("папка $x").join("глубже").join("-n.txt"), "минус в начале имени")?;
+        Ok(())
+    })();
+    let tree_name = tree.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    ok &= step("подготовка дерева", made.map(|_| tree_name.clone()).map_err(|e| e.to_string()));
+    ok &= step("отправка папки", files::upload_tree(&r, &tree, &inside).map(|t| format!("файлов {}, байт {}", t.files, t.bytes)));
+    ok &= step("размер папки", files::measure(&r, &inside, &tree_name).and_then(|(n, kb)| if n == 6 { Ok(format!("элементов {n}, {kb} КБ")) } else { Err(format!("ожидалось 6 элементов, на машине {n}")) }));
+    let down = std::env::temp_dir().join(format!("trc-down-{}", std::process::id()));
+    ok &= step("скачивание папки", files::download_tree(&r, &inside, &tree_name, &down, false).and_then(|(p, t)| {
+        let same = std::fs::read_to_string(p.join("a 'b'.txt")).map(|x| x == body).unwrap_or(false)
+            && std::fs::read_to_string(p.join("папка $x").join("глубже").join("-n.txt")).map(|x| x == "минус в начале имени").unwrap_or(false)
+            && p.join("пустая").is_dir();
+        if same && t.files == 2 && t.warning.is_empty() { Ok(format!("файлов {}, всё совпало", t.files)) } else { Err(format!("не совпало: {t:?}")) }
+    }));
+    ok &= step("повторное скачивание рядом", files::download_tree(&r, &inside, &tree_name, &down, false).and_then(|(p, _)| if p.file_name().map(|n| n.to_string_lossy().ends_with("(2)")).unwrap_or(false) { Ok("новое имя, прежняя копия цела".into()) } else { Err(format!("ожидалось имя с (2): {}", p.display())) }));
+    ok &= step("папка в корне не удаляется целиком", match files::delete(&r, "/", "tmp", true) {
+        Err(e) => Ok(e),
+        Ok(()) => Err("удалилось".into()),
+    });
+    ok &= step("удаление папки со всем содержимым", files::delete(&r, dir, &test, true).map(|_| "удалена".into()));
+    let _ = std::fs::remove_dir_all(&tree);
+    let _ = std::fs::remove_dir_all(&down);
     ok &= step("после уборки", files::list(&r, dir).and_then(|(_, e)| if e.iter().any(|x| x.name == test) { Err("пробная папка осталась".into()) } else { Ok("чисто".into()) }));
     let _ = std::fs::remove_file(&local);
     let _ = std::fs::remove_file(&back);

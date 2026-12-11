@@ -180,6 +180,7 @@ function mock(cmd, args) {          // страница, открытая про
       { name: ".env", kind: "f", size: 412, mtime: 1765350000 }, { name: "docker-compose.yml", kind: "f", size: 1830, mtime: 1765340000 }, { name: "README.md", kind: "f", size: 5120, mtime: 1765000000 },
       { name: "nginx.conf", kind: "f", size: 2210, mtime: 1764900000 }, { name: "dump.sql.gz", kind: "f", size: 48211456, mtime: 1763000000 }, { name: "old-link", kind: "N", size: 0, mtime: 0 }] };
   }
+  if (cmd === "measure") return { count: 13, kb: 340 };
   if (cmd === "changed") return { files: QUERY.has("changed") ? ["/home/admin/nginx.conf"] : [] };
   return {};
 }
@@ -255,7 +256,7 @@ const one = () => { const c = chosen(); return c.length === 1 ? c[0] : null; };
 function buttons() {
   const c = chosen(), single = c.length === 1 ? c[0] : null, files = c.length > 0 && c.every(e => e.kind === "f");
   $("open").disabled = busy || !single || single.kind === "N";
-  $("download").disabled = busy || !files;
+  $("download").disabled = busy || !c.length || c.some(e => e.kind !== "f" && e.kind !== "d");
   $("rename").disabled = busy || !single;
   $("delete").disabled = busy || !c.length;
   $("mkdir").disabled = $("upload").disabled = $("reload").disabled = busy;
@@ -348,7 +349,8 @@ document.addEventListener("mousemove", ev => {
   press = null; dragOut();
 });
 const SMALL = 8 * 1024 * 1024;
-const item = e => ({ name: e.name, size: e.size, mtime: e.mtime });
+const item = e => ({ name: e.name, kind: e.kind, size: e.size, mtime: e.mtime });
+const movable = c => c.length > 0 && c.every(e => e.kind === "f" || e.kind === "d");
 // небольшие выбранные файлы скачиваются заранее, чтобы перетаскивание начиналось сразу
 let prefetchTimer = 0;
 function prefetchSoon() {
@@ -358,9 +360,9 @@ function prefetchSoon() {
 async function dragOut() {          // перетаскивание выбранных файлов наружу: в проводник, на рабочий стол, в другую программу
   const c = chosen();
   if (busy || !c.length) return;
-  if (!c.every(e => e.kind === "f")) return status("Перетащить можно только файлы; папки целиком пока не переносятся.", true);
+  if (!movable(c)) return status("Перетащить можно только папки и обычные файлы.", true);
   document.body.classList.add("dragging-out");
-  const r = await during("Готовлю " + (c.length > 1 ? "файлы (" + c.length + ")" : c[0].name) + " к переносу - не отпускайте кнопку мыши…", () => call("drag", { dir, items: c.map(item) }));
+  const r = await during("Готовлю " + (c.length > 1 ? "выбранное (" + c.length + ")" : c[0].name) + " к переносу - не отпускайте кнопку мыши…", () => call("drag", { dir, items: c.map(item) }));
   document.body.classList.remove("dragging-out");
   if (!r) return;
   if (r.errors && r.errors.length) return status("Не получилось перенести: " + r.errors.join("; "), true);
@@ -466,8 +468,9 @@ function report(r, what) {       // итог действия над неско�
   if (r.error) return status(r.error, true);
   status(what + ": " + r.done + (r.errors.length ? ". Не получилось: " + r.errors.join("; ") : ""), r.errors.length > 0);
 }
-async function download() { const names = chosen().filter(e => e.kind === "f").map(e => e.name); if (!names.length) return; report(await during("Скачиваю…", () => call("download", { dir, names })), "Скачано файлов"); }
-async function upload() { const r = await during("Отправляю…", () => call("upload", { dir })); report(r, "Отправлено файлов"); if (r && r.done) { const keep = $("status").querySelector(".msg").textContent; await go(dir, "keep"); status(keep); } }
+async function download() { const c = chosen().filter(e => e.kind === "f" || e.kind === "d"); if (!c.length) return; report(await during("Скачиваю" + (c.some(e => e.kind === "d") ? " (папки целиком - это может занять время)" : "") + "…", () => call("download", { dir, items: c.map(item) })), "Скачано"); }
+async function upload(folders) { const r = await during("Отправляю…", () => call(folders === true ? "upload_dir" : "upload", { dir })); report(r, "Отправлено"); if (r && r.done) { const keep = $("status").querySelector(".msg").textContent, bad = $("status").classList.contains("err"); await go(dir, "keep"); status(keep, bad); } }
+const uploadFolders = () => upload(true);
 async function mkdir() {
   const name = await ask("Имя новой папки:", [["Отмена", "", null], ["Создать", "primary", "input"]], "Новая папка");
   if (name == null) return;
@@ -487,14 +490,23 @@ async function rename() {
 }
 async function remove() {
   const c = chosen(); if (!c.length) return;
+  const dirs = c.filter(e => e.kind === "d");
+  let full = "";
+  if (dirs.length) {          // сколько всего пропадёт вместе с папками
+    const sizes = await during("Считаю содержимое папок…", async () => { const out = []; for (const d of dirs) out.push(await call("measure", { dir, name: d.name })); return out; });
+    if (!sizes) return;
+    const bad = sizes.find(r => r && r.error); if (bad) return status("Не удалось посчитать содержимое: " + bad.error, true);
+    const count = sizes.reduce((n, r) => n + Math.max(0, r.count - 1), 0), kb = sizes.reduce((n, r) => n + r.kb, 0);
+    full = count ? "\n\nВместе с папк" + (dirs.length > 1 ? "ами" : "ой") + " удалится всё содержимое: " + count + " элемент" + plural(count, "", "а", "ов") + ", " + size(kb * 1024) + "." : "";
+  }
   const what = c.length > 1 ? "выбранные элементы (" + c.length + ")" : (c[0].kind === "d" ? "папку" : "файл") + " «" + c[0].name + "»";
-  const note = c.some(e => e.kind === "d") ? "\n\nПапка удаляется, только если она пуста." : "";
-  if (!await ask("Удалить " + what + " на машине?" + note + "\n\nВернуть удалённое будет нельзя.", [["Нет", "", null], ["Удалить", "primary", true]])) return;
+  if (!await ask("Удалить " + what + " на машине?" + full + "\n\nВернуть удалённое будет нельзя.", [["Нет", "", null], ["Удалить", "primary", true]])) return;
   const errors = []; let done = 0;
-  await during("Удаляю…", async () => { for (const e of c) { const r = await call("delete", { dir, name: e.name }); if (r && r.error) errors.push(e.name + ": " + r.error); else done++; } });
+  await during("Удаляю…", async () => { for (const e of c) { const r = await call("delete", { dir, name: e.name, all: e.kind === "d" }); if (r && r.error) errors.push(e.name + ": " + r.error); else done++; } });
   await go(dir, "keep");
   status(errors.length ? "Удалено: " + done + ". Не получилось: " + errors.join("; ") : "Удалено: " + done, errors.length > 0);
 }
+function plural(n, one, few, many) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; }
 function copyPath() {
   const c = chosen(), text = c.length ? c.map(e => child(e.name)).join("\n") : dir;
   const area = el("textarea", { value: text }); document.body.append(area); area.select();
@@ -502,7 +514,7 @@ function copyPath() {
   status(ok ? "Путь скопирован: " + text.split("\n")[0] + (c.length > 1 ? " и ещё " + (c.length - 1) : "") : "Скопировать не удалось.", !ok);
 }
 $("open").onclick = () => act(false);
-$("download").onclick = download; $("upload").onclick = upload; $("mkdir").onclick = mkdir; $("rename").onclick = rename; $("delete").onclick = remove;
+$("download").onclick = download; $("upload").onclick = () => under($("upload"), [["Файлы…", "up", upload], ["Папку…", "folder", uploadFolders]]); $("mkdir").onclick = mkdir; $("rename").onclick = rename; $("delete").onclick = remove;
 $("push").onclick = async () => {
   const file = changedFile; if (!file) return;
   const r = await during("Отправляю изменения…", () => call("push", { file }));
@@ -534,12 +546,12 @@ document.addEventListener("contextmenu", ev => {
   const name = rowOf(ev);
   if (name && !sel.has(name)) pick(name); else if (!name) { sel.clear(); cursor = null; paint(); }
   const c = chosen(), e = c.length === 1 ? c[0] : null, files = c.length > 0 && c.every(x => x.kind === "f");
-  const common = [["Новая папка", "folder", mkdir], ["Отправить сюда файлы…", "up", upload], null, ["Обновить", "reload", () => go(dir, "keep"), "F5"]];
+  const common = [["Новая папка", "folder", mkdir], ["Отправить сюда файлы…", "up", upload], ["Отправить сюда папку…", "up", uploadFolders], null, ["Обновить", "reload", () => go(dir, "keep"), "F5"]];
   if (!c.length) return showMenu(ev.clientX, ev.clientY, [...common, ["Копировать путь папки", "copy", copyPath]]);
   const items = [];
   if (e && e.kind === "d") items.push(["Открыть", "open", () => act(false), "Enter"]);
   if (e && e.kind === "f") { items.push(["Открыть", "open", () => act(false), "Enter"]); if (hasEditor) items.push(["Открыть в редакторе", "edit", () => act(true)]); }
-  if (files) items.push([c.length > 1 ? "Скачать (" + c.length + ")…" : "Скачать…", "down", download]);
+  if (movable(c)) items.push([c.length > 1 ? "Скачать (" + c.length + ")…" : "Скачать…", "down", download]);
   if (items.length) items.push(null);
   items.push(["Копировать путь", "copy", copyPath, "Ctrl+C"]);
   if (e) items.push(["Переименовать", "edit", rename, "F2"]);
