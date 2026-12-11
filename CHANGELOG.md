@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
+Windows notifications under the program's own name, a clear message when GitHub limits update checks.
+
 ### Fixed
 - Windows notifications are signed *Tray Remote Control* with the program's icon instead of
   *Windows PowerShell* (an AppUserModelID registered under `HKCU\Software\Classes\AppUserModelId`).
@@ -125,6 +129,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.4.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.1
 [0.4.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.2.0
