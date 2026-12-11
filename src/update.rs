@@ -279,7 +279,7 @@ fn remove(p: &Path) -> std::io::Result<()> {
 }
 
 /// Значок, который запустить после замены.
-fn tray_path(dir: &Path) -> PathBuf {
+pub fn tray_path(dir: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         dir.join("Tray Remote Control.app").join("Contents").join("MacOS").join("tray-remote-control")
     } else {

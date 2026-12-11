@@ -987,8 +987,11 @@ fn update_download_and_apply() {
     // новый выпуск: папка верхнего уровня с программой (значок - сценарий, который сразу выходит)
     let rel = base.join("build").join("tray-remote-control-v9.9.9-linux-x86_64");
     std::fs::create_dir_all(rel.join("skills").join("x")).unwrap();
-    std::fs::write(rel.join("tray-remote-control"), "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(rel.join("tray-remote-control"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // программа там же, где её запускает обновление (на macOS - внутри .app)
+    let new_tray = crate::update::tray_path(&rel);
+    std::fs::create_dir_all(new_tray.parent().unwrap()).unwrap();
+    std::fs::write(&new_tray, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&new_tray, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(rel.join("README.md"), "new readme").unwrap();
     std::fs::write(rel.join("skills").join("x").join("SKILL.md"), "new skill").unwrap();
     let archive = base.join("tray-remote-control-v9.9.9-linux-x86_64.tar.gz");
@@ -1035,7 +1038,7 @@ fn update_download_and_apply() {
     apply(&again, &s2, &shared, 0).unwrap();
     assert_eq!(std::fs::read_to_string(shared.join("README.md")).unwrap(), "someone else's readme");
     assert!(!shared.join("NEW.txt").exists() && !shared.join("skills").exists());
-    assert!(std::fs::read_to_string(shared.join("tray-remote-control")).unwrap().starts_with("#!/bin/sh"));
+    assert!(std::fs::read_to_string(crate::update::tray_path(&shared)).unwrap().starts_with("#!/bin/sh"));
     // архив, изменившийся после проверки, не распаковывается
     assert!(apply(&again, &"0".repeat(64), &shared, 0).is_err());
     std::env::remove_var("TRC_UPDATE_URL");
