@@ -6,6 +6,8 @@
 // результаты приходят как события.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[macro_use]
+mod lang;
 mod config;
 #[cfg(test)]
 mod files;

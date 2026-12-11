@@ -7,6 +7,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(dead_code)]
 
+#[path = "../lang.rs"]
+#[macro_use]
+mod lang;
 #[path = "../config.rs"]
 mod config;
 #[path = "../files.rs"]

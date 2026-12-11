@@ -5,6 +5,7 @@ use crate::model::{self, MState};
 use crate::poll::{self, SvcState};
 
 fn load(json: &str) -> Config {
+    crate::lang::pin("ru"); // тесты сверяют русские тексты
     let file = std::env::temp_dir().join(format!("trc-test-{}-{:?}.json", std::process::id(), std::thread::current().id()));
     std::fs::write(&file, json).unwrap();
     let c = Config::load(&file, false);
@@ -241,4 +242,13 @@ fn menu_follows_state() {
     assert_eq!(model::cores(11), "11 ядер");
     assert_eq!(model::num(3.0), "3");
     assert_eq!(model::num(3.84), "3,8");
+}
+
+#[test]
+fn language_pairs() {
+    crate::lang::pin("ru");
+    let n = 5;
+    assert_eq!(tr!("{n} машин", "{n} machines"), "5 машин");
+    assert_eq!(tr!("{} из {}", "{} of {}", 1, 2), "1 из 2");
+    assert_eq!(crate::lang::t("да", "yes"), "да");
 }

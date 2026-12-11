@@ -326,6 +326,7 @@ impl Config {
         let raw = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::lang::set("auto");
                 if create {
                     let _ = std::fs::write(path, TEMPLATE);
                 }
@@ -336,7 +337,10 @@ impl Config {
                 return c;
             }
         };
-        let root: Map<String, Value> = match serde_json::from_str(&strip_comments(raw.trim_start_matches('\u{feff}'))) {
+        let parsed: Result<Value, _> = serde_json::from_str(&strip_comments(raw.trim_start_matches('\u{feff}')));
+        // язык выбирается первым: замечания к настройкам пишутся уже на нём
+        crate::lang::set(parsed.as_ref().ok().and_then(|v| v.get("language")).and_then(Value::as_str).unwrap_or("auto"));
+        let root: Map<String, Value> = match parsed {
             Ok(Value::Object(m)) => m,
             Ok(_) => {
                 c.problems.push("ожидались фигурные скобки с настройками".into());
@@ -391,6 +395,11 @@ impl Config {
                 },
                 "machines" => {}
                 "local" => show_local = v.as_bool().unwrap_or(true),
+                "language" => {
+                    if !matches!(text(v).as_str(), "auto" | "ru" | "en" | "") {
+                        c.problems.push(tr!("language: допустимо auto, ru или en", "language: use auto, ru or en"));
+                    }
+                }
                 other => c.problems.push(format!("неизвестный ключ «{}»", clean(other, 20))),
             }
         }
