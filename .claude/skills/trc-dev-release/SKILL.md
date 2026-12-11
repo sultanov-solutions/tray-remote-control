@@ -1,0 +1,51 @@
+---
+name: trc-dev-release
+description: Publish a new version of Tray Remote Control - version bump, changelog, CI on main, the release tag that builds the archives, checking the published archives, and updating the pinned kubectl. Use only when the repository owner asked for a release or a push.
+---
+
+# Release
+
+Pushing and tagging are done only on the owner's explicit request.
+
+## Steps
+
+1. All work is committed locally; `build.sh … test`, Windows and Linux builds pass (see
+   `trc-dev-build-verify`).
+2. Version: `Cargo.toml` `version`, and the same number for the `tray-remote-control` package in
+   `Cargo.lock` (CI builds with `--locked`; check with `cargo metadata --locked`).
+3. `CHANGELOG.md`: rename the content of `Unreleased` into `## [X.Y.Z] - YYYY-MM-DD` with a one-line
+   summary under the heading, leave an empty `## [Unreleased]` above it, add the link
+   `[X.Y.Z]: https://github.com/<owner>/<repo>/releases/tag/vX.Y.Z` at the bottom. The release
+   notes are cut from this section by the release workflow.
+4. Grep the whole diff since the last release for personal data.
+5. Commit `Release X.Y.Z`, push `main`, wait for CI (`.github/workflows/ci.yml`: tests, build,
+   self-checks on Windows, Linux, macOS, macOS bundle and signature check). Without the `gh`
+   CLI the public API works:
+   `https://api.github.com/repos/<owner>/<repo>/actions/runs?head_sha=<sha>`.
+6. Only after CI is green: `git tag -a vX.Y.Z -m "Tray Remote Control X.Y.Z"` and push the tag.
+   `.github/workflows/release.yml` creates the release and uploads four archives
+   (windows-x86_64 zip, linux-x86_64 tar.gz, macos-arm64 and macos-x86_64 zip with the app bundle).
+7. Check the published release: four assets; an archive lists the two executables, `kubectl`,
+   `LICENSE-kubectl`, READMEs, `AGENTS.md` and `skills/`.
+
+## Archive contents
+
+The `Package` step of `release.yml` copies into each archive: the two executables, `README.md`,
+`README.ru.md`, `LICENSE`, `CHANGELOG.md`, `config.example.json`, `vendor/LICENSE-kubectl`,
+`packaging/agent/AGENTS.md` (as `AGENTS.md`) and `packaging/agent/skills/` (as `skills/`), plus the
+pinned kubectl from `packaging/fetch-kubectl.sh`. On macOS the executables and kubectl go into
+`Tray Remote Control.app/Contents/MacOS/` (`packaging/macos/bundle.sh`, ad-hoc signature).
+Files added from Windows are stored without the executable bit (`core.fileMode` is false):
+`fetch-kubectl.sh` is called as `bash …` in workflows; `packaging/macos/bundle.sh` is executed
+directly, so keep its mode `100755` (`git update-index --chmod=+x` for any new script).
+
+## Updating kubectl
+
+1. Pick a release from `https://dl.k8s.io/release/stable.txt`.
+2. Fetch the official checksums
+   `https://dl.k8s.io/release/<v>/bin/<os>/<arch>/kubectl[.exe].sha256` for windows/amd64,
+   linux/amd64, darwin/amd64, darwin/arm64.
+3. Write the version and the four lines into `packaging/kubectl.sha256`.
+4. `bash packaging/fetch-kubectl.sh windows amd64 dist` must download and accept it; run
+   `dist/kubectl.exe version --client`; run `--kube-check` on a cluster you may read.
+5. Note it in `CHANGELOG.md`.

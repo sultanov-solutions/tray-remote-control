@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Release archives contain `AGENTS.md` and `skills/`: instructions for AI agents that set the
+  program up for a user, explain its features and read its error messages.
+- `AGENTS.md` and `.claude/skills/` in the repository: how to continue the development.
+
+### Changed
+- README rewritten: what the program does and how, settings reference, file window, keys.
+
 ## [0.3.0] - 2026-12-11
 
 Kubernetes clusters in the tray menu, a console in the file window, whole folders, an English interface.

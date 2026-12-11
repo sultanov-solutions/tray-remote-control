@@ -58,6 +58,9 @@ jobs:
             *apple*) bash packaging/fetch-kubectl.sh darwin amd64 "$bin" ;;
           esac
           cp "$bin/tray-remote-control${{ matrix.ext }}" "$bin/tray-remote-control-settings${{ matrix.ext }}" README.md README.ru.md LICENSE CHANGELOG.md vendor/LICENSE-kubectl config.example.json "$dir/"
+          # instructions and skills for AI agents that set the program up for a user
+          cp packaging/agent/AGENTS.md "$dir/AGENTS.md"
+          cp -r packaging/agent/skills "$dir/skills"
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$dir.zip" "$dir" > /dev/null
           elif [ "${{ runner.os }}" = "macOS" ]; then

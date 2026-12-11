@@ -1,0 +1,195 @@
+---
+name: tray-remote-control-settings
+description: Write, change, review or fix the settings file of Tray Remote Control (tray-remote-control.json) - machines, SSH keys, jump hosts, services, tunnels, menu commands, Kubernetes clusters with pod filters. Use when a person asks to add or change anything the tray app manages, or the tray menu shows "⚠ tray-remote-control.json" warnings.
+---
+
+# Tray Remote Control settings
+
+## Workflow
+
+1. Find the file (first that exists): next to the tray executable; Windows
+   `%APPDATA%\TrayRemoteControl\tray-remote-control.json`; Linux
+   `~/.config/tray-remote-control/tray-remote-control.json`; macOS
+   `~/Library/Application Support/TrayRemoteControl/tray-remote-control.json`.
+2. Read it. Copy it to `tray-remote-control.json.agent-bak`.
+3. Make only the requested change. Keep names, order and everything else.
+4. Validate: create an empty file `empty-answer.txt`, run
+   `tray-remote-control --selftest <settings.json> empty-answer.txt`, read
+   `empty-answer.txt.menu.txt`. Lines starting with `⚠` are problems in the settings (exit code 2
+   is normal when machines exist). At most 8 are listed; fix and re-run until none of yours
+   remain, then delete both temporary files.
+5. Tell the person what changed and where it appears in the tray menu. The tray applies the file
+   within a few seconds by itself.
+
+Ask the person for values you do not know (host, user, port, key path, kubeconfig path). Never
+print the contents of keys or kubeconfig files.
+
+The program writes its own ssh config (entries `trc-<machine>`) and does **not** read
+`~/.ssh/config`. Translate an ssh config entry into settings: `HostName` → `host`, `User` → `user`,
+`Port` → `port`, `IdentityFile` → `identity` (or a named key in `keys`), `ProxyJump` → `jump` to a
+machine described in the settings. Keys, `ssh-agent` and `~/.ssh/known_hosts` are used as usual;
+a new host key is accepted on first contact, a changed one is an error.
+
+## File format
+
+- Strict JSON: double quotes, no trailing commas.
+- A line whose first non-space characters are `//` is a comment. Comments **at the end of a line
+  with a value are not allowed** - they break the file.
+- A file that does not parse is not applied at all; if settings were loaded before, the tray keeps
+  them; the menu shows where the error is (line and column).
+- Unknown keys and bad values in one entry produce a `⚠` line; the entry (or the key) is skipped,
+  the rest works.
+- Paths on Windows may use `/` or `\\` (escaped in JSON). `~` at the start means the home folder.
+  Paths may not contain `"` or `%`.
+
+## Top level
+
+| Key | Value | Notes |
+|-----|-------|-------|
+| `refresh` | number | Polling interval in seconds; clamped to 10-600; default 30. |
+| `language` | `"auto"`, `"en"`, `"ru"` | Interface language. |
+| `browser` | full path | Browser for SOCKS tunnels; default: first of Chrome, Edge, Brave, Firefox. |
+| `editor` | full path | Program (no arguments) that opens the settings file and files from the file window; a missing file gives a warning. Empty: Notepad (Windows), TextEdit (macOS), `xdg-open` (Linux). On macOS an `.app` path works. |
+| `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
+| `local` | `false` | Hides the built-in "This computer" entry. |
+| `machines` | object | See below. |
+| `clusters` | object | See below. |
+
+Names of machines, keys, services, tunnels, commands and clusters: start with a Latin letter or
+digit, then letters, digits, `.`, `_`, `-`; up to 63 characters. Machine names and cluster names
+must differ also ignoring case; within one JSON object a repeated key silently replaces the earlier
+one, so keep all names unique.
+
+## Machine - `machines.<name>`
+
+| Key | Value | Rules |
+|-----|-------|-------|
+| `host` | IPv4 address or DNS name | Required (except `local`). Letters, digits, `.`, `-`; IPv6 literals are not accepted. If the machine is reached through `jump`, the address as **that** machine sees it. |
+| `user` | login | Required (except `local`). Letters, digits, `._-`, may start with `_`, up to 32. |
+| `label` | text | Menu title; default = name. |
+| `port` | number | SSH port, default 22. |
+| `identity` | key name from `keys`, or a path | Empty: ssh picks keys itself. The key must log in without prompts; a passphrase-protected key must be in `ssh-agent`. Password login is not supported. |
+| `jump` | machine name | Connect through that machine (ProxyCommand `ssh -W`). The jump machine must itself be direct (no `jump`) and not `local`. One level only. |
+| `docker` | `true` | Show Docker containers (start/stop/restart, shell, logs, mounted folders). The user must be allowed to run `docker` (docker group). |
+| `local` | `true` | This computer, no SSH; replaces the built-in entry. `services` work except on Windows; tunnels are skipped; `jump` is ignored; there is no file window, SSH terminal or shutdown. On Windows its `commands` run in `cmd.exe` (no `sudo`). |
+| `services` | object | See below. |
+| `tunnels` | object | See below. |
+| `commands` | object | See below. |
+
+## Service - `machines.<m>.services.<name>`
+
+Either `type`, or the explicit keys:
+
+| Key | Value | Rules |
+|-----|-------|-------|
+| `systemctl` | unit name | e.g. `wg-quick@wg0`, `netbird`. Letters, digits, `@_.-`. |
+| `iface` | interface | e.g. `wg0`; up to 15 characters. A unit that does not run = off. While it runs: interface with an address = on, without an address = connecting, missing = connecting (off when the service has `toggle` or is `type: netbird`). With only `iface`, the unit counts as running. |
+| `toggle` | `{ "on": "...", "off": "..." }` | Commands to switch. Without `toggle`: `sudo systemctl start/stop <unit>`. Without `systemctl`, both `on` and `off` are required. |
+| `type` | `netbird`, `kerio`, `unit:NAME`, `unit:NAME:IFACE` | Ready-made description; do not combine with the keys above. |
+| `label` | text | Menu title. |
+
+- `systemctl` or `iface` is required (or `type`).
+- Short form: `"docker": "unit:docker"`.
+- Commands: up to 300 characters, **no quotes (`"` `'`), no `%`, no backticks**. Write `sudo`
+  where root is needed; the program tries `sudo -n` first and opens a terminal for the password
+  otherwise. Anything complex goes into a script on the machine; call the script.
+
+## Tunnel - `machines.<m>.tunnels.<name>`
+
+| Key | Value | Rules |
+|-----|-------|-------|
+| `port` | number | Local port 1024-65535 on `127.0.0.1`. Use a different port for each tunnel; a busy port is reported only when the tunnel is opened. |
+| `to` | `host:port` | Port forward target **as the machine sees it** (IPv4 or DNS name). Required for a forward. |
+| `path` | `/something` | Page to open for a forward; starts with `/`, no spaces or quotes; default `/`. |
+| `https` | `true` | Open `https://localhost:<port>` instead of http. Forward only. |
+| `type` | `"socks"` or `"forward"` | Without `type`: a tunnel with `to` is a forward, without `to` a socks proxy. |
+| `url` | `https://site` | Socks: required, the real site address. Forward: instead of `path`, must start with `http(s)://localhost:<port>/` or `http(s)://127.0.0.1:<port>/`. |
+| `requires` | `["svc", ...]` | Names of this machine's services that must be on; the item is grey until then. |
+| `browser` | full path | Browser for this tunnel only. |
+| `profile` | name | Browser profile folder name for this socks tunnel. |
+| `label` | text | Menu title. |
+
+A forward may have `path` or `url`, not both. A socks tunnel may not have `path` or `https`; it
+starts the browser with a separate profile (in the system temp folder) that resolves names through
+the machine (works for internal DNS names and HTTPS).
+
+## Command - `machines.<m>.commands.<name>`
+
+```json
+"commands": {
+  "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
+  "top": "htop"
+}
+```
+
+`run` is required (short form: the string is the command and the label). Up to 300 characters;
+not allowed: `"`, `'`, `%`, backticks, `{`, `}`, control characters, a trailing `\`. A click opens a
+terminal on the machine (`ssh -t`) and runs it there. `icon`: `terminal`,
+`edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`,
+`home`, `heart`, `mail`, `tools`, `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`,
+`radiation`, `plus`, `arrow`, `up`, `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`,
+`coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`.
+
+## Kubernetes cluster - `clusters.<name>`
+
+| Key | Value | Rules |
+|-----|-------|-------|
+| `kubeconfig` | absolute path | Required. A file on this computer; network shares (`\\server\...`, `//server/...`) and relative paths are refused. Only read, never changed or copied. |
+| `context` | context name | Optional; default = current-context of the file. Letters, digits and `. _ - : @ / + =`, up to 253. |
+| `via` | machine name | Optional. A remote machine (not `local`) that can reach the API server; the program opens `ssh -D` to it and sends kubectl through it. The machine may itself use `jump`. |
+| `namespaces` | `{ "ns": ["filter", ...] }` | Optional. Without it: all pods of the cluster. With it: only these namespaces. |
+| `label` | text | Menu title. |
+
+Namespace names: lowercase letters, digits, `-`. Pod filters: lowercase letters, digits, `.`, `-`
+and `*` (matches anything, the whole name must match). An empty list shows every pod of the
+namespace. Several filters: a pod is shown if any matches. A malformed `namespaces` value shows
+nothing (not everything).
+
+Choosing filters: pod names are `<workload>-<hash>-<id>` and change on every deploy, so filter by
+the workload: `shop-app-7d9f8c6b5-x2k4q` → `shop-app-*`; CronJob pods
+`report-29949673-q8w2z` → `report-*`; StatefulSet `redis-0` → `redis-*`. `shop-*` covers all
+workloads starting with `shop-`.
+
+If the token may not list pods across all namespaces, `namespaces` is required (the menu says
+"choose the namespaces in the cluster settings").
+
+## Recipes
+
+Machine behind a gateway:
+
+```json
+"machines": {
+  "gw":  { "label": "Gateway", "host": "gw.example.com", "user": "admin", "identity": "work" },
+  "db1": { "label": "Database", "host": "10.0.0.30", "user": "admin", "identity": "work", "jump": "gw" }
+}
+```
+
+Internal web UI through a machine (one page): a forward tunnel. Whole internal site with its own
+name and HTTPS: a socks tunnel with `url`.
+
+```json
+"tunnels": {
+  "grafana": { "label": "Grafana", "port": 3001, "to": "127.0.0.1:3000", "path": "/" },
+  "gitlab":  { "label": "GitLab", "type": "socks", "port": 1080, "url": "https://gitlab.internal" }
+}
+```
+
+VPN client on a machine, tunnel available only while it is up:
+
+```json
+"services": { "vpn": { "label": "WireGuard", "systemctl": "wg-quick@wg0", "iface": "wg0" } },
+"tunnels":  { "admin": { "label": "Admin", "port": 8080, "to": "10.8.0.1:80", "path": "/", "requires": ["vpn"] } }
+```
+
+Cluster reachable only from a server in a VPN, two workloads of one namespace:
+
+```json
+"clusters": {
+  "staging": {
+    "label": "Staging",
+    "kubeconfig": "C:/Users/me/.kube/staging.yaml",
+    "via": "gw",
+    "namespaces": { "shop": ["shop-app-*", "shop-queue-*"] }
+  }
+}
+```

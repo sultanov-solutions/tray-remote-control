@@ -1,0 +1,112 @@
+# Developing Tray Remote Control
+
+Instructions for AI agents (and people) who continue the development of this repository or of a
+fork. For helping someone *use* the program, see [packaging/agent/AGENTS.md](packaging/agent/AGENTS.md).
+
+## Skills
+
+Read the matching skill before the work it covers. They live in `.claude/skills/` (Claude Code
+loads them by itself; other agents read the files).
+
+| Skill | Covers |
+|-------|--------|
+| [trc-dev-build-verify](.claude/skills/trc-dev-build-verify/SKILL.md) | Building without local Rust, tests, live checks, what must pass before a commit |
+| [trc-dev-feature](.claude/skills/trc-dev-feature/SKILL.md) | Adding a setting, a menu item, a window action, a Kubernetes action; languages; docs |
+| [trc-dev-security](.claude/skills/trc-dev-security/SKILL.md) | Untrusted input, command lines (ssh, cmd.exe, kubectl), local paths, page scripts |
+| [trc-dev-release](.claude/skills/trc-dev-release/SKILL.md) | Version, changelog, CI, release tag, kubectl pin, agent files in the archive |
+
+## What it is
+
+A tray app in Rust (Windows, Linux, macOS). It manages Linux machines through the system `ssh`
+client and Kubernetes clusters through a bundled, pinned `kubectl`. Nothing is installed on
+machines or clusters; the program listens on no port.
+
+Two executables:
+
+| Binary | Source | Does |
+|--------|--------|------|
+| `tray-remote-control` | `src/main.rs` + modules | Tray icon and menu, polling, actions, tunnels, SOCKS proxies for clusters. Has no web view. |
+| `tray-remote-control-settings` | `src/bin/tray-remote-control-settings.rs` | Settings window; with arguments also the file window (`--files`, `--pod`) and developer checks. Uses wry (WebView2 / WKWebView / WebKitGTK). |
+
+The tray starts the second binary as a separate process for every window, so window memory is
+used only while a window is open.
+
+## Source map
+
+| File | Role |
+|------|------|
+| `src/main.rs` | `App`: event loop (tao), `UserEvent`s from worker threads, settings reload, polling schedule, actions, tunnels, clusters (`refresh_kube`, `pod_*`), developer modes `--selftest*`. |
+| `src/config.rs` | Settings file → `Config` (`Machine`, `Service`, `Tunnel`, `Cmd`, `Cluster`). Every value is validated here; problems go to `Config::problems` (shown at the top of the menu), bad entries are skipped. `Config::from_text` parses text without a file. Templates `TEMPLATE` / `TEMPLATE_EN`. |
+| `src/model.rs` | Pure function settings + state → menu `Item`s (ids, texts, dots). Testable without a window (`dump`). |
+| `src/menu.rs` | Applies `Item`s to the native menu; rebuilds only when the shape changes. |
+| `src/poll.rs` | The one shell script run on each machine per poll and the parser of its answer (system facts, units, interfaces, Docker). |
+| `src/ssh.rs` | ssh executable, generated ssh config (`trc-<name>` entries, jump via ProxyCommand), running a command with timeout and output cap, error explanations. |
+| `src/kube.rs` | kubectl path, argument building, proxy environment, pod JSON parsing and status, name checks, glob filters, `Socks` (`ssh -D`), pod console script. |
+| `src/files.rs` | File operations on a machine or a pod (constant `sh -c` scripts, paths on stdin), tar streams with guards, progress. `Remote` + `PodTarget` choose ssh or `kubectl exec`. |
+| `src/files_window.rs` | File window process: IPC with `ui/files.html`, open/push, drag and drop, the console (`term`). |
+| `src/term.rs` | Console in the file window: ssh or `kubectl exec -it` in a local pty (portable-pty), launcher script with OSC 7/133 marks. |
+| `src/platform.rs` | OS specifics: confirm dialogs, terminal windows (`terminal_env`), open/edit, autostart, single instance, settings path. |
+| `src/lang.rs` | Language: `t(ru, en)`, `tr!(ru_fmt, en_fmt, args)`, `set`, `pin` (tests). |
+| `src/icon.rs` | Tray icon badge and menu dots. |
+| `src/tests.rs` | Unit and end-to-end tests (run on Linux in the build container). |
+| `ui/settings.html`, `ui/files.html` | The two pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
+| `packaging/` | kubectl pin and fetch script, macOS bundle, agent files shipped in releases. |
+| `docker/` | Build container (Rust + mingw + GTK/WebKit headers). |
+
+## Rules
+
+**Owner and publishing**
+- Commit locally. Push, tag or open a pull request only when the repository owner says so; CI
+  runs on every push to `main`, so pushes are not free.
+- Never put personal data into the repository: IP addresses, host names, user names, cluster or
+  company names, e-mails, paths of a real user. Examples use `10.0.0.x`, `example.com`, `shop-*`,
+  `C:/Users/me/...`. Grep the diff before every commit.
+
+**Live systems**
+- Test against real machines only in temporary folders under `/tmp`, and remove them afterwards.
+- Never run shutdown, reboot, service toggles, container stop/restart or anything destructive on
+  someone's machine as a test.
+- Clusters you do not own: read only (`get`, `list`, `logs`). No `exec`, `delete`, `apply`,
+  `port-forward`, no new namespaces - `exec` is visible in audit logs. Test exec-based code with
+  a fake `kubectl` (see `kube_pod_files_end_to_end` in `src/tests.rs`).
+- Do not print secrets (keys, kubeconfig tokens, API keys) and do not take screenshots of the
+  user's screen; use the text dumps (`--selftest*`) instead.
+
+**Code**
+- Comments and doc comments in the code are in Russian; keep that style in existing files.
+- Every user-visible string exists in both languages: `crate::lang::t("ru", "en")` or
+  `tr!("ru {x}", "en {x}", x)`. Pages use `t(ru, en)` / `tx(ru, en)` and `data-en` attributes.
+- Anything from settings, machines or clusters that reaches a command line or a local path is
+  validated first (see the security skill). Prefer argument lists to shells.
+- Pages set text with `textContent` only.
+- Menu item ids are parsed back in `App::on_menu`: `m:<machine>:<verb>[:<arg>]`,
+  `k:<cluster>:<verb>:<ns>:<pod>:<container>`; names inside ids must not contain `:`.
+- Worker threads never touch `App`; they send a `UserEvent` with the settings generation `gen`,
+  and stale results are dropped.
+- No new crate without a reason; release builds are size-optimised (`opt-level = "z"`).
+
+## Pitfalls already met
+
+- Command-line modes match by flag **and** exact argument count. Otherwise
+  `tray-remote-control-settings` treats its first argument as a settings path and creates a
+  template file with that name (`--help`, or `--kube-check a b` with a missing argument), and
+  `tray-remote-control` starts the tray. Counts: settings binary `--files` 5 values, `--pod` 5,
+  `--files-check` 4, `--term-check` 3, `--kube-check` 3; tray `--selftest` 2, `--selftest-remote` 2,
+  `--selftest-local` 1.
+- Windows builds into `dist/` fail with "Device or resource busy" while the tray started from
+  `dist/` runs: stop only those processes (by path) first, start the tray again after the build.
+- Tests run on Linux: `C:/...` is not an absolute path there; build test paths from
+  `std::env::temp_dir()`. Shell-level tests are `#[cfg(unix)]`.
+- ConPTY asks the terminal for the cursor position (`ESC[6n`) at start; a test that reads a pty
+  must answer `ESC[1;1R` or it hangs.
+- On Windows a terminal window is `cmd.exe /k "..."`: arguments are wrapped in `"`, so they must
+  not contain `"` or `%` and must be one line. Scripts sent that way are single-line; bigger
+  payloads go base64-encoded (see `kube::console_script`).
+- Linux `PR_SET_PDEATHSIG` fires when the spawning *thread* exits, not the process; it killed the
+  SOCKS proxy after each poll. Do not use it for long-lived children started from worker threads.
+- Reading a child's stderr only on failure lets a long-lived child block on a full pipe; drain it.
+- Patching Rust from JavaScript template literals breaks on `${...}` and backslashes; edit files
+  directly or write snippets to files.
+- `document.body.className = ...` wipes classes other code relies on; use `classList`.
+- Two names declared with `let` at the top level of a page script break the whole page; check
+  page syntax with `node -e "new Function(script)"` after edits.

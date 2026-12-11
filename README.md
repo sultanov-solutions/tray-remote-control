@@ -1,79 +1,76 @@
 # <img src="assets/icon.png" width="40" align="top" alt=""> Tray Remote Control
 
-A tiny tray app that controls your remote Linux machines over plain SSH: see what is up, toggle
-services, open tunnels in one click, manage Docker containers, jump into a terminal.
+A tray app that manages Linux machines over plain SSH and Kubernetes clusters through a bundled
+kubectl: state at a glance, services, tunnels, Docker containers, pods, files and terminals.
 
-It lives in the system tray, takes about **3–4 MB of RAM**, is a **~700 KB executable** and
-needs **nothing installed on the servers** — if you can `ssh` into a box, Tray Remote Control can manage it.
+Nothing is installed on the machines or in the clusters. The program listens on no port. The
+Windows tray executable is about 1 MB.
 
-> Русская версия описания: [README.ru.md](README.ru.md)
+> Русская версия: [README.ru.md](README.ru.md) · Working with the program through an AI agent:
+> [packaging/agent/AGENTS.md](packaging/agent/AGENTS.md) · Developing it: [AGENTS.md](AGENTS.md)
 
-## What it does
+## Features
 
-- **Tray icon** with the number of machines online; turns amber or red when something is wrong.
-- **One menu entry per machine**: OS, CPU, memory, disk, uptime, address.
-- **Services** (VPN clients, any systemd unit): current state and the action that makes sense now.
-  State is read from the unit *and* from the network interface the service creates, so
-  "connecting" is told apart from "connected".
-- **Tunnels**: a port forward that opens a page in your browser, or a SOCKS proxy that launches a
-  browser in a separate profile where all traffic goes through the machine.
-- **Docker containers**: list, start / stop / restart, a shell inside the container, live logs.
-- **This computer** is in the menu out of the box, no SSH involved: system facts and, if Docker is
-  installed, your local containers. Works on Windows, Linux and macOS.
-- **Files** of a remote machine in a built-in window: browse, open a file in your own editor
-  and send the changes back (automatically, if you like), download, upload, rename, delete;
-  drag files and whole folders out of the window or drop them into it. A container's mounted folders
-  are one click away. Everything goes through the same SSH - no drivers, no extra programs.
-- **Console** in the file window: your own shell on the machine, with your .bashrc/.zshrc,
-  aliases and history, in a real terminal under the file list or filling the window; it and the
-  file list follow each other from folder to folder.
-- **Kubernetes clusters**: pods of a cluster right in the tray menu, grouped by namespace, with
-  their state, readiness, restarts and age, live logs of any container, a console inside a
-  container and its files in the same file window as for machines (`kubectl exec`; the image
-  needs `sh`, and `tar` for whole folders). Show all pods or
-  only chosen namespaces and pod name filters such as `my-app-*` (pod names change with every
-  deploy, filters do not). A cluster can be reached through one of your machines (for example
-  one inside a VPN). kubectl ships with the program; your kubeconfig is only read.
-- **Jump hosts**: reach machines your computer cannot see directly through one that can.
-- **Shutdown / reboot** with confirmation. If `sudo` needs a password, Tray Remote Control opens a terminal
-  window and lets `sudo` ask for it — the app never sees or stores the password.
-- **Notifications** when a machine goes away or comes back and when an action finishes.
-
-## How it works
-
-Tray Remote Control listens on nothing and opens no ports. Every N seconds it runs **one** command on each
-machine through your system `ssh` client; that command prints system facts, interfaces, unit
-states and (optionally) the container list. Actions are ordinary commands too: `systemctl`,
-`docker`, or whatever you put into a service's `toggle`.
-
-Everything from the configuration file that ends up on a command line is validated when the file
-is loaded (names, hosts, ports, URLs, commands). From the machines' answers only container names
-are ever used in commands, and they are checked against a strict pattern.
+| Area | What you get |
+|------|--------------|
+| Tray icon | The number of machines online. Amber when some are unreachable, red when none answer. |
+| Machine menu | OS, CPU, memory, disk, uptime, address; shutdown and reboot with confirmation. |
+| Services | Any systemd unit (VPN clients and the like): its state and the action that makes sense now. With `iface`, "connecting" is told apart from "connected" by the network interface. |
+| Tunnels | A port forward that opens a page in the browser, or a SOCKS proxy that starts a browser in a separate profile where all traffic goes through the machine. |
+| Docker | Containers of a machine: start, stop, restart, a shell inside, live logs, the container's mounted folders. |
+| This computer | Always in the menu, no SSH: system facts and local Docker containers. |
+| Commands | Your own menu items: a terminal opens on the machine and runs the command. |
+| Jump hosts | Machines this computer cannot reach are reached through one that can (`jump`). |
+| Files | A file window for a machine or a pod: browse, open in your editor and send changes back, download, upload, rename, delete, whole folders, drag and drop in both directions, transfer progress. |
+| Console | A terminal inside the file window running your own shell with your startup files; it and the file list follow each other from folder to folder. |
+| Kubernetes | Pods by namespace with state, readiness, restarts, age and node; live logs; a console in a container; the container's files. All pods or chosen namespaces with pod name filters. A cluster can be reached through a machine. |
+| Languages | English and Russian, the system language by default. |
 
 ## Install
 
-Download the archive for your system from [Releases](../../releases), unpack and run `tray-remote-control`.
-Keep `tray-remote-control-settings` next to it: that is the settings window the tray menu opens.
+Download the archive for your system from [Releases](../../releases) and unpack it. Keep all files
+of the archive together.
 
-- **Windows 10/11** — OpenSSH client is built in. The settings window uses the WebView2 runtime,
-  which ships with Windows 11 and with Microsoft Edge on Windows 10.
-- **Linux** — needs `ssh`, GTK 3 and an AppIndicator library (`libayatana-appindicator3`);
-  the settings window additionally needs WebKitGTK (`libwebkit2gtk-4.1`).
-  KDE, XFCE, Cinnamon and MATE show tray icons out of the box. **GNOME** needs the
-  *AppIndicator and KStatusNotifierItem Support* extension (enabled by default on Ubuntu).
-- **macOS** — unpack the archive and move *Tray Remote Control.app* to Applications; the icon
-  appears in the menu bar, there is no Dock icon. The app is not signed with an Apple developer
-  certificate, so macOS refuses the first launch: right-click the app and choose *Open*, or, on
-  macOS 15 and later, *System Settings → Privacy & Security → Open Anyway*. One command does the
-  same: `xattr -dr com.apple.quarantine "/Applications/Tray Remote Control.app"`.
+| System | Run | Needs |
+|--------|-----|-------|
+| Windows 10/11 | `tray-remote-control.exe` | The built-in OpenSSH client. The settings and file windows use WebView2 (part of Windows 11 and of Microsoft Edge on Windows 10). |
+| Linux | `tray-remote-control` | `ssh`, GTK 3, `libayatana-appindicator3`, `libwebkit2gtk-4.1`, `xdg-open`; `zenity` or `kdialog` for confirmations (without them confirmed actions are not performed); a terminal: `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `kitty` or `xterm`. On GNOME the *AppIndicator and KStatusNotifierItem Support* extension (enabled on Ubuntu). |
+| macOS | *Tray Remote Control.app* (move it to Applications) | The icon is in the menu bar. The app has an ad-hoc signature: allow the first launch with right click → *Open*, or *System Settings → Privacy & Security → Open Anyway*, or `xattr -dr com.apple.quarantine "/Applications/Tray Remote Control.app"`. |
 
-Your key must log in **without prompts** (`ssh user@host` just works). A key with a passphrase has
-to be loaded into `ssh-agent`.
+The archive contains:
 
-## Configuration
+- `tray-remote-control` - the tray icon.
+- `tray-remote-control-settings` - the settings window and the file window; the tray starts it.
+- `kubectl` - the Kubernetes client used for clusters (version pinned in [packaging/kubectl.sha256](packaging/kubectl.sha256)).
+- `AGENTS.md` and `skills/` - instructions for AI agents that set the program up for you.
 
-Settings live in `tray-remote-control.json`. Tray Remote Control looks for it next to the executable first (portable mode),
-then in the per-user config directory:
+SSH logins must work without prompts (`ssh user@host` just works); password login is not
+supported. A key with a passphrase has to be loaded into `ssh-agent`.
+
+## How it works
+
+- Every `refresh` seconds the tray runs one command per machine through the system `ssh`. The
+  command prints system facts, interfaces, unit states and, if enabled, the container list.
+- Actions are ordinary commands too: `systemctl`, `docker`, or what a service's `toggle` says.
+  `sudo` is tried without a password first (`sudo -n`). If a password is needed, a terminal
+  window opens and `sudo` asks for it there; the program never sees it.
+- After an action the machine is polled every 3 seconds for a minute.
+- Every machine gets an entry `trc-<name>` in a generated ssh config file, used instead of
+  `~/.ssh/config` (so `host` is a real address or DNS name, not an alias from that file; keys and
+  `known_hosts` work as usual). A new host key is accepted on first contact; a changed one is an
+  error. Addresses, ports, users and keys live only in that file, so command lines carry nothing
+  but the entry name.
+- Clusters are polled with `kubectl get pods -o json` on the same schedule. The kubeconfig is
+  only read. kubectl keeps its cache in the program's cache folder (next to the generated ssh
+  config), not in `~/.kube`.
+- Every value from the settings that reaches a command line is validated when the file is
+  loaded. Names that come from machines or clusters (containers, pods, files) are checked before
+  they are used in a command or as a local path.
+
+## Settings
+
+`tray-remote-control.json` is read from the folder of the program first (portable mode), then
+from the user folder:
 
 | System  | Path |
 |---------|------|
@@ -81,16 +78,18 @@ then in the per-user config directory:
 | Linux   | `~/.config/tray-remote-control/tray-remote-control.json` |
 | macOS   | `~/Library/Application Support/TrayRemoteControl/tray-remote-control.json` |
 
-The file is created with a commented template on first start. *Settings…* in the menu opens the
-settings window (a separate small program, so its memory is used only while it is open); saving
-applies the changes at once. You can also edit the file by hand and choose *Reload settings*; set `"editor"` (or pick one in
-the settings window) to open it in Sublime Text, VS Code or whatever you prefer instead of the
-system default.
-The interface is in English or Russian: the system language by default, or `"language": "en"` /
-`"ru"` in the file (also in the settings window, *General*).
-Lines starting with `//` are comments; the settings window does not keep them when it saves
-(the previous file stays next to it as `tray-remote-control.json.bak`).
-See [config.example.json](config.example.json) for a complete example.
+- The file is created with a commented template on first start.
+- *Settings…* in the tray menu opens the settings window. *Save* (Ctrl+S) writes the file and
+  keeps the window open; the tray applies the change within a few seconds.
+- The file can be edited by hand: the tray notices the change by itself; *Reload settings* forces
+  it. Lines starting with `//` are comments (the settings window does not keep them; the previous
+  file stays next to it as `.bak`).
+- A file with a syntax error is not applied (the settings loaded before stay in use); the menu
+  shows the line and column.
+- Problems in single entries (a bad port, an unknown key) are listed at the top of the menu, the
+  first eight of them; the rest of the file still works.
+
+Complete example: [config.example.json](config.example.json).
 
 ```json
 {
@@ -111,96 +110,112 @@ See [config.example.json](config.example.json) for a complete example.
       "tunnels": {
         "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
         "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
-      }
+      },
+      "commands": { "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" } }
     },
     "web1": { "host": "10.0.0.21", "user": "deploy", "jump": "dev" }
+  },
+  "clusters": {
+    "staging": { "label": "Staging", "kubeconfig": "C:/Users/me/.kube/staging.yaml", "via": "dev" }
   }
 }
 ```
 
-### Machine
+### General
 
 | Key | Meaning |
 |-----|---------|
-| `host`, `user` | required (not needed with `local`) |
-| `local` | `true` - this computer: commands run right here, without SSH |
-| `label` | name in the menu (defaults to the machine's key) |
-| `port` | SSH port, 22 by default |
-| `identity` | a name from `keys`, or a path to a private key; empty — let `ssh` choose |
-| `jump` | key of another machine to connect through |
-| `docker` | `true` to show and manage containers (the user must be in the `docker` group) |
+| `refresh` | Polling interval, seconds, 10-600 (default 30). |
+| `language` | `auto` (default), `en` or `ru`. |
+| `browser` | Full path to the browser for SOCKS tunnels; empty - Chrome, Edge, Brave or Firefox, whichever is found first. |
+| `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
+| `keys` | Named SSH private keys: `"name": "path"`. |
+| `local` | `false` removes "This computer" from the menu. |
 
-### This computer
+### Machine (`machines.<name>`)
 
-The computer Tray Remote Control runs on is always the first entry in the menu - nothing to configure. It shows
-OS, CPU, memory, disk and uptime; the container list appears on its own when `docker` is found.
+The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 
-- Rename or tune it: add a machine with `"local": true`, e.g.
-  `"here": { "label": "My laptop", "local": true, "docker": true }` (on Linux it can have
-  `services` too).
-- Containers on this computer get an *Open folder* submenu: the host folders mounted into the
-  container open in Explorer, Finder or your file manager. Docker volumes and anything that
-  lives inside the Docker Desktop virtual machine are not listed - they cannot be opened.
-- Hide it: put `"local": false` at the top level, next to `refresh`.
+| Key | Meaning |
+|-----|---------|
+| `host`, `user` | Required for a remote machine. `host`: letters, digits, `.`, `-` (IPv4 or a DNS name; IPv6 literals are not accepted). |
+| `label` | Name in the menu; default - the machine's name. |
+| `port` | SSH port, default 22. |
+| `identity` | A name from `keys` or a path to a private key; empty - ssh chooses. |
+| `jump` | Name of another machine to connect through. That machine must be reachable directly. |
+| `docker` | `true` - show and manage the machine's Docker containers (the user must be allowed to run `docker`). |
+| `local` | `true` - this computer: commands run here without SSH (replaces the built-in "This computer" entry). |
+| `services`, `tunnels`, `commands` | See below. |
 
-### Command
+### Service (`services.<name>`)
 
-Your own menu entries: a click opens a terminal on the machine and runs the command right away.
-`sudo` asks for the password in that terminal - the app never sees it.
+| Key | Meaning |
+|-----|---------|
+| `systemctl` | systemd unit whose state is shown. |
+| `iface` | Network interface the service creates. While the unit runs: interface without an address - connecting, with an address - on, missing - connecting (off for services with `toggle` commands). |
+| `toggle.on`, `toggle.off` | Commands that switch it; default `sudo systemctl start/stop <unit>`. |
+| `type` | Instead of the keys above: `netbird`, `kerio`, `unit:NAME` or `unit:NAME:IFACE`. |
+
+At least one of `systemctl` and `iface` is required. A unit that does not run means off. Write
+`sudo` where needed, as in a terminal.
+Commands may not contain quotes, `%` or backticks: put anything complex into a script on the
+machine and call the script. If the program reaches the machine through the interface of a
+service, the confirmation for switching it off says that the connection will be lost.
+
+### Tunnel (`tunnels.<name>`)
+
+| Key | Meaning |
+|-----|---------|
+| `port` | Local port, 1024-65535, bound to `127.0.0.1`. |
+| `to` | Port forward: `host:port` as the machine sees it. |
+| `path` | Page to open, e.g. `/admin`. |
+| `https` | `true` - open `https://localhost:<port>`. |
+| `type: "socks"` + `url` | SOCKS proxy instead of a forward; `url` is the real address of the site. |
+| `requires` | Services that must be on; until then the item is greyed out. |
+| `browser`, `profile` | A browser and a profile folder name for this tunnel only. |
+
+A forward opens the page in the default browser (or the tunnel's `browser`). A SOCKS tunnel starts
+the browser with a separate profile (in the system temp folder) that sends everything, names
+included, through the machine. Clicking an open tunnel closes it. A port that is busy is reported
+when the tunnel is opened.
+
+### Command (`commands.<name>`)
 
 ```jsonc
 "commands": {
   "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" },
-  "top": "htop"                       // short form: the command is the label
+  "top": "htop"                       // short form: the command is also the label
 }
 ```
 
-`icon` is the sign in front of the entry: `terminal` (default), `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`, `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`, `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`.
+The item opens a terminal on the machine and runs the command; `sudo` asks for its password there.
+Up to 300 characters; not allowed: quotes (`"` `'`), `%`, backticks, `{`, `}`, a trailing `\`. For
+"This computer" on Windows the command runs in `cmd.exe`. `icon`: `terminal` (default), `edit`, `gear`, `play`, `stop`,
+`refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`,
+`keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`,
+`down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`,
+`dot`, `diamond`, `none`.
 
-Quotes, `%` and curly braces are not allowed in a command. Works for this computer too.
+### This computer
 
-### Service
+The first menu entry, without configuration: OS, CPU, memory, disk, uptime and, when `docker` is
+found, local containers. Containers get an *Open folder* submenu with the folders of this computer
+mounted into them. It has no file window, SSH terminal, shutdown or tunnels. To rename or
+configure it, add a machine with `"local": true` (services work there except on Windows); to hide
+it, set `"local": false` at the top level.
 
-| Key | Meaning |
-|-----|---------|
-| `systemctl` | systemd unit — tells whether the service is running |
-| `iface` | network interface the service creates: missing — off, no address — connecting, has address — on |
-| `toggle.on`, `toggle.off` | commands to switch it; default is `sudo systemctl start/stop <unit>` |
-| `type` | shortcut instead of the keys above: `netbird`, `kerio`, `unit:NAME` or `unit:NAME:IFACE` |
-
-At least one of `systemctl` / `iface` is required. Write `sudo` where it is needed, as you would
-in a terminal: Tray Remote Control tries without a password first and opens a terminal prompt otherwise.
-Commands may not contain quotes, `%` or backticks — put anything complex into a script on the
-machine and call it.
-
-If Tray Remote Control itself reaches the machine through the interface of a service, switching that service
-off would lock you out — the confirmation says so explicitly.
-
-### Tunnel
-
-| Key | Meaning |
-|-----|---------|
-| `port` | local port (1024+), bound to `127.0.0.1` only |
-| `to` | port forward: `host:port` as seen **from the machine** |
-| `path` | page to open, e.g. `/admin`; `http://localhost:<port>` is added automatically |
-| `https` | `true` if the far side speaks HTTPS |
-| `type: "socks"` + `url` | SOCKS proxy instead of a forward; `url` is the real site address |
-| `requires` | services that must be on, otherwise the entry is greyed out |
-| `browser`, `profile` | optional: a specific browser executable / profile directory name |
-
-### Kubernetes cluster
-
-Clusters live under `"clusters"`, next to `"machines"`:
+### Kubernetes cluster (`clusters.<name>`)
 
 ```jsonc
 "clusters": {
   "staging": {
     "label": "Staging",
     "kubeconfig": "C:/Users/me/.kube/staging.yaml",
-    "via": "dev",                                   // optional: reach the API through this machine
-    "namespaces": {                                 // optional: without it, all pods are shown
-      "market":   ["my-market-*", "my-market-toolbox-*"],
-      "payments": []                                // empty list - every pod of the namespace
+    "context": "admin@staging",
+    "via": "dev",
+    "namespaces": {
+      "market":   ["shop-*", "shop-toolbox-*"],
+      "payments": []
     }
   }
 }
@@ -208,53 +223,85 @@ Clusters live under `"clusters"`, next to `"machines"`:
 
 | Key | Meaning |
 |-----|---------|
-| `kubeconfig` | full path to the kubeconfig file; the program only reads it |
-| `context` | context from the file; empty - the file's current context |
-| `via` | a machine to reach the cluster through: Tray Remote Control opens `ssh -D` to it and points kubectl at that SOCKS proxy, nothing is installed on the machine |
-| `namespaces` | namespaces to show, each with pod name filters (`*` matches anything) |
+| `kubeconfig` | Full path to a kubeconfig file on this computer (network shares are refused). Read only. |
+| `context` | Context from that file; empty - the file's current context. |
+| `via` | A machine to reach the API server through. The program opens `ssh -D` to it and sends kubectl through that SOCKS proxy. |
+| `namespaces` | Without it all pods are shown. With it - only these namespaces; each has a list of pod name filters (`*` matches anything), an empty list shows every pod of the namespace. |
 
-The settings window lists the namespaces of the cluster (*Test connection*) and suggests filters
-from the pods that run now: `my-market-app-7d9f8-x2k4q` becomes `my-market-app-*`. Clusters send
-no notifications: pods come and go with every deploy.
+Pod names change with every deploy; filters such as `shop-toolbox-*` keep matching the new pods.
+In the settings window *Test connection* lists the namespaces of the cluster (with a quick search)
+and *Suggest filters from the pods* turns the running pods into filters (`shop-app-7d9f8-x2k4q`
+becomes `shop-app-*`). Clusters send no notifications.
 
-The bundled kubectl is a pinned release (see [packaging/kubectl.sha256](packaging/kubectl.sha256)),
-checked by its SHA-256 when the release is built; it uses a cache folder of its own and leaves
-`~/.kube` alone.
+Each pod in the menu has:
+
+| Item | What it does |
+|------|--------------|
+| *Console in pod* | A terminal window with `kubectl exec -it` into the container: bash if the image has it, otherwise sh. `TERM` is set; where the image has no colours of its own, a coloured prompt and coloured `ls`/`grep` are added. |
+| *Pod files…* | The file window working inside the container through `kubectl exec`; it starts in the container's working directory. |
+| *Show logs* | A terminal window with `kubectl logs -f` (last 500 lines). |
+
+A pod with several containers asks which one. The console and the files are available while the
+pod is Running (or NotReady) and need `sh` in the image; whole folders need `tar`. Logs are always
+available. A cluster answer with more than 3000 pods is cut, with a warning in the menu.
+
+## File window
+
+*Open files…* in a machine's menu or *Pod files…* in a pod's menu.
+
+- Places on the left: home (or the container's working folder), `/`, `/etc`, `/var/log`, `/tmp`,
+  `/opt`, `/var/www` - only those that exist on that machine - and recently visited folders.
+- Views: details, list, tiles; sorting by column; a filter by type and date; hidden files (shown by
+  default) on or off.
+- *Open* downloads a copy and opens it in the system program or in `editor`. When the copy
+  changes, the window offers to send it back; *Auto-send* sends without asking. Shortcuts,
+  scripts and executables are opened in the editor, never run.
+- Download and upload files and whole folders; drag them out of the window or drop them into it.
+  A progress bar shows bytes, speed and time left.
+- Delete asks first; for a folder it says how many items and how much space. Top-level folders of
+  a machine are never deleted whole.
+- *Console* (Ctrl+\`) opens a terminal under the list. Ctrl+O fills the window with it; full-screen
+  programs (vim, htop, mc) fill it by themselves. Ctrl+Enter puts the selected names on the
+  command line. Ctrl+Shift+C copies, Ctrl+V pastes.
+
+| Key | Action |
+|-----|--------|
+| Enter | Open |
+| Backspace, Alt+↑ | Up one level |
+| Alt+← / Alt+→ | Back / forward |
+| F2 | Rename |
+| Delete | Delete |
+| F5 | Refresh |
+| Arrows, Home, End, PageUp/PageDown, Shift | Move and select |
+| Ctrl+A | Select all |
+| Ctrl+C | Copy the path of the selection |
+| Ctrl+L | Type a path |
+| Ctrl+F | Search in folder (filters by name) |
+| Esc | Clear the selection |
 
 ## Build
 
 ```sh
 cargo build --release
+cargo test
 ```
 
-Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev`. The [docker](docker) folder
-has a ready build container (Linux and Windows targets) and `build.sh` drives it over SSH, so the
-machine you edit on does not need Rust at all.
+Linux needs `libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev`.
+[docker/](docker) holds a build container for Linux and Windows targets; `build.sh user@host
+[windows|linux|test|check]` runs it over SSH and puts the results and the pinned kubectl
+(`packaging/fetch-kubectl.sh`) into `dist/`. On a Mac, `packaging/macos/bundle.sh target/release
+<version> <out>` makes the application bundle. Development notes: [AGENTS.md](AGENTS.md).
 
-On a Mac, pack the result into an application:
+Checks without a window:
 
 ```sh
-packaging/macos/bundle.sh target/release 0.1.0 dist     # dist/Tray Remote Control.app
+tray-remote-control --selftest settings.json saved-answer.txt        # the menu for a saved machine answer, no network
+tray-remote-control --selftest-remote settings.json menu.txt         # polls the first remote machine and the clusters
+tray-remote-control --selftest-local report.txt                      # polls this computer
+tray-remote-control-settings --kube-check settings.json <cluster> report.txt   # read-only cluster check
 ```
-
-```sh
-cargo test                      # config validation, answer parsing, menu logic
-tray-remote-control --selftest tray-remote-control.json saved-answer.txt   # dumps the menu as text, no window, no network
-tray-remote-control-settings --kube-check tray-remote-control.json staging report.txt  # read-only check of a cluster
-```
-
-`build.sh` and the release workflow put the pinned kubectl next to the program
-(`packaging/fetch-kubectl.sh`).
-
-## Status
-
-Early release. Developed and tested on Windows 10; the macOS build has been run on a real Mac.
-The Linux build compiles and passes the tests but has not been tried on a real desktop yet -
-testers are welcome. The interface is in English and Russian.
-Issues and pull requests are welcome.
 
 ## License
 
-The `vendor/drag` folder holds third-party code (MIT OR Apache-2.0), see [vendor/README.md](vendor/README.md).
-
-[MIT](LICENSE)
+[MIT](LICENSE). Third-party parts: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) in
+`ui/vendor`, kubectl (Apache-2.0, `vendor/LICENSE-kubectl`); see [vendor/README.md](vendor/README.md).
