@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+Updates from the tray, an MCP server for AI agents, a smaller tray with Kubernetes clusters.
+
 ### Added
 - Updates from the tray: a daily check of the latest GitHub release (`"updates": false` turns it
   off), *Update to X.Y.Z…* in the menu, download checked against the release's `.sha256`, file
@@ -18,12 +22,6 @@ All notable changes to this project are documented here. The format follows
   (off by default, bound to the settings file) and `"mcp": "read" | "act"` per machine and cluster
   (none by default). No tools for machine power or for this computer. Every call is in the agent
   log (*Agent log…* in the tray menu). Release archives get a `tray-remote-control-mcp` skill.
-
-### Fixed
-- The tray no longer grows in memory with a Kubernetes cluster: pods are asked for with a compact
-  template instead of the full JSON (about 10 times less data every poll).
-
-### Added
 - Release archives contain `AGENTS.md` and `skills/`: instructions for AI agents that set the
   program up for a user, explain its features and read its error messages.
 - `AGENTS.md` and `.claude/skills/` in the repository: how to continue the development.
@@ -32,6 +30,10 @@ All notable changes to this project are documented here. The format follows
 - README rewritten: what the program does and how, settings reference, file window, keys.
 - README: badges, a banner and screenshots of the file window and the settings window.
 - CONTRIBUTING.md, SECURITY.md (private vulnerability reports) and issue forms.
+
+### Fixed
+- The tray no longer grows in memory with a Kubernetes cluster: pods are asked for with a compact
+  template instead of the full JSON (about 10 times less data every poll).
 
 ## [0.3.0] - 2026-12-11
 
@@ -117,6 +119,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.4.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.1.0
