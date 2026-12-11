@@ -250,6 +250,37 @@ fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
     }
 }
 
+/// Окно файлов (или консоли) контейнера пода. Кластер берётся из настроек значка по имени; имена
+/// пространства имён, пода и контейнера пришли из меню значка и проверяются заново.
+fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &str, mode: &str) -> i32 {
+    let c = config::Config::load(Path::new(cfg_file), false);
+    let Some(k) = c.clusters.iter().find(|k| k.id == cluster).cloned() else { return 1 };
+    if !kube::label_ok(ns) || !kube::name_ok(pod) || !kube::label_ok(container) {
+        return 1;
+    }
+    let socks = c.machines.iter().find(|m| m.id == k.via && !m.local).map(|m| (std::sync::Arc::new(std::sync::Mutex::new(None)), m.alias()));
+    // папка копий открытых файлов - своя у каждого контейнера каждого пода: иначе файл, открытый в
+    // одном поде, мог бы уйти в другой; «недавние» папки общие у подов одного контейнера (реплики,
+    // новые поды после выката)
+    let alias = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&k.id, ns, pod, container).hash(&mut h);
+        format!("kube-{:016x}", h.finish())
+    };
+    let recent = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&k.id, ns, container).hash(&mut h);
+        format!("kube-{:016x}", h.finish())
+    };
+    let target = files::PodTarget { cluster: k, ns: ns.into(), pod: pod.into(), container: container.into(), socks };
+    let remote = files::Remote { ssh_cfg: ssh::config_path(), alias, pod: Some(target) };
+    let title = if mode == "console" { format!("{pod} · {container}") } else { pod.to_string() };
+    files_window::run_remote(remote, &title, "~", cfg_file, mode == "console", &recent);
+    0
+}
+
 fn pick(args: &Value) -> Value {
     let mut dlg = rfd::FileDialog::new();
     if args["exe"].as_bool() == Some(true) && cfg!(windows) {
@@ -269,7 +300,7 @@ fn pick(args: &Value) -> Value {
 /// Проверка работы с файлами машины без окна: в папке `dir` создаёт пробную папку, отправляет в неё
 /// файл, читает список, скачивает, переименовывает, удаляет всё за собой и пишет отчёт в `report`.
 fn files_check(ssh_cfg: &str, alias: &str, dir: &str, report: &str) -> i32 {
-    let r = files::Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
+    let r = files::Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string(), pod: None };
     let test = format!("trc check {}", std::process::id());
     let inside = files::join(dir, &test);
     let local = std::env::temp_dir().join(format!("trc-check-{}.txt", std::process::id()));
@@ -370,7 +401,8 @@ fn term_check(ssh_cfg: &str, alias: &str, report: &str) -> i32 {
     use std::time::{Duration, Instant};
     let out = Arc::new(Mutex::new(Vec::<u8>::new()));
     let mut log = Vec::new();
-    let mut t = match term::Term::start(Path::new(ssh_cfg), alias, "/tmp", &term::new_token(), 100, 30, || {}) {
+    let remote = files::Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string(), pod: None };
+    let mut t = match term::Term::start(&remote, "/tmp", &term::new_token(), 100, 30, || {}) {
         Ok(t) => t,
         Err(e) => {
             let _ = std::fs::write(report, format!("ОШИБКА запуска: {e}"));
@@ -472,6 +504,9 @@ fn main() {
     }
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
+    }
+    if args.len() == 8 && args[1] == "--pod" {
+        std::process::exit(pod_window(&args[2], &args[3], &args[4], &args[5], &args[6], &args[7]));
     }
     if args.len() == 5 && args[1] == "--kube-check" {
         std::process::exit(kube_check(&args[2], &args[3], &args[4]));

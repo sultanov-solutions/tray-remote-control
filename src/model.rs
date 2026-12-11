@@ -398,13 +398,20 @@ fn pod_menu(k: usize, p: &Pod, now: i64) -> Item {
     // строка есть всегда: появление узла у пода не должно пересобирать меню целиком
     sub.push(Item::info(format!("i:k{k}:p:{key}:node"), tr!("Узел: {}", "Node: {}", if p.node.is_empty() { "—" } else { &p.node })));
     sub.push(Item::sep(format!("s:k{k}:p:{key}:1")));
-    let log = crate::lang::t("Показать журнал", "Show logs");
-    match p.containers.as_slice() {
-        [] => sub.push(Item::action(format!("i:k{k}:p:{key}:nolog"), log.into(), false)),
-        [one] => sub.push(Item::action(format!("k:{k}:log:{key}:{one}"), log.into(), true)),
-        many => {
-            let list = many.iter().map(|c| Item::action(format!("k:{k}:log:{key}:{c}"), c.clone(), true)).collect();
-            sub.push(Item { id: format!("sub:k{k}:p:{key}:logs"), text: log.into(), enabled: true, kind: Kind::Sub(list), dot: None });
+    // у пода с несколькими контейнерами каждый пункт - выбор контейнера
+    let running = p.status == "Running" || p.status == "NotReady";
+    for (verb, text, can) in [
+        ("con", crate::lang::t("Консоль в поде", "Console in pod"), running),
+        ("fil", crate::lang::t("Файлы пода…", "Pod files…"), running),
+        ("log", crate::lang::t("Показать журнал", "Show logs"), true),
+    ] {
+        match p.containers.as_slice() {
+            [] => sub.push(Item::action(format!("i:k{k}:p:{key}:no{verb}"), text.into(), false)),
+            [one] => sub.push(Item::action(format!("k:{k}:{verb}:{key}:{one}"), text.into(), can)),
+            many => {
+                let list = many.iter().map(|c| Item::action(format!("k:{k}:{verb}:{key}:{c}"), c.clone(), can)).collect();
+                sub.push(Item { id: format!("sub:k{k}:p:{key}:{verb}"), text: text.into(), enabled: can, kind: Kind::Sub(list), dot: None });
+            }
         }
     }
     let restarts = if p.restarts > 0 { format!("  ↻{}", p.restarts) } else { String::new() };

@@ -13,7 +13,6 @@
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -79,6 +78,12 @@ pub fn remote_command(dir: &str, token: &str) -> String {
     format!("exec sh -c {} trc {} {}", sh_quote(LAUNCHER), sh_quote(dir), sh_quote(&token))
 }
 
+/// Запуск оболочки в контейнере пода. В контейнере обычно не задан SHELL: тогда берётся bash, если
+/// он есть, иначе sh; «домашняя» папка - рабочая папка контейнера, как и в окне файлов.
+pub fn pod_launcher() -> String {
+    format!("if [ -z \"$SHELL\" ] && command -v bash >/dev/null 2>&1; then SHELL=$(command -v bash); export SHELL; fi\n[ \"$PWD\" = / ] || HOME=\"$PWD\"; export HOME\n{LAUNCHER}")
+}
+
 /// Случайный ключ сессии.
 pub fn new_token() -> String {
     use std::hash::{BuildHasher, Hasher};
@@ -110,17 +115,43 @@ pub const CHUNK: usize = 256 << 10;
 impl Term {
     /// Запускает ssh в псевдотерминале. Вывод читает отдельный поток и отдаёт его `out`; когда
     /// сессия закончится, `out` получит пустой кусок.
-    pub fn start(ssh_cfg: &Path, alias: &str, dir: &str, token: &str, cols: u16, rows: u16, notify: impl Fn() + Send + 'static) -> Result<Term, String> {
+    pub fn start(remote: &crate::files::Remote, dir: &str, token: &str, cols: u16, rows: u16, notify: impl Fn() + Send + 'static) -> Result<Term, String> {
         if !crate::files::path_ok(dir) && dir != "~" {
             return Err(crate::lang::t("недопустимый путь", "invalid path").into());
         }
+        let cmd = match &remote.pod {
+            Some(p) => {
+                // под: kubectl exec -it, внутри - тот же запуск оболочки, аргументы без кавычек
+                let port = p.port(&remote.ssh_cfg)?;
+                if !crate::kube::kubectl().is_file() {
+                    return Err(tr!("kubectl не найден рядом с программой: {}", "kubectl was not found next to the program: {}", crate::kube::kubectl().display()));
+                }
+                let dir = if dir == "~" || dir.contains('\\') { "" } else { dir };
+                let token: String = token.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let script = pod_launcher();
+                let mut cmd = CommandBuilder::new(crate::kube::kubectl());
+                cmd.args(crate::kube::base_args(&p.cluster));
+                cmd.args(p.exec_args(true, &["sh", "-c", &script, "trc", dir, &token]));
+                let (set, unset) = crate::kube::proxy_env(port);
+                for k in unset {
+                    cmd.env_remove(k);
+                }
+                for (k, v) in set {
+                    cmd.env(k, v);
+                }
+                cmd
+            }
+            None => {
+                let mut cmd = CommandBuilder::new(crate::ssh::exe());
+                cmd.arg("-F");
+                cmd.arg(&remote.ssh_cfg);
+                // -t: на машине тоже нужен терминал; без вопросов (как и везде в программе), с проверкой связи
+                cmd.args(["-t", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", &remote.alias]);
+                cmd.arg(remote_command(if dir == "~" { "" } else { dir }, token));
+                cmd
+            }
+        };
         let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| e.to_string())?;
-        let mut cmd = CommandBuilder::new(crate::ssh::exe());
-        cmd.arg("-F");
-        cmd.arg(ssh_cfg);
-        // -t: на машине тоже нужен терминал; без вопросов (как и везде в программе), с проверкой связи
-        cmd.args(["-t", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", alias]);
-        cmd.arg(remote_command(if dir == "~" { "" } else { dir }, token));
         let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;

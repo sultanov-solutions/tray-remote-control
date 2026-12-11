@@ -397,11 +397,28 @@ impl App {
         self.render();
     }
 
+    /// Есть ли такой контейнер в последнем ответе кластера: имена из меню идут в командную строку,
+    /// только если кластер сам их назвал и они проходят проверку.
+    fn pod_known(&self, k: usize, ns: &str, pod: &str, container: &str) -> bool {
+        let found = self.kube[k].answer.as_ref().map(|a| a.pods.iter().any(|p| p.ns == ns && p.name == pod && p.containers.iter().any(|c| c == container))).unwrap_or(false);
+        found && kube::label_ok(ns) && kube::name_ok(pod) && kube::label_ok(container)
+    }
+
+    /// Окно с файлами контейнера пода или его консолью: та же программа окна, что и для машин.
+    fn pod_window(&mut self, k: usize, ns: &str, pod: &str, container: &str, mode: &str) {
+        if !self.pod_known(k, ns, pod, container) {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
+        let id = self.cfg.clusters[k].id.clone();
+        if let Err(e) = Command::new(&exe).arg("--pod").arg(&self.cfg_file).args([id.as_str(), ns, pod, container, mode]).spawn() {
+            notify(crate::lang::t("Не удалось открыть окно пода", "Could not open the pod window"), &format!("{}: {e}", exe.display()));
+        }
+    }
+
     /// Журнал контейнера пода в окне терминала: `kubectl logs -f`.
     fn pod_logs(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
-        // имена пришли из меню: в командную строку идёт только то, что есть в последнем ответе кластера
-        let found = self.kube[k].answer.as_ref().map(|a| a.pods.iter().any(|p| p.ns == ns && p.name == pod && p.containers.iter().any(|c| c == container))).unwrap_or(false);
-        if !found || !kube::label_ok(ns) || !kube::name_ok(pod) || !kube::label_ok(container) {
+        if !self.pod_known(k, ns, pod, container) {
             return;
         }
         let c = self.cfg.clusters[k].clone();
@@ -895,10 +912,15 @@ impl App {
             _ if id.starts_with("k:") => {
                 // k:<номер кластера>:log:<пространство имён>:<под>:<контейнер>
                 let parts: Vec<&str> = id.splitn(6, ':').collect();
-                if let [_, k, "log", ns, pod, container] = parts.as_slice() {
+                if let [_, k, verb, ns, pod, container] = parts.as_slice() {
                     if let Ok(k) = k.parse::<usize>() {
                         if k < self.cfg.clusters.len() {
-                            self.pod_logs(k, ns, pod, container);
+                            match *verb {
+                                "log" => self.pod_logs(k, ns, pod, container),
+                                "con" => self.pod_window(k, ns, pod, container, "console"),
+                                "fil" => self.pod_window(k, ns, pod, container, "files"),
+                                _ => {}
+                            }
                         }
                     }
                 }

@@ -28,7 +28,9 @@ needs **nothing installed on the servers** — if you can `ssh` into a box, Tray
   aliases and history, in a real terminal under the file list or filling the window; it and the
   file list follow each other from folder to folder.
 - **Kubernetes clusters**: pods of a cluster right in the tray menu, grouped by namespace, with
-  their state, readiness, restarts and age, and live logs of any container. Show all pods or
+  their state, readiness, restarts and age, live logs of any container, a console inside a
+  container and its files in the same file window as for machines (`kubectl exec`; the image
+  needs `sh`, and `tar` for whole folders). Show all pods or
   only chosen namespaces and pod name filters such as `my-app-*` (pod names change with every
   deploy, filters do not). A cluster can be reached through one of your machines (for example
   one inside a VPN). kubectl ships with the program; your kubeconfig is only read.

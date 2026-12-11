@@ -256,6 +256,7 @@ function typeOf(e) {
 
 // память страницы внутри окна может быть недоступна - тогда просто живём без неё
 const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
+let isPod = false;          // окно открыто для контейнера пода, а не для машины
 let dir = "/", home = "", entries = [], shown = [], hasEditor = false, busy = false, changedFile = null;
 let sel = new Set(), cursor = null, anchor = null;             // выделение, текущая строка, начало диапазона для Shift
 let sort = { key: "name", desc: false }, showDots = store.get("dots") !== "0", filter = "";
@@ -344,7 +345,7 @@ function places() {
   const side = $("side"); side.textContent = "";
   const place = (label, path, icon) => { const p = el("div", { className: "place" + (path === dir ? " on" : ""), title: path, innerHTML: ICON[icon] }, el("span", { textContent: label })); p.onclick = () => go(path); side.append(p); };
   side.append(el("div", { className: "cap", textContent: t("МЕСТА", "PLACES") }));
-  place(t("Домашняя папка", "Home folder"), home || "~", "home"); place(t("Корень  /", "Root  /"), "/", "disk");
+  place(isPod ? t("Рабочая папка", "Working folder") : t("Домашняя папка", "Home folder"), home || "~", "home"); place(t("Корень  /", "Root  /"), "/", "disk");
   for (const [label, path] of [[t("Настройки  /etc", "Config  /etc"), "/etc"], [t("Журналы  /var/log", "Logs  /var/log"), "/var/log"], [t("Временные  /tmp", "Temp  /tmp"), "/tmp"], [t("Программы  /opt", "Programs  /opt"), "/opt"], [t("Сайты  /var/www", "Websites  /var/www"), "/var/www"]]) if (!placesFound || placesFound.includes(path)) place(label, path, "d");
   const rest = recent.filter(p => p !== home && p !== "/");
   if (rest.length) side.append(el("div", { className: "cap", textContent: t("НЕДАВНИЕ", "RECENT") }));
@@ -843,10 +844,12 @@ function consoleKeys(ev) {
   machine = init.title || "";
   loadRecent(init.machine || machine);
   hasEditor = !!init.editor;
+  isPod = !!init.pod;
   LANG = init.lang === "en" ? "en" : "ru"; applyLang();
   document.title = init.title + " - " + t("файлы", "files");
   buttons(); $("list").focus();
   if (!await go(init.path || "~") && init.path !== "~") await go("~");
+  if (init.console) { await showConsole(true); setMax(true); }          // «Консоль в поде»: сразу терминал на всё окно
   call("places", { paths: PLACE_PATHS }).then(r => { if (Array.isArray(r.found)) { placesFound = r.found; places(); } });
   if (QUERY.get("view")) { view = QUERY.get("view"); render(); }
   if (QUERY.get("only")) { only = QUERY.get("only"); render(); }

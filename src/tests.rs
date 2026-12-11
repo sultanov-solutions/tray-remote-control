@@ -558,3 +558,66 @@ fn kube_review_fixes() {
     let c = load(&format!(r#"{{ "clusters": {{ "x": {{ "kubeconfig": "{k}", "namespaces": ["market"] }} }} }}"#));
     assert_eq!(c.clusters[0].only, Some(vec![]));
 }
+
+#[test]
+fn kube_pod_entry() {
+    use crate::config::Cluster;
+    use crate::files::{pod_script, PodTarget};
+    let t = PodTarget { cluster: Cluster { id: "s".into(), kubeconfig: "k".into(), ..Default::default() }, ns: "market".into(), pod: "shop-app-1".into(), container: "app".into(), socks: None };
+    // команда в контейнер: всё отдельными аргументами, после -- только то, что выполнит контейнер
+    assert_eq!(t.exec_args(false, &["sh", "-c", "x"]), vec!["exec", "-i", "-n", "market", "shop-app-1", "-c", "app", "--", "sh", "-c", "x"]);
+    assert_eq!(t.exec_args(true, &["sh"])[1], "-it");
+    assert_eq!(t.port(std::path::Path::new("none")), Ok(None));
+    let s = pod_script("sh -c 'pwd'");
+    assert!(s.starts_with("[ \"$PWD\" = / ] || HOME=\"$PWD\"; export HOME;") && s.ends_with("sh -c 'pwd'"));
+
+    let mut cfg = load(r#"{ "local": false }"#);
+    cfg.clusters.push(Cluster { id: "s".into(), label: "S".into(), kubeconfig: "k".into(), ..Default::default() });
+    let pods = crate::kube::parse_pods(PODS).unwrap();
+    let ks = vec![model::KState { answered: true, answer: Some(crate::kube::Answer { pods, warnings: vec![] }), ..Default::default() }];
+    let mut text = String::new();
+    model::dump(&model::build_with(&cfg, &[], &ks, &[], &[], false), 0, &mut text);
+    // работающий под: консоль и файлы по каждому контейнеру
+    assert!(text.contains("<k:0:con:market:shop-app-7d9f8c6b5-x2k4q:app>") && text.contains("<k:0:fil:market:shop-app-7d9f8c6b5-x2k4q:nginx>"), "{text}");
+    // законченный под: войти некуда, журнал остаётся
+    let line = |id: &str| text.lines().find(|l| l.contains(id)).unwrap_or_else(|| panic!("нет {id}\n{text}")).to_string();
+    assert!(line("<k:0:con:market:payment-schedule-29949673-q8w2z:job>").contains("[недоступно]"));
+    assert!(!line("<k:0:log:market:payment-schedule-29949673-q8w2z:job>").contains("[недоступно]"));
+}
+
+/// Окно файлов через «под»: вместо kubectl - сценарий, который выполняет всё после `--` здесь же.
+/// Так проверяется, что сценарии доходят до sh контейнера целыми, со всеми кавычками.
+#[cfg(unix)]
+#[test]
+fn kube_pod_files_end_to_end() {
+    use crate::files::{self, PodTarget, Remote};
+    use std::os::unix::fs::PermissionsExt;
+    let fake = crate::kube::kubectl();
+    std::fs::write(&fake, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let work = std::env::temp_dir().join(format!("trc-pod-{}", std::process::id()));
+    std::fs::create_dir_all(&work).unwrap();
+    let dir = work.display().to_string();
+    let r = Remote {
+        ssh_cfg: "none".into(),
+        alias: "kube-test".into(),
+        pod: Some(PodTarget { cluster: crate::config::Cluster { kubeconfig: "k".into(), ..Default::default() }, ns: "a".into(), pod: "p".into(), container: "c".into(), socks: None }),
+    };
+    files::mkdir(&r, &dir, "папка 'x' $y").unwrap();
+    let local = work.join("src.txt");
+    std::fs::write(&local, "привет \" ' $HOME").unwrap();
+    files::upload(&r, &local, &files::join(&files::join(&dir, "папка 'x' $y"), "a b.txt")).unwrap();
+    let (real, entries) = files::list(&r, &files::join(&dir, "папка 'x' $y")).unwrap();
+    assert!(real.ends_with("папка 'x' $y"), "{real}");
+    assert_eq!(entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["a b.txt"]);
+    let back = work.join("back.txt");
+    files::download(&r, &files::join(&files::join(&dir, "папка 'x' $y"), "a b.txt"), &back).unwrap();
+    assert_eq!(std::fs::read_to_string(&back).unwrap(), "привет \" ' $HOME");
+    files::delete(&r, &dir, "папка 'x' $y", true).unwrap();
+    assert!(!work.join("папка 'x' $y").exists());
+    // «домашняя» папка пода - рабочая папка, если это не корень
+    let (home, _) = files::list(&r, "~").unwrap();
+    assert_eq!(home, std::env::current_dir().unwrap().display().to_string());
+    let _ = std::fs::remove_dir_all(&work);
+    let _ = std::fs::remove_file(&fake);
+}

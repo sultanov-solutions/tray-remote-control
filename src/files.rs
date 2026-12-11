@@ -88,11 +88,47 @@ pub fn local_size(path: &Path) -> u64 {
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Что на машине: её запись в настройках ssh и файл этих настроек.
+/// Что на машине: её запись в настройках ssh и файл этих настроек. У пода Kubernetes вместо ssh -
+/// `kubectl exec` в его контейнер (`pod`); `alias` тогда - только имя для служебных папок.
 #[derive(Clone)]
 pub struct Remote {
     pub ssh_cfg: PathBuf,
     pub alias: String,
+    pub pod: Option<PodTarget>,
+}
+
+/// Контейнер пода, в который входит окно файлов. Имена проверены по правилам Kubernetes.
+#[derive(Clone)]
+pub struct PodTarget {
+    pub cluster: crate::config::Cluster,
+    pub ns: String,
+    pub pod: String,
+    pub container: String,
+    /// Прокси через машину (если вход в кластер через неё): ячейка и имя машины в настройках ssh.
+    pub socks: Option<(Arc<Mutex<Option<crate::kube::Socks>>>, String)>,
+}
+
+impl PodTarget {
+    /// Порт прокси, поднятого при первой надобности; `None` - вход напрямую.
+    pub fn port(&self, ssh_cfg: &Path) -> Result<Option<u16>, String> {
+        match &self.socks {
+            Some((slot, alias)) => crate::kube::ensure(slot, ssh_cfg, alias).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Аргументы kubectl для команды в контейнере: `exec -i[t] -n NS POD -c C -- …`.
+    pub fn exec_args(&self, tty: bool, argv: &[&str]) -> Vec<String> {
+        let mut a: Vec<String> = vec!["exec".into(), if tty { "-it".into() } else { "-i".into() }, "-n".into(), self.ns.clone(), self.pod.clone(), "-c".into(), self.container.clone(), "--".into()];
+        a.extend(argv.iter().map(|x| x.to_string()));
+        a
+    }
+}
+
+/// Сценарий для пода: «домашняя» папка - рабочая папка контейнера (там обычно приложение), если
+/// это не корень; дальше тот же сценарий, что и для машины.
+pub fn pod_script(script: &str) -> String {
+    format!("[ \"$PWD\" = / ] || HOME=\"$PWD\"; export HOME; {script}")
 }
 
 pub struct Entry {
@@ -154,11 +190,19 @@ pub fn join(dir: &str, name: &str) -> String {
     format!("{}/{name}", dir.trim_end_matches('/'))
 }
 
-fn command(r: &Remote, script: &str) -> Command {
+fn command(r: &Remote, script: &str) -> Result<Command, String> {
+    if let Some(p) = &r.pod {
+        let port = p.port(&r.ssh_cfg)?;
+        if !crate::kube::kubectl().is_file() {
+            return Err(tr!("kubectl не найден рядом с программой: {}", "kubectl was not found next to the program: {}", crate::kube::kubectl().display()));
+        }
+        // сценарий - та же строка, что ушла бы оболочке машины по ssh: её разбирает sh контейнера
+        return Ok(crate::kube::command(&p.cluster, port, &p.exec_args(false, &["sh", "-c", &pod_script(script)])));
+    }
     let mut c = Command::new(crate::ssh::exe());
     c.arg("-F").arg(&r.ssh_cfg).args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3"]).arg(&r.alias).arg(script);
     crate::ssh::quiet(&mut c);
-    c
+    Ok(c)
 }
 
 /// Понятная причина отказа из того, что написали ssh и машина.
@@ -169,6 +213,12 @@ fn explain(stderr: &[u8], code: Option<i32>) -> String {
     let known = [
         ("permission denied (publickey", crate::lang::t("машина не приняла ключ", "the machine did not accept the key")),
         ("permission denied", crate::lang::t("нет прав: у пользователя на машине нет доступа к этому месту", "permission denied: the user on the machine has no access to this place")),
+        ("executable file not found", crate::lang::t("в контейнере нет оболочки sh: в такой под не войти (образ без оболочки)", "there is no sh shell in the container: this pod cannot be entered (an image without a shell)")),
+        ("unable to upgrade connection", crate::lang::t("кластер не дал войти в контейнер (нет прав на exec или контейнер не запущен)", "the cluster did not let us into the container (no exec permission, or the container is not running)")),
+        ("container not found", crate::lang::t("контейнер не найден - под пересоздан? Откройте его заново из меню", "container not found - was the pod recreated? Open it again from the menu")),
+        ("is forbidden", crate::lang::t("кластер запретил: нет прав на это действие (например, на вход в контейнер)", "the cluster refused: no permission for this action (for example, to enter the container)")),
+        ("\" not found", crate::lang::t("пода больше нет - он пересоздан? Откройте его заново из меню", "the pod is gone - was it recreated? Open it again from the menu")),
+        ("unable to connect to the server", crate::lang::t("сервер API кластера не отвечает", "the cluster API server is not answering")),
         ("can't cd to", crate::lang::t("такой папки нет или к ней нет доступа", "no such folder, or no access to it")),
         ("no such file or directory", crate::lang::t("такого файла или папки нет", "no such file or folder")),
         ("directory not empty", crate::lang::t("папка не пуста - удаляются только пустые папки", "the folder is not empty - only empty folders can be deleted")),
@@ -230,7 +280,7 @@ const MAX_ANSWER: usize = 16 << 20;
 const MAX_ERRORS: usize = 64 << 10;
 
 fn run_feed(r: &Remote, script: &str, lines: &[&str], feed: Option<Feed>) -> Result<Vec<u8>, String> {
-    let mut child = command(r, script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("ssh не запустился: {e}", "ssh did not start: {e}"))?;
+    let mut child = command(r, script)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
     let mut input = child.stdin.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
     let head: String = lines.iter().map(|l| format!("{l}\n")).collect();
     // ввод пишется отдельным потоком: иначе большой файл упрётся в непрочитанный вывод
@@ -313,7 +363,9 @@ pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     part.push(format!(".{}-{}.trc-part", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
     let part = PathBuf::from(part);
     let mut target = std::fs::File::create(&part).map_err(|e| tr!("не удалось создать файл на этом компьютере: {e}", "could not create the file on this computer: {e}"))?;
-    let mut child = command(r, READ).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("ssh не запустился: {e}", "ssh did not start: {e}"))?;
+    let mut child = command(r, READ).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
     if let Some(mut input) = child.stdin.take() {
         let _ = input.write_all(format!("{file}\n").as_bytes());
     }
@@ -471,7 +523,7 @@ pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: 
     } else {
         new_dir(parent, name)?
     };
-    let mut child = command(r, PACK).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("ssh не запустился: {e}", "ssh did not start: {e}"))?;
+    let mut child = command(r, PACK)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
     if let Some(mut input) = child.stdin.take() {
         let _ = input.write_all(format!("{dir}\n{name}\n").as_bytes());
     }

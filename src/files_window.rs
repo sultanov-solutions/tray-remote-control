@@ -152,7 +152,7 @@ fn work(remote: &Remote, opened: &OpenedMap, cache: &DragCache, editor: &str, cm
             if let Ok(mut map) = opened.lock() {
                 map.insert(file, Opened { local: local.clone(), seen: modified(&local) });
             }
-            let shown = if args["editor"].as_bool() == Some(true) && !editor.is_empty() { platform::edit(&local, editor) } else { platform::open(&local.display().to_string()) };
+            let shown = if (args["editor"].as_bool() == Some(true) && !editor.is_empty()) || risky(&local) { platform::edit(&local, editor) } else { platform::open(&local.display().to_string()) };
             done(shown.map_err(|e| tr!("файл скачан, но открыть его не удалось: {e}", "the file was downloaded, but it could not be opened: {e}")))
         }
         // открытые файлы, копии которых с тех пор изменились
@@ -293,7 +293,29 @@ fn reply(proxy: &EventLoopProxy<String>, id: u64, value: Value) {
 }
 
 pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str) {
-    let remote = Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string() };
+    run_remote(Remote { ssh_cfg: PathBuf::from(ssh_cfg), alias: alias.to_string(), pod: None }, title, start, cfg_file, false, alias);
+}
+
+/// Закрывает прокси окна пода (если он есть): выход через process::exit деструкторы не вызывает.
+fn stop_proxy(remote: &Remote) {
+    if let Some((slot, _)) = remote.pod.as_ref().and_then(|p| p.socks.as_ref()) {
+        if let Ok(mut g) = slot.try_lock() {
+            g.take();
+        }
+    }
+}
+
+/// Файлы, которые система по двойному щелчку не открывает, а запускает: из чужой машины или
+/// контейнера они открываются только редактором.
+fn risky(local: &Path) -> bool {
+    const RISKY: &[&str] = &["exe", "com", "bat", "cmd", "lnk", "url", "scf", "hta", "cpl", "msi", "msc", "js", "jse", "vbs", "vbe", "wsf", "wsh", "ps1", "psm1", "jar", "reg", "inf", "appref-ms", "settingcontent-ms", "library-ms", "app", "command", "desktop", "sh"];
+    local.extension().and_then(|e| e.to_str()).map(|e| RISKY.contains(&e.to_ascii_lowercase().as_str())).unwrap_or(false)
+}
+
+/// Окно с файлами машины или контейнера пода; `console` - сразу открыть консоль на всё окно.
+/// `recent` - чьи «недавние» папки показывать.
+pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, console: bool, recent: &str) {
+    let recent = recent.to_string();
     // те же настройки, с которыми работает значок: язык и редактор берутся из них
     let editor = config::Config::load(Path::new(cfg_file), false).editor;
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
@@ -371,6 +393,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 term = None;
+                stop_proxy(&remote);
                 std::process::exit(0)
             }
             Event::UserEvent(body) => {
@@ -439,9 +462,10 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                         let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
-                    "init" => reply(&proxy, id, json!({ "title": title, "machine": remote.alias, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code() })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "pod": remote.pod.is_some(), "console": console })),
                     "close" => {
                         term = None;
+                        stop_proxy(&remote);
                         std::process::exit(0)
                     }
                     "term_open" => {
@@ -452,7 +476,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, start: &str, cfg_file: &str)
                         let cols = args["cols"].as_u64().unwrap_or(80) as u16;
                         let rows = args["rows"].as_u64().unwrap_or(24) as u16;
                         let token = term::new_token();
-                        let started = term::Term::start(&remote.ssh_cfg, &remote.alias, args["dir"].as_str().unwrap_or("~"), &token, cols, rows, move || {
+                        let started = term::Term::start(&remote, args["dir"].as_str().unwrap_or("~"), &token, cols, rows, move || {
                             let _ = out.send_event(format!("\u{5}{g}"));
                         });
                         match started {

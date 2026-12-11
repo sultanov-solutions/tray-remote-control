@@ -520,17 +520,6 @@ impl Socks {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        #[cfg(target_os = "linux")]
-        {
-            // прокси не должен пережить программу, даже если её убили
-            use std::os::unix::process::CommandExt;
-            unsafe {
-                cmd.pre_exec(|| {
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                    Ok(())
-                });
-            }
-        }
         let mut child = ssh::quiet(&mut cmd).spawn().map_err(|e| tr!("не удалось запустить ssh: {e}", "could not start ssh: {e}"))?;
         crate::platform::tie_to_us(&child);
         let deadline = Instant::now() + Duration::from_secs(20);
