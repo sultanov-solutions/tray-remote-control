@@ -219,7 +219,9 @@ fn own_folder(dir: &Path) -> bool {
 fn extract(archive: &Path, into: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(into);
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
-    let mut cmd = if cfg!(target_os = "macos") {
+    // zip на macOS распаковывает ditto; остальное (zip в Windows, tar.gz везде) - системный tar
+    let zip = archive.extension().map(|e| e.eq_ignore_ascii_case("zip")).unwrap_or(false);
+    let mut cmd = if cfg!(target_os = "macos") && zip {
         let mut c = Command::new("/usr/bin/ditto");
         c.arg("-x").arg("-k").arg(archive).arg(into);
         c
