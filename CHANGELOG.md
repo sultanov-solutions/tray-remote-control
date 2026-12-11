@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+Kubernetes clusters in the tray menu, a console in the file window, whole folders, an English interface.
+
 ### Added
 - Kubernetes clusters in the tray menu: pods by namespace with state, readiness, restarts and
   age, and live logs of any container (`kubectl logs -f` in a terminal). All pods, or chosen
@@ -86,5 +90,6 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.3.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.1.0
