@@ -6,10 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Removed
-- Ready-made service descriptions `"type": "netbird"` and `"type": "kerio"` (and the "Preset" field in
-  the settings window): every setup names things its own way. Describe the service with `systemctl`,
-  `iface` and `toggle`; `unit:NAME` stays.
+## [0.5.0] - 2026-12-12
+
+One proxy per server with its own browser, site icons, nightly builds, This computer in the settings,
+a Help menu.
 
 ### Added
 - A "Help" submenu: check for updates, changelog of the installed build, GitHub, About. A found update
@@ -29,6 +29,20 @@ All notable changes to this project are documented here. The format follows
   the program's service folder; existing ones are moved there on the next launch.
 - One browser profile per machine (`trc-<machine>`) instead of one per site; Firefox opens a new tab
   in the running window.
+- The menu no longer writes "running" after a working machine, container or healthy pod: the green dot
+  says it.
+- Settings window: proxy sites have no port field (the proxy port is the machine's and is picked by
+  itself); the profile field explains that empty means one window for all the server's sites.
+
+### Removed
+- Ready-made service descriptions `"type": "netbird"` and `"type": "kerio"` (and the "Preset" field in
+  the settings window): every setup names things its own way. Describe the service with `systemctl`,
+  `iface` and `toggle`; `unit:NAME` stays.
+
+### Fixed
+- Settings window: a tunnel switched from port forwarding to proxy kept its hidden `path`, `https` and
+  `to`, and the settings reported it as wrong with nothing to fix in the form.
+- A GitHub server error while uploading one archive no longer fails the whole release build.
 
 ## [0.4.2] - 2026-12-11
 
@@ -162,6 +176,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.5.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.0
 [0.4.2]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.2
 [0.4.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.1
 [0.4.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.0

@@ -1,6 +1,6 @@
 [package]
 name = "tray-remote-control"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2021"
 description = "Tray app that controls remote Linux machines over SSH: services, tunnels, Docker containers, Kubernetes pods"
 license = "MIT"
