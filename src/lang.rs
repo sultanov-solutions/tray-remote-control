@@ -215,7 +215,7 @@ pub fn fill(tpl: &str, args: &[(&str, String)]) -> String {
 #[macro_export]
 macro_rules! tr {
     ($key:literal $(, $n:ident = $v:expr)* $(,)?) => {
-        crate::lang::fill(crate::lang::t($key), &[$((stringify!($n), ($v).to_string())),*])
+        $crate::lang::fill($crate::lang::t($key), &[$((stringify!($n), ($v).to_string())),*])
     };
 }
 
