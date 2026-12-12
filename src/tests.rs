@@ -1435,6 +1435,13 @@ fn ssh_command_for_copy() {
     ));
     let db = c.machines.iter().find(|m| m.id == "db").unwrap();
     assert_eq!(crate::model::ssh_command(db, &c.machines), format!("ssh -p 2222 -i \"{}\" -J u@10.0.0.1:2200 w@10.0.0.3", db.identity));
+    // ключ промежуточной машины едет в ProxyCommand
+    let c2 = Config::from_text(&format!(
+        r#"{{ "machines": {{ "edge": {{ "host": "10.0.0.1", "user": "u", "port": 2200, "identity": "{k}" }}, "db": {{ "host": "10.0.0.3", "user": "w", "jump": "edge" }} }} }}"#
+    ));
+    let m2 = |id: &str| c2.machines.iter().find(|m| m.id == id).unwrap();
+    let (e2, db2) = (m2("edge"), m2("db"));
+    assert_eq!(crate::model::ssh_command(db2, &c2.machines), format!("ssh -o ProxyCommand=\"ssh -i '{}' -p 2200 -W %h:%p u@10.0.0.1\" w@10.0.0.3", e2.identity));
     let edge = c.machines.iter().find(|m| m.id == "edge").unwrap();
     assert_eq!(crate::model::ssh_command(edge, &c.machines), "ssh -p 2200 u@10.0.0.1");
     let _ = std::fs::remove_file(key);

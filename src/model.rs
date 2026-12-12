@@ -157,10 +157,17 @@ pub fn ssh_command(m: &Machine, all: &[Machine]) -> String {
     if !m.identity.is_empty() {
         s += &format!(" -i {}", quote(&m.identity));
     }
-    // промежуточная машина всегда прямая (config.rs).
-    // shortcut: её ключ в -J не передать - ssh возьмёт его из своих настроек или агента
+    // промежуточная машина всегда прямая (config.rs); её ключ в -J не передать, поэтому с ключом -
+    // ProxyCommand. shortcut: путь к её ключу с пробелами - в одинарных кавычках, их понимают только
+    // оболочки Linux и macOS
     if let Some(x) = all.iter().find(|x| !m.jump.is_empty() && x.id == m.jump) {
-        s += &format!(" -J {}", hop(x));
+        if x.identity.is_empty() {
+            s += &format!(" -J {}", hop(x));
+        } else {
+            let key = if x.identity.contains(' ') { format!("'{}'", x.identity) } else { x.identity.clone() };
+            let port = if x.port == 22 { String::new() } else { format!(" -p {}", x.port) };
+            s += &format!(" -o ProxyCommand=\"ssh -i {key}{port} -W %h:%p {}@{}\"", x.user, x.host);
+        }
     }
     format!("{s} {}@{}", m.user, m.host)
 }

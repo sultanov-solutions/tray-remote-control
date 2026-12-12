@@ -14,8 +14,8 @@ Copy names and ssh connections from the menu.
 - The first item of a machine, container or pod submenu is its name (📋): a click copies it. For a
   machine it is the host name the machine reports (the label until the first poll).
 - *Copy connection (ssh)* in a machine's submenu: copies a plain `ssh` command for your own terminal
-  or tools - port, key (`-i`) and the jump machine (`-J`) included. The jump machine's key is not in
-  the command: ssh takes it from your own ssh settings or agent.
+  or tools - port, key (`-i`) and the jump machine included (`-J`, or `-o ProxyCommand=...` when the
+  jump machine has its own key).
 
 ## [0.6.0] - 2026-12-12
 
