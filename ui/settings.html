@@ -403,14 +403,15 @@ function renderForm() {
     rowLabel(d);
     rowPick(tx("Вид", "Type"), [["", tx("Проброс порта - одна страница или порт", "Port forwarding - a single page or port")], ["socks", tx("Прокси - сайт целиком, в отдельном браузере", "Proxy - the whole site, in a separate browser")]], () => socks ? "socks" : "",
       v => { set(d, "type", v); renderSide(); renderForm(); }, tx("Проброс - когда нужна одна страница. Прокси - когда нужен сайт со своим именем и HTTPS.", "Forwarding - when you need a single page. Proxy - when you need a site with its own name and HTTPS."), true);
-    rowText(tx("Порт на этом компьютере", "Port on this computer"), () => str(d.port), v => set(d, "port", v, true), tx("Любой свободный от 1024, у каждого туннеля свой.", "Any free port from 1024; each tunnel needs its own."));
+    // у прокси порт свой у сервера и выбирается сам: поле только у проброса
     if (!socks) {
+      rowText(tx("Порт на этом компьютере", "Port on this computer"), () => str(d.port), v => set(d, "port", v, true), tx("Любой свободный от 1024, у каждого туннеля свой.", "Any free port from 1024; each tunnel needs its own."));
       rowText(tx("Куда (адрес:порт)", "Target (address:port)"), () => str(d.to), v => set(d, "to", v), tx("Куда машина перенаправит соединение - как этот адрес видит сама машина.", "Where the machine forwards the connection - as the machine itself sees this address."));
       rowText(tx("Страница", "Page"), () => str(d.path), v => set(d, "path", v), tx("Что открыть в браузере, например /admin. Пусто - корень.", "What to open in the browser, for example /admin. Empty - the root."));
       form.append(el("div"));
       cell(null, check(tx("На той стороне HTTPS", "HTTPS on the other side"), d.https === true, v => set(d, "https", v)), tx("Страница откроется как https://localhost:порт.", "The page opens as https://localhost:port."), true);
     } else {
-      rowText(tx("Папка профиля браузера", "Browser profile folder"), () => str(d.profile), v => set(d, "profile", v), tx("Необязательно: имя отдельного профиля браузера.", "Optional: the name of a separate browser profile."));
+      rowText(tx("Папка профиля браузера", "Browser profile folder"), () => str(d.profile), v => set(d, "profile", v), tx("Пусто - общий профиль этого сервера: все его сайты в одном окне. Своё имя - отдельное окно только для этого сайта.", "Empty - this server's shared profile: all its sites in one window. A name of its own - a separate window for this site only."));
       rowText(tx("Адрес сайта", "Site address"), () => str(d.url), v => set(d, "url", v), tx("Настоящий адрес, например https://gitlab.example.com.", "The real address, for example https://gitlab.example.com."), true);
     }
     const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
