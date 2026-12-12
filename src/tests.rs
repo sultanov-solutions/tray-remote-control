@@ -1424,3 +1424,18 @@ fn tr_replaces_named_values() {
     let s = tr!("app.container_name_done", name = "web");
     assert!(s.contains("web") && s.contains("{done}"), "{s}");
 }
+
+#[test]
+fn ssh_command_for_copy() {
+    let key = std::env::temp_dir().join("trc test key");
+    std::fs::write(&key, "x").unwrap();
+    let k = key.display().to_string().replace('\\', "/");
+    let c = Config::from_text(&format!(
+        r#"{{ "machines": {{ "edge": {{ "host": "10.0.0.1", "user": "u", "port": 2200 }}, "db": {{ "host": "10.0.0.3", "user": "w", "port": 2222, "identity": "{k}", "jump": "edge" }} }} }}"#
+    ));
+    let db = c.machines.iter().find(|m| m.id == "db").unwrap();
+    assert_eq!(crate::model::ssh_command(db, &c.machines), format!("ssh -p 2222 -i \"{k}\" -J u@10.0.0.1:2200 w@10.0.0.3"));
+    let edge = c.machines.iter().find(|m| m.id == "edge").unwrap();
+    assert_eq!(crate::model::ssh_command(edge, &c.machines), "ssh -p 2200 u@10.0.0.1");
+    let _ = std::fs::remove_file(key);
+}

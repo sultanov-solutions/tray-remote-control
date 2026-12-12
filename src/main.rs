@@ -1348,6 +1348,12 @@ impl App {
                 self.render();
                 self.tick();
             }
+            _ if id.starts_with("copy:") => {
+                let text = id.split_once('#').map(|(_, t)| t).unwrap_or_default();
+                if !platform::copy(text) {
+                    notify(crate::lang::t("app.could_not_copy"), text);
+                }
+            }
             _ if id.starts_with("k:") => {
                 // k:<номер кластера>:log:<пространство имён>:<под>:<контейнер>
                 let parts: Vec<&str> = id.splitn(6, ':').collect();

@@ -140,6 +140,31 @@ fn address(m: &Machine) -> String {
     format!("{}@{}{}", m.user, m.host, if m.port != 22 { format!(":{}", m.port) } else { String::new() })
 }
 
+/// Пункт «скопировать»: текст едет в самом id (`copy:<место>#<текст>`), `place` - id подменю без двоеточий.
+fn copy_item(place: &str, text: &str, shown: String) -> Item {
+    Item::action(format!("copy:{}#{text}", place.replace(':', ".")), shown, true)
+}
+
+/// Команда ssh для своего терминала или программы: адрес, порт, ключ и промежуточные машины, без
+/// файлов этой программы.
+pub fn ssh_command(m: &Machine, all: &[Machine]) -> String {
+    let quote = |p: &str| if p.contains(' ') { format!("\"{p}\"") } else { p.to_string() };
+    let hop = |x: &Machine| if x.port == 22 { format!("{}@{}", x.user, x.host) } else { format!("{}@{}:{}", x.user, x.host, x.port) };
+    let mut s = String::from("ssh");
+    if m.port != 22 {
+        s += &format!(" -p {}", m.port);
+    }
+    if !m.identity.is_empty() {
+        s += &format!(" -i {}", quote(&m.identity));
+    }
+    // промежуточная машина всегда прямая (config.rs).
+    // shortcut: её ключ в -J не передать - ssh возьмёт его из своих настроек или агента
+    if let Some(x) = all.iter().find(|x| !m.jump.is_empty() && x.id == m.jump) {
+        s += &format!(" -J {}", hop(x));
+    }
+    format!("{s} {}@{}", m.user, m.host)
+}
+
 fn info_lines(m: &Machine, s: &MState) -> Vec<String> {
     let mut l = Vec::new();
     if let Some(st) = &s.status {
@@ -261,6 +286,7 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
             Color::GRAY
         };
         let mut sub = vec![
+            copy_item(&format!("{i}.c.{}", c.name), &c.name, tr!("menu.copy_name", name = c.name)),
             Item::info(format!("i:{i}:c:{}:img", c.name), c.image.clone()),
             Item::info(format!("i:{i}:c:{}:st", c.name), c.status.clone()),
             Item::sep(format!("s:{i}:c:{}:1", c.name)),
@@ -285,8 +311,10 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
     Item { id: format!("sub:{i}:docker"), text: head, enabled: true, kind: Kind::Sub(items), dot: None }
 }
 
-fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], starting: &[String]) -> Item {
-    let mut items = Vec::new();
+fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels: &[String], starting: &[String]) -> Item {
+    // имя машины в её системе, пока оно неизвестно - подпись из настроек
+    let name = s.status.as_ref().map(|st| st.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&m.label);
+    let mut items = vec![copy_item(&i.to_string(), name, tr!("menu.copy_name", name = name))];
     if !s.error.is_empty() {
         items.push(Item::info(format!("i:{i}:err"), format!("⚠ {}", s.error)));
         if s.status.is_some() {
@@ -359,6 +387,7 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
         let via = if m.jump.is_empty() { String::new() } else { tr!("menu.via_jump_2", jump = m.jump) };
         items.push(Item::action(format!("m:{i}:term"), tr!("menu.open_ssh_terminalvia", via = via), true));
         items.push(Item::action(format!("m:{i}:files"), crate::lang::t("menu.open_files").into(), true));
+        items.push(copy_item(&format!("{i}.ssh"), &ssh_command(m, all), crate::lang::t("menu.copy_connection").into()));
     }
 
     let busy = if s.busy { crate::lang::t("menu.working") } else { "" };
@@ -409,6 +438,7 @@ const MENU_TOTAL: usize = 600;
 fn pod_menu(k: usize, p: &Pod, now: i64) -> Item {
     let key = format!("{}:{}", p.ns, p.name);
     let mut sub = vec![
+        copy_item(&format!("k{k}.{key}"), &p.name, tr!("menu.copy_name", name = p.name)),
         Item::info(format!("i:k{k}:p:{key}:st"), tr!("menu.state_status_ready_v2_v3", status = p.status, v2 = p.ready.0, v3 = p.ready.1)),
         Item::info(format!("i:k{k}:p:{key}:rs"), tr!("menu.restarts_restarts_age_v2", restarts = p.restarts, v2 = kube::age(p.created, now))),
     ];
@@ -515,7 +545,7 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
     }
     items.push(Item::sep("s:top".into()));
     for (i, m) in c.machines.iter().enumerate() {
-        items.push(machine_menu(i, m, &states[i], open_tunnels, starting));
+        items.push(machine_menu(i, m, &c.machines, &states[i], open_tunnels, starting));
     }
     if !c.clusters.is_empty() && !c.machines.is_empty() {
         items.push(Item::sep("s:clusters".into()));

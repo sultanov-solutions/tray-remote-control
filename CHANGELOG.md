@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The first item of a machine, container or pod submenu is its name (📋): a click copies it. For a
+  machine it is the host name the machine reports (the label until the first poll).
+- *Copy connection (ssh)* in a machine's submenu: copies a plain `ssh` command for your own terminal
+  or tools - port, key (`-i`) and the jump machine (`-J`) included. The jump machine's key is not in
+  the command: ssh takes it from your own ssh settings or agent.
+
 ## [0.6.0] - 2026-12-12
 
 Connect a device by QR code, one Settings submenu, editable texts, Scoop and winget.

@@ -67,6 +67,58 @@ pub fn info(title: &str, text: &str) {
     }
 }
 
+// ---------------------------------------------------------------- буфер обмена
+
+/// Кладёт текст в буфер обмена.
+#[cfg(windows)]
+pub fn copy(text: &str) -> bool {
+    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::System::DataExchange::*;
+    use windows_sys::Win32::System::Memory::*;
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return false;
+        }
+        EmptyClipboard();
+        let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        let mut ok = false;
+        if !mem.is_null() {
+            let p = GlobalLock(mem) as *mut u16;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+                GlobalUnlock(mem);
+                // после успеха памятью владеет буфер обмена
+                ok = !SetClipboardData(CF_UNICODETEXT, mem as _).is_null();
+            }
+            if !ok {
+                GlobalFree(mem);
+            }
+        }
+        CloseClipboard();
+        ok
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn copy(text: &str) -> bool {
+    use std::io::Write;
+    let Ok(mut child) = Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn() else { return false };
+    let wrote = child.stdin.take().map(|mut s| s.write_all(text.as_bytes()).is_ok()).unwrap_or(false);
+    child.wait().map(|s| s.success()).unwrap_or(false) && wrote
+}
+
+/// Linux: буфер GTK (значок живёт в цикле GTK); текст держит программа, пока работает.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn copy(text: &str) -> bool {
+    let cb = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    cb.set_text(text);
+    // менеджер буфера (если есть) сохранит текст и после выхода программы
+    cb.store();
+    true
+}
+
 // ---------------------------------------------------------------- терминал
 
 /// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.
