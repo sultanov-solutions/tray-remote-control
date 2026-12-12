@@ -407,6 +407,10 @@ function renderForm() {
     rowPick(tx("Значок в меню", "Menu icon"), ICONS.map((o, n) => [o[0], tx(o[1], ICONS_EN[n])]), () => str(d.icon), v => set(d, "icon", v), tx("Знак перед названием пункта в меню.", "The symbol before the menu item title."));
   } else if (sel.kind === "tunnel") {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
+    // поля другого вида не видны в форме, но остаются в записи и делают её неверной: убираем их
+    // (запись без type и без to - тоже прокси, как её читает программа, но такие здесь не трогаем)
+    if (socks) for (const k of ["to", "path", "https"]) delete d[k];
+    else if (d.to) for (const k of ["url", "profile"]) delete d[k];
     head(titleOf(sel.name, d), socks ? tx("Туннель · прокси", "Tunnel · proxy") : tx("Туннель · проброс порта", "Tunnel · port forwarding"), true);
     rowName(m.tunnels, tx("Короткое обозначение латиницей.", "A short identifier in Latin letters."));
     rowLabel(d);
