@@ -47,7 +47,17 @@ Windows tray executable is about 1 MB.
 
 ## Install
 
-Download the archive for your system from [Releases](../../releases) and unpack it. Keep all files
+On Windows also through a package manager (the same archive, still portable):
+
+```pwsh
+scoop bucket add sultanov https://github.com/sultanov-solutions/scoop-bucket
+scoop install sultanov/tray-remote-control
+```
+
+`winget install SultanovSolutions.TrayRemoteControl` works once the package is accepted into the
+winget catalog. Settings stay in `%APPDATA%\TrayRemoteControl` and survive updates.
+
+Or download the archive for your system from [Releases](../../releases) and unpack it. Keep all files
 of the archive together.
 
 | System | Run | Needs |

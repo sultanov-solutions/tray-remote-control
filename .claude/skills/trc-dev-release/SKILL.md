@@ -28,6 +28,17 @@ Pushing and tagging are done only on the owner's explicit request.
 7. Check the published release: four assets; an archive lists the two executables, `kubectl`,
    `LICENSE-kubectl`, READMEs, `AGENTS.md` and `skills/`.
 
+## Package managers (Windows)
+
+- Scoop: `sultanov-solutions/scoop-bucket`, manifest `bucket/tray-remote-control.json` with
+  `checkver`/`autoupdate`; its Excavator workflow picks up each release by itself (every 4 hours).
+- winget: `SultanovSolutions.TrayRemoteControl`. The `winget` job of `release.yml` runs
+  `packaging/winget/submit.sh` after each release: manifests from the templates in
+  `packaging/winget/` → a pull request to `microsoft/winget-pkgs` from the owner of the
+  `WINGET_TOKEN` secret (classic token, `public_repo`). Without the secret the job only warns.
+  Microsoft's bots and a moderator review each PR. Template changes: check them against the
+  schemas `https://aka.ms/winget-manifest.<type>.1.28.0.schema.json`.
+
 ## Nightly builds
 
 `release.yml` also runs after every successful CI run of a push to `main` (`workflow_run`): it

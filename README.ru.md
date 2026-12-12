@@ -48,7 +48,17 @@
 
 ## Установка
 
-Скачайте архив для своей системы со страницы [Releases](../../releases) и распакуйте. Файлы
+В Windows - ещё и через менеджер программ (тот же архив, программа остаётся portable):
+
+```pwsh
+scoop bucket add sultanov https://github.com/sultanov-solutions/scoop-bucket
+scoop install sultanov/tray-remote-control
+```
+
+`winget install SultanovSolutions.TrayRemoteControl` заработает, когда пакет примут в каталог
+winget. Настройки лежат в `%APPDATA%\TrayRemoteControl` и переживают обновления.
+
+Или скачайте архив для своей системы со страницы [Releases](../../releases) и распакуйте. Файлы
 архива держите вместе.
 
 | Система | Запуск | Нужно |

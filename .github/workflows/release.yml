@@ -150,3 +150,23 @@ jobs:
             awk '/^## \[Unreleased\]/{p=1; next} /^## \[/{p=0} p' CHANGELOG.md
           } > notes.md
           gh release edit nightly --title "Nightly $version+${sha:0:7}" --notes-file notes.md --prerelease
+
+  # winget: a release (not nightly) goes to the Windows Package Manager catalog as a pull request
+  # from the token owner's fork of microsoft/winget-pkgs. Needs the WINGET_TOKEN secret (classic
+  # token, public_repo); without it the job only says so.
+  winget:
+    needs: build
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Pull request to winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::WINGET_TOKEN is not set - skipping winget"; exit 0; fi
+          zip="tray-remote-control-${TAG}-windows-x86_64.zip"
+          sha=$(curl -sSfL "https://github.com/${{ github.repository }}/releases/download/${TAG}/${zip}.sha256" | cut -d' ' -f1)
+          sh packaging/winget/submit.sh "${TAG#v}" "$sha" "$(date -u +%F)"

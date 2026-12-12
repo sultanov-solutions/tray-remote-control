@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Windows package managers: a Scoop bucket (`sultanov-solutions/scoop-bucket`) and a winget package
+  (`SultanovSolutions.TrayRemoteControl`); each release sends the new version to winget by itself.
+
 ## [0.5.1] - 2026-12-12
 
 Site icons appear in the menu.

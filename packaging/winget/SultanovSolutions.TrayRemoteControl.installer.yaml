@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: SultanovSolutions.TrayRemoteControl
+PackageVersion: {VERSION}
+InstallerType: zip
+NestedInstallerType: portable
+ReleaseDate: {DATE}
+Installers:
+- Architecture: x64
+  NestedInstallerFiles:
+  - RelativeFilePath: tray-remote-control-v{VERSION}-windows-x86_64\tray-remote-control.exe
+    PortableCommandAlias: tray-remote-control
+  - RelativeFilePath: tray-remote-control-v{VERSION}-windows-x86_64\tray-remote-control-settings.exe
+    PortableCommandAlias: tray-remote-control-settings
+  InstallerUrl: https://github.com/sultanov-solutions/tray-remote-control/releases/download/v{VERSION}/tray-remote-control-v{VERSION}-windows-x86_64.zip
+  InstallerSha256: {SHA256}
+ManifestType: installer
+ManifestVersion: 1.28.0
