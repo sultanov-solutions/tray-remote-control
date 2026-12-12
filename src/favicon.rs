@@ -24,6 +24,12 @@ pub fn run(port: &str, url: &str, out: &str) -> i32 {
         return 2;
     }
     let out = PathBuf::from(out);
+    // curl кладёт скачанное во временный файл рядом и сам папку не создаёт: без неё падало всё
+    if let Some(dir) = out.parent() {
+        if std::fs::create_dir_all(dir).is_err() {
+            return 1;
+        }
+    }
     let tmp = out.with_extension("fetch");
     let mut reached = false;
     let mut base = url.to_string();
@@ -62,9 +68,6 @@ pub fn run(port: &str, url: &str, out: &str) -> i32 {
         }
     }
     let _ = std::fs::remove_file(&tmp);
-    if let Some(dir) = out.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     let _ = std::fs::write(out.with_extension("log"), log.join("\n") + "\n");
     if !reached {
         return 3;

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Site icons never appeared: the icons folder was not created before the first download, so every
+  download failed.
 - Site icons: a page over 512 KB no longer loses its icon links, and big PNG icons (up to 1024 px) are
   scaled down instead of skipped. Every fetch writes its outcome to `favicons/<machine>-<site>.log`
   in the service folder.

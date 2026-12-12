@@ -87,6 +87,10 @@ used only while a window is open.
   `k:<cluster>:<verb>:<ns>:<pod>:<container>`; names inside ids must not contain `:`.
 - Worker threads never touch `App`; they send a `UserEvent` with the settings generation `gen`,
   and stale results are dropped.
+- Shared logic - settings checks in `config.rs`, the poll script and parser in `poll.rs`, `lang.rs`,
+  the kube name checks, `ssh::explain` - is also used by the core of tray-remote-control-android,
+  which syncs it from each release. Keep those functions free of tray-only dependencies
+  (processes, windows, `platform::*`).
 - No new crate without a reason; release builds are size-optimised (`opt-level = "z"`).
 
 ## Pitfalls already met
