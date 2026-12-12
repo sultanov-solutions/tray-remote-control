@@ -530,7 +530,7 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
     // всё служебное - в одном подменю; состояние «Доступ агентов» дописывает значок (agents::enabled_for)
     let tools = vec![
         Item::action("settings".into(), crate::lang::t("Конфигурация…", "Configuration…").into(), true),
-        Item::action("pair".into(), crate::lang::t("Подключить телефон…", "Connect a phone…").into(), true),
+        Item::action("pair".into(), crate::lang::t("Подключить устройство…", "Connect a device…").into(), true),
         Item::sep("s:tools:1".into()),
         Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: Kind::Check(false), dot: None },
         Item::action("mcplog".into(), crate::lang::t("Журнал агентов…", "Agent log…").into(), true),

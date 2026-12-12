@@ -1332,5 +1332,5 @@ fn settings_submenu_contents() {
     let sub: Vec<&str> = sub.lines().take_while(|l| l.starts_with("   ")).map(str::trim).collect();
     let ids: Vec<&str> = sub.iter().filter_map(|l| l.rsplit_once('<')).map(|(_, id)| id.trim_end_matches('>')).collect();
     assert_eq!(ids, ["settings", "pair", "mcp", "mcplog", "edit", "reload", "autostart"], "{t}");
-    assert!(sub[0].starts_with("Конфигурация…") && sub[1].starts_with("Подключить телефон…") && sub.contains(&"(x) Запускать вместе с системой   <autostart>"), "{sub:?}");
+    assert!(sub[0].starts_with("Конфигурация…") && sub[1].starts_with("Подключить устройство…") && sub.contains(&"(x) Запускать вместе с системой   <autostart>"), "{sub:?}");
 }

@@ -7,14 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- *Settings ▸ Connect a phone…*: a window with an encrypted QR code and a one-time code that moves the
+- *Settings ▸ Connect a device…*: a window with an encrypted QR code and a one-time code that moves the
   saved settings and the trusted host key fingerprints to the Android app (`--pair`); *Save to file*
   when the settings do not fit one QR. No network is used.
 - Windows package managers: a Scoop bucket (`sultanov-solutions/scoop-bucket`) and a winget package
   (`SultanovSolutions.TrayRemoteControl`); each release sends the new version to winget by itself.
 
 ### Changed
-- The tray menu has one *Settings* submenu: *Configuration…* (was *Settings…*), *Connect a phone…*,
+- The tray menu has one *Settings* submenu: *Configuration…* (was *Settings…*), *Connect a device…*,
   *Agent access (MCP)*, *Agent log…*, edit file, *Reload settings*, *Start with the system*.
 
 ## [0.5.1] - 2026-12-12

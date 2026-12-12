@@ -580,7 +580,7 @@ fn pair_make(file: &Path, qr: &mut String) -> Value {
     out
 }
 
-/// Окно «Подключить телефон»: QR с зашифрованными настройками и код. Закрытие забывает всё.
+/// Окно «Подключить устройство»: QR с зашифрованными настройками и код. Закрытие забывает всё.
 fn pair_window(file: &str) {
     let file = PathBuf::from(file);
     config::Config::load(&file, false); // язык окна - из настроек

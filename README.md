@@ -109,7 +109,7 @@ from the user folder:
 
 - The file is created with a commented template on first start.
 - *Settings ▸ Configuration…* in the tray menu opens the settings window. The *Settings* submenu also holds
-  *Connect a phone…*, *Agent access (MCP)*, *Agent log…*, *Open … in editor*, *Reload settings* and
+  *Connect a device…*, *Agent access (MCP)*, *Agent log…*, *Open … in editor*, *Reload settings* and
   *Start with the system*. *Save* (Ctrl+S) writes the file and
   keeps the window open; the tray applies the change within a few seconds.
 - The file can be edited by hand: the tray notices the change by itself; *Settings ▸ Reload settings*
@@ -289,7 +289,7 @@ available. A cluster answer with more than 3000 pods is cut, with a warning in t
 
 ## Phone
 
-*Settings ▸ Connect a phone…* opens a window with a QR code and a one-time code like `K7Q2-9MXP`. In the
+*Settings ▸ Connect a device…* opens a window with a QR code and a one-time code like `K7Q2-9MXP`. In the
 Android app: *Settings → Import from computer*, scan the QR, type the code.
 
 - Sent: the saved settings file as it is (it holds no secrets), and the SHA-256 fingerprints of the host keys

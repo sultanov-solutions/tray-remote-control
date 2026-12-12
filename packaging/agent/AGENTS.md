@@ -18,7 +18,7 @@ runs `ssh` / `kubectl` commands for them.
 | Part | File | Role |
 |------|------|------|
 | Tray icon | `tray-remote-control(.exe)` | Polls machines and clusters, shows the menu, runs actions. |
-| Settings and file windows | `tray-remote-control-settings(.exe)` | Started by the tray: *Settings ▸ Configuration…*, *Settings ▸ Connect a phone…*, *Open files…*, *Pod files…*. |
+| Settings and file windows | `tray-remote-control-settings(.exe)` | Started by the tray: *Settings ▸ Configuration…*, *Settings ▸ Connect a device…*, *Open files…*, *Pod files…*. |
 | kubectl | `kubectl(.exe)` | Pinned Kubernetes client used for clusters. Must stay next to the tray executable. |
 
 On macOS all three are inside `Tray Remote Control.app/Contents/MacOS/`.
