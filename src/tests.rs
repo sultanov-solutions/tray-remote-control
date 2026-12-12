@@ -1151,8 +1151,9 @@ fn favicon_rejects_garbage() {
     assert!(crate::favicon::decode(&[]).is_none());
     assert!(crate::favicon::decode(b"<html>not an image</html>").is_none());
     assert!(crate::favicon::decode(&good[..good.len() / 2]).is_none());
-    // слишком большой рисунок
-    assert!(crate::favicon::decode(&test_png(300, 300, png::ColorType::Grayscale, &vec![0u8; 300 * 300])).is_none());
+    // большой значок (как fluidicon 512x512) уменьшается, слишком большой - нет
+    assert!(crate::favicon::decode(&test_png(512, 512, png::ColorType::Grayscale, &vec![0u8; 512 * 512])).is_some());
+    assert!(crate::favicon::decode(&test_png(1100, 4, png::ColorType::Grayscale, &vec![0u8; 1100 * 4])).is_none());
     // ICO: ноль записей, много записей, запись за пределами файла, усечённая
     assert!(crate::favicon::decode(&[0, 0, 1, 0, 0, 0]).is_none());
     assert!(crate::favicon::decode(&[0, 0, 1, 0, 255, 0]).is_none());

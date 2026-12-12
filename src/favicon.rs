@@ -28,12 +28,18 @@ pub fn run(port: &str, url: &str, out: &str) -> i32 {
     let mut reached = false;
     let mut base = url.to_string();
     let mut cands = Vec::new();
-    if let Some((eff, body)) = fetch(port, url, PAGE_MAX, &tmp) {
-        reached = true;
-        if crate::config::safe_url(&eff) {
-            base = eff;
+    // что произошло - в журнал рядом со значком (`<файл>.log`): без него причину глобуса не узнать
+    let mut log = Vec::new();
+    match fetch(port, url, PAGE_MAX, &tmp, true) {
+        Ok((eff, body)) => {
+            reached = true;
+            if crate::config::safe_url(&eff) {
+                base = eff;
+            }
+            cands = find_icons(&String::from_utf8_lossy(&body), &base);
+            log.push(format!("page {url}: ok, {} bytes, icons in page: {}", body.len(), cands.len()));
         }
-        cands = find_icons(&String::from_utf8_lossy(&body), &base);
+        Err(e) => log.push(format!("page {url}: {e}")),
     }
     let fallback = format!("{}/favicon.ico", origin(&base));
     if !cands.contains(&fallback) {
@@ -41,15 +47,25 @@ pub fn run(port: &str, url: &str, out: &str) -> i32 {
     }
     let mut pic = None;
     for c in cands.iter().take(4) {
-        if let Some((_, data)) = fetch(port, c, ICON_MAX, &tmp) {
-            reached = true;
-            if let Some(p) = decode(&data) {
-                pic = Some(p);
-                break;
+        match fetch(port, c, ICON_MAX, &tmp, false) {
+            Ok((_, data)) => {
+                reached = true;
+                if let Some(p) = decode(&data) {
+                    log.push(format!("icon {c}: ok"));
+                    pic = Some(p);
+                    break;
+                }
+                let head: String = data.iter().take(8).map(|b| format!("{b:02x}")).collect();
+                log.push(format!("icon {c}: {} bytes, not PNG/ICO (starts {head})", data.len()));
             }
+            Err(e) => log.push(format!("icon {c}: {e}")),
         }
     }
     let _ = std::fs::remove_file(&tmp);
+    if let Some(dir) = out.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(out.with_extension("log"), log.join("\n") + "\n");
     if !reached {
         return 3;
     }
@@ -69,30 +85,36 @@ fn write_atomic(out: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Скачивает адрес через SOCKS-прокси (имена разрешает сервер) в файл `tmp`; возвращает конечный
-/// адрес после переходов и не больше `max` байт тела.
-fn fetch(port: u16, url: &str, max: usize, tmp: &Path) -> Option<(String, Vec<u8>)> {
+/// адрес после переходов и не больше `max` байт тела. У страницы (`page`) больше - не ошибка:
+/// ссылки на значок стоят в её начале, хвост отбрасывается.
+fn fetch(port: u16, url: &str, max: usize, tmp: &Path, page: bool) -> Result<(String, Vec<u8>), String> {
     if !crate::config::safe_url(url) {
-        return None;
+        return Err("unsafe address".into());
     }
     let mut cmd = Command::new(crate::update::curl());
     // -k: внутренние сайты часто с самоподписанным сертификатом; от сайта берётся только
     // картинка, ему ничего не отправляется (ни куки, ни данные), поэтому проверка сертификата
     // здесь ничего не защищает
-    cmd.args(["-q", "-sSfLk", "--globoff", "--max-filesize", &max.to_string(), "--limit-rate", "4M", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5", "-m", "10"]);
+    // страница: на диск не больше 8 МБ (большие главные страницы - обычное дело), читаем начало
+    let limit = if page { 8 << 20 } else { max };
+    cmd.args(["-q", "-sSfLk", "--globoff", "--max-filesize", &limit.to_string(), "--limit-rate", "4M", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5", "-m", "10"]);
     cmd.arg("--socks5-hostname").arg(format!("127.0.0.1:{port}"));
     cmd.args(["-A", "tray-remote-control-favicon", "-w", "%{url_effective}", "-o"]).arg(tmp).arg(url);
     crate::ssh::quiet(&mut cmd);
     let o = crate::ssh::run_limited(cmd, Duration::from_secs(15), 4096);
     if o.code != 0 {
-        return None;
+        return Err(format!("curl exit {}: {}", o.code, crate::ssh::first_line(&o.err)));
     }
     let mut body = Vec::new();
-    std::fs::File::open(tmp).ok()?.take(max as u64 + 1).read_to_end(&mut body).ok()?;
+    std::fs::File::open(tmp).and_then(|f| f.take(max as u64 + 1).read_to_end(&mut body)).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(tmp);
     if body.len() > max {
-        return None;
+        if !page {
+            return Err(format!("more than {max} bytes"));
+        }
+        body.truncate(max);
     }
-    Some((o.out.trim().to_string(), body))
+    Ok((o.out.trim().to_string(), body))
 }
 
 /// `http(s)://хозяин[:порт]` из безопасного адреса.
@@ -223,11 +245,11 @@ pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn png(data: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
-    let mut d = png::Decoder::new_with_limits(Cursor::new(data), png::Limits { bytes: 4 << 20 });
+    let mut d = png::Decoder::new_with_limits(Cursor::new(data), png::Limits { bytes: 8 << 20 });
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().ok()?;
     let (w, h) = (r.info().width as usize, r.info().height as usize);
-    if w == 0 || h == 0 || w > 256 || h > 256 {
+    if w == 0 || h == 0 || w > 1024 || h > 1024 {
         return None;
     }
     let mut buf = vec![0u8; r.output_buffer_size()?];
