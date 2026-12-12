@@ -350,7 +350,7 @@ pub fn safe_container(s: &str) -> bool {
 }
 
 /// Обычный адрес http(s) без пробелов, кавычек и прочего, что опасно в командной строке.
-fn safe_url(s: &str) -> bool {
+pub fn safe_url(s: &str) -> bool {
     let rest = match s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")) {
         Some(r) => r,
         None => return false,

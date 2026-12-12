@@ -2679,6 +2679,7 @@ dependencies = [
  "drag",
  "libc",
  "notify-rust",
+ "png",
  "portable-pty",
  "rfd",
  "serde_json",

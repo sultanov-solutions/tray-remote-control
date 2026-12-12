@@ -76,7 +76,7 @@ pub fn work_dir() -> PathBuf {
     crate::ssh::config_path().with_file_name("update")
 }
 
-fn curl() -> PathBuf {
+pub fn curl() -> PathBuf {
     if cfg!(windows) {
         let sys = std::env::var("WINDIR").map(|w| PathBuf::from(w).join("System32").join("curl.exe")).unwrap_or_default();
         if sys.is_file() {

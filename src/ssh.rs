@@ -42,6 +42,11 @@ pub fn config_path() -> PathBuf {
     base.join(if cfg!(windows) { "TrayRemoteControl" } else { "tray-remote-control" }).join("ssh_config")
 }
 
+/// Файл с картинкой значка сайта (16x16 RGBA); имя - только из проверенных имён машины и туннеля.
+pub fn favicon_file(machine: &str, tunnel: &str) -> PathBuf {
+    config_path().with_file_name("favicons").join(format!("{machine}-{tunnel}.rgba"))
+}
+
 /// Файл настроек ssh со всеми машинами: запись `trc-ИМЯ` на каждую. Адрес, порт, пользователь и
 /// ключ живут только здесь, поэтому в командных строках нет ничего, кроме имени записи.
 pub fn build_config(c: &Config, file: &std::path::Path) -> String {

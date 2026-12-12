@@ -204,6 +204,9 @@ if needed and opens the browser with a profile of this machine (in the system te
 sends everything, names included, through it. If the proxy restarts on another port, close the
 browser window of that server and open it again.
 
+Site items show the site's icon (fetched once through the proxy, refreshed every few days, stored in
+the program's service folder); a site without one gets a globe.
+
 ### Command (`commands.<name>`)
 
 ```jsonc

@@ -32,6 +32,8 @@ mod files_window;
 mod platform;
 #[path = "../ssh.rs"]
 mod ssh;
+#[path = "../favicon.rs"]
+mod favicon;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -515,6 +517,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--term-check" {
         std::process::exit(term_check(&args[2], &args[3], &args[4]));
+    }
+    // значок сайта: порт прокси, адрес страницы, файл результата
+    if args.len() == 5 && args[1] == "--favicon" {
+        std::process::exit(favicon::run(&args[2], &args[3], &args[4]));
     }
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);

@@ -107,3 +107,29 @@ pub fn dot_rgba(color: Color) -> (Vec<u8>, u32, u32) {
     }
     (px, N as u32, N as u32)
 }
+
+/// Глобус 16x16 для сайтов без своего значка: серый круг, экватор и меридиан-эллипс.
+pub fn globe_rgba() -> &'static [u8] {
+    static G: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        const N: usize = 16;
+        let mut px = vec![0u8; N * N * 4];
+        let (c, r) = (7.5f32, 6.5f32);
+        for y in 0..N {
+            for x in 0..N {
+                let (dx, dy) = (x as f32 - c, y as f32 - c);
+                let d = (dx * dx + dy * dy).sqrt();
+                // линии: край круга, экватор, эллипс меридиана (полуось 3 по горизонтали)
+                let ring = (0.5 - (d - r).abs() + 0.5).clamp(0.0, 1.0);
+                let equator = if d < r { (1.0 - dy.abs()).clamp(0.0, 1.0) } else { 0.0 };
+                let e = ((dx / 3.2).powi(2) + (dy / r).powi(2)).sqrt() * 3.2;
+                let meridian = if d < r { (1.0 - (e - 3.2).abs()).clamp(0.0, 1.0) } else { 0.0 };
+                let a = ring.max(equator).max(meridian);
+                let i = (y * N + x) * 4;
+                px[i..i + 3].copy_from_slice(&[Color::GRAY.0, Color::GRAY.1, Color::GRAY.2]);
+                px[i + 3] = (a * 255.0) as u8;
+            }
+        }
+        px
+    })
+}

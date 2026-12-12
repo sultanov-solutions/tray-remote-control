@@ -21,6 +21,7 @@ struct Shown {
     enabled: bool,
     checked: bool,
     dot: Option<(u8, u8, u8)>,
+    pic: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -28,9 +29,11 @@ pub struct View {
     handles: HashMap<String, Handle>,
     shown: HashMap<String, Shown>,
     shape: String,
+    /// Картинки 16x16 RGBA пунктов-действий по id (значки сайтов).
+    pics: HashMap<String, Vec<u8>>,
 }
 
-fn shape(items: &[Item], depth: usize, out: &mut String) {
+fn shape(items: &[Item], pics: &HashMap<String, Vec<u8>>, depth: usize, out: &mut String) {
     for it in items {
         let kind = match &it.kind {
             Kind::Info => 'i',
@@ -39,15 +42,26 @@ fn shape(items: &[Item], depth: usize, out: &mut String) {
             Kind::Separator => '-',
             Kind::Sub(_) => 's',
         };
-        out.push_str(&format!("{depth}{kind}{}{}\n", if it.dot.is_some() { '*' } else { ' ' }, it.id));
+        let mark = if matches!(it.kind, Kind::Action) && pics.contains_key(&it.id) {
+            'p'
+        } else if it.dot.is_some() {
+            '*'
+        } else {
+            ' '
+        };
+        out.push_str(&format!("{depth}{kind}{mark}{}\n", it.id));
         if let Kind::Sub(sub) = &it.kind {
-            shape(sub, depth + 1, out);
+            shape(sub, pics, depth + 1, out);
         }
     }
 }
 
-fn shown(it: &Item) -> Shown {
-    Shown { text: it.text.clone(), enabled: it.enabled, checked: matches!(it.kind, Kind::Check(true)), dot: it.dot.map(|c| (c.0, c.1, c.2)) }
+fn shown(it: &Item, pic: Option<&Vec<u8>>) -> Shown {
+    Shown { text: it.text.clone(), enabled: it.enabled, checked: matches!(it.kind, Kind::Check(true)), dot: it.dot.map(|c| (c.0, c.1, c.2)), pic: pic.cloned() }
+}
+
+fn pic_icon(px: &[u8]) -> Option<tray_icon::menu::Icon> {
+    tray_icon::menu::Icon::from_rgba(px.to_vec(), 16, 16).ok()
 }
 
 fn dot_icon(c: icon::Color) -> Option<tray_icon::menu::Icon> {
@@ -58,9 +72,10 @@ fn dot_icon(c: icon::Color) -> Option<tray_icon::menu::Icon> {
 impl View {
     /// Приводит меню в соответствие с `items`. Возвращает новое меню, если его пришлось пересобрать
     /// (тогда его нужно отдать значку), иначе `None`.
-    pub fn apply(&mut self, items: &[Item]) -> Option<Menu> {
+    pub fn apply(&mut self, items: &[Item], pics: HashMap<String, Vec<u8>>) -> Option<Menu> {
+        self.pics = pics;
         let mut sh = String::new();
-        shape(items, 0, &mut sh);
+        shape(items, &self.pics, 0, &mut sh);
         if sh == self.shape {
             self.update(items);
             return None;
@@ -81,11 +96,13 @@ impl View {
     }
 
     fn create(&mut self, it: &Item) -> Option<Handle> {
-        self.shown.insert(it.id.clone(), shown(it));
+        let pic = self.pics.get(&it.id).filter(|_| matches!(it.kind, Kind::Action)).and_then(|p| pic_icon(p));
+        self.shown.insert(it.id.clone(), shown(it, self.pics.get(&it.id)));
         Some(match &it.kind {
             Kind::Separator => return None,
             Kind::Info => Handle::Item(MenuItem::with_id(it.id.as_str(), &it.text, false, None)),
             Kind::Check(on) => Handle::Check(CheckMenuItem::with_id(it.id.as_str(), &it.text, it.enabled, *on, None)),
+            Kind::Action if self.pics.contains_key(&it.id) => Handle::Icon(IconMenuItem::with_id(it.id.as_str(), &it.text, it.enabled, pic, None)),
             Kind::Action => match it.dot {
                 Some(c) => Handle::Icon(IconMenuItem::with_id(it.id.as_str(), &it.text, it.enabled, dot_icon(c), None)),
                 None => Handle::Item(MenuItem::with_id(it.id.as_str(), &it.text, it.enabled, None)),
@@ -113,7 +130,8 @@ impl View {
             if let Kind::Sub(sub) = &it.kind {
                 self.update(sub);
             }
-            let new = shown(it);
+            let pic = self.pics.get(&it.id);
+            let new = shown(it, pic);
             let Some(old) = self.shown.get(&it.id).cloned() else { continue };
             if old == new {
                 continue;
@@ -127,8 +145,11 @@ impl View {
                     Handle::Icon(x) => {
                         x.set_text(&new.text);
                         x.set_enabled(new.enabled);
-                        if old.dot != new.dot {
-                            x.set_icon(it.dot.and_then(dot_icon));
+                        if old.dot != new.dot || old.pic != new.pic {
+                            x.set_icon(match pic {
+                                Some(p) => pic_icon(p),
+                                None => it.dot.and_then(dot_icon),
+                            });
                         }
                     }
                     Handle::Check(x) => {

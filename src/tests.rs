@@ -1086,3 +1086,104 @@ fn update_download_and_apply() {
     std::env::remove_var("TRC_UPDATE_URL");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// ---------------------------------------------------------------- значки сайтов
+
+fn test_png(w: u32, h: u32, color: png::ColorType, data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, w, h);
+    e.set_color(color);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(data).unwrap();
+    out
+}
+
+#[test]
+fn favicon_decodes_png() {
+    // 32x32 красный непрозрачный → 16x16 красный
+    let px: Vec<u8> = (0..32 * 32).flat_map(|_| [200u8, 0, 0, 255]).collect();
+    let out = crate::favicon::decode(&test_png(32, 32, png::ColorType::Rgba, &px)).unwrap();
+    assert_eq!(out.len(), 1024);
+    assert_eq!(&out[0..4], &[200, 0, 0, 255]);
+    // серый 4x4 растягивается ближайшим
+    let out = crate::favicon::decode(&test_png(4, 4, png::ColorType::Grayscale, &[90u8; 16])).unwrap();
+    assert_eq!(&out[1020..1024], &[90, 90, 90, 255]);
+    // серый с альфой
+    let out = crate::favicon::decode(&test_png(1, 1, png::ColorType::GrayscaleAlpha, &[50, 0])).unwrap();
+    assert_eq!(out[3], 0);
+}
+
+#[test]
+fn favicon_decodes_ico() {
+    let img = test_png(16, 16, png::ColorType::Rgb, &[7u8; 16 * 16 * 3]);
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0];
+    ico.extend((img.len() as u32).to_le_bytes());
+    ico.extend(22u32.to_le_bytes());
+    ico.extend(&img);
+    assert_eq!(&crate::favicon::decode(&ico).unwrap()[0..4], &[7, 7, 7, 255]);
+
+    // 32 бита BGRA: верхняя строка (в файле последняя) синяя, остальные зелёные
+    let mut dib = Vec::new();
+    for v in [40u32, 2, 4, 0] {
+        dib.extend(v.to_le_bytes()); // размер, ширина, высота*2 (2 строки), planes/bpp ниже
+    }
+    dib.clear();
+    dib.extend(40u32.to_le_bytes());
+    dib.extend(2u32.to_le_bytes());
+    dib.extend(4u32.to_le_bytes());
+    dib.extend([1, 0, 32, 0]);
+    dib.extend([0u8; 24]);
+    dib.extend([0, 255, 0, 255, 0, 255, 0, 255]); // нижняя строка: зелёный
+    dib.extend([255, 0, 0, 255, 255, 0, 0, 255]); // верхняя строка: синий
+    dib.extend([0u8; 8]); // маска
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+    ico.extend((dib.len() as u32).to_le_bytes());
+    ico.extend(22u32.to_le_bytes());
+    ico.extend(&dib);
+    let out = crate::favicon::decode(&ico).unwrap();
+    assert_eq!(&out[0..4], &[0, 0, 255, 255]);
+    assert_eq!(&out[1020..1024], &[0, 255, 0, 255]);
+}
+
+#[test]
+fn favicon_rejects_garbage() {
+    let good = test_png(8, 8, png::ColorType::Rgba, &[1u8; 8 * 8 * 4]);
+    assert!(crate::favicon::decode(&[]).is_none());
+    assert!(crate::favicon::decode(b"<html>not an image</html>").is_none());
+    assert!(crate::favicon::decode(&good[..good.len() / 2]).is_none());
+    // слишком большой рисунок
+    assert!(crate::favicon::decode(&test_png(300, 300, png::ColorType::Grayscale, &vec![0u8; 300 * 300])).is_none());
+    // ICO: ноль записей, много записей, запись за пределами файла, усечённая
+    assert!(crate::favicon::decode(&[0, 0, 1, 0, 0, 0]).is_none());
+    assert!(crate::favicon::decode(&[0, 0, 1, 0, 255, 0]).is_none());
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 0xff, 0xff, 0xff, 0xff, 22, 0, 0, 0];
+    assert!(crate::favicon::decode(&ico).is_none());
+    ico.extend([0u8; 10]);
+    assert!(crate::favicon::decode(&ico).is_none());
+    // BMP с огромными размерами
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 40, 0, 0, 0, 22, 0, 0, 0];
+    ico.extend(40u32.to_le_bytes());
+    ico.extend(u32::MAX.to_le_bytes());
+    ico.extend(u32::MAX.to_le_bytes());
+    ico.extend([1, 0, 32, 0]);
+    ico.extend([0u8; 24]);
+    assert!(crate::favicon::decode(&ico).is_none());
+}
+
+#[test]
+fn favicon_finds_links() {
+    use crate::favicon::find_icons;
+    let page = "http://app.example.com/a/b/index.html";
+    let one = |html: &str| find_icons(html, page);
+    assert_eq!(one(r#"<link rel="icon" href="x.png">"#), ["http://app.example.com/a/b/x.png"]);
+    assert_eq!(one(r#"<link href="/img/f.ico" rel="shortcut icon">"#), ["http://app.example.com/img/f.ico"]);
+    assert_eq!(one(r#"<link rel='icon' href='//cdn.example.com/f.png'>"#), ["http://cdn.example.com/f.png"]);
+    assert_eq!(one(r#"<LINK REL="ICON" HREF="https://other.example.com/F.PNG" />"#), ["https://other.example.com/F.PNG"]);
+    // SVG, data: и не-значки пропускаются
+    assert!(one(r#"<link rel="icon" type="image/svg+xml" href="/f.svg"><link rel="icon" href="data:image/png;base64,AAAA"><link rel="stylesheet" href="/s.css">"#).is_empty());
+    // с размером 32 раньше apple-touch
+    assert_eq!(one(r#"<link rel="apple-touch-icon" href="/a.png"><link rel="icon" sizes="32x32" href="/b.png">"#), ["http://app.example.com/b.png", "http://app.example.com/a.png"]);
+    // небезопасный адрес отбрасывается
+    assert!(one(r#"<link rel="icon" href="http://u@evil.example.com/f.png">"#).is_empty());
+    assert!(one("<html>без значка</html>").is_empty());
+}

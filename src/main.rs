@@ -14,6 +14,8 @@ mod config;
 mod files;
 mod agents;
 mod icon;
+#[cfg(test)]
+mod favicon;
 #[allow(dead_code)] // подсказки фильтров и список контекстов нужны только окну настроек
 mod kube;
 #[cfg(test)]
@@ -59,6 +61,8 @@ enum UserEvent {
     Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
     /// Уведомление из фонового потока.
     Note(String, String),
+    /// Процесс значка сайта закончил (файл мог появиться); `key` - "<машина>-<туннель>".
+    Favicon { key: String, gen: u64 },
     /// Итог проверки обновлений; `manual` - проверку попросили из меню.
     Update { manual: bool, res: Result<Option<update::Release>, String> },
     /// Закрыться: процесс обновления готов заменить файлы.
@@ -122,6 +126,10 @@ struct App {
     proxy_starting: std::collections::HashSet<String>,
     /// Порт прокси, с которым для машины последний раз запускали браузер: сменился - окно надо открыть заново.
     browser_port: HashMap<String, u16>,
+    /// Значки сайтов (16x16 RGBA из служебной папки) по ключу "<машина>-<туннель>"; нет значка - глобус.
+    favicons: HashMap<String, Vec<u8>>,
+    /// Сайты, значок которых сейчас скачивается.
+    favicon_busy: std::collections::HashSet<String>,
     /// Найденная новая версия; проверка идёт; скачивание и замена идут; когда проверять снова.
     update: Option<update::Release>,
     update_checking: bool,
@@ -210,6 +218,8 @@ impl App {
             socks: HashMap::new(),
             proxy_starting: Default::default(),
             browser_port: HashMap::new(),
+            favicons: HashMap::new(),
+            favicon_busy: Default::default(),
             update: None,
             update_checking: false,
             updating: false,
@@ -281,6 +291,7 @@ impl App {
         // прокси живёт, пока его машина не менялась
         self.socks.retain(|id, _| unchanged.contains(id));
         self.proxy_starting.clear();
+        self.favicon_busy.clear();
         self.browser_port.retain(|id, _| unchanged.contains(id));
         // желаемый порт прокси: из первого socks-туннеля машины; у прежних машин остаётся последний рабочий
         for m in self.cfg.machines.iter().filter(|m| !unchanged.contains(&m.id)) {
@@ -330,6 +341,66 @@ impl App {
             })
             .collect();
         self.timing = kept.iter().map(|k| k.and_then(|j| old_timing.get_mut(j).and_then(Option::take)).unwrap_or(Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false })).collect();
+        self.favicons.clear();
+        let keys: Vec<(String, String)> = self.cfg.machines.iter().flat_map(|m| m.tunnels.iter().filter(|t| t.socks).map(|t| (m.id.clone(), t.id.clone()))).collect();
+        for (m, t) in keys {
+            self.load_favicon(&m, &t);
+        }
+    }
+
+    /// Читает файл значка сайта: годится только ровно 16x16 RGBA (1024 байта), картинок значок не разбирает.
+    fn load_favicon(&mut self, machine: &str, tunnel: &str) {
+        let key = format!("{machine}-{tunnel}");
+        match std::fs::read(ssh::favicon_file(machine, tunnel)) {
+            Ok(px) if px.len() == 16 * 16 * 4 => self.favicons.insert(key, px),
+            _ => self.favicons.remove(&key),
+        };
+    }
+
+    /// Прокси машины работает: скачать значки её сайтов, которых нет или которым больше 3 суток.
+    /// Качает процесс окна настроек (`--favicon`), не дольше 30 с; ошибки молча оставляют глобус.
+    fn fetch_favicons(&mut self, i: usize, port: u16) {
+        let m = &self.cfg.machines[i];
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
+        let mut jobs = Vec::new();
+        for t in m.tunnels.iter().filter(|t| t.socks && !t.url.is_empty()) {
+            let (key, file) = (format!("{}-{}", m.id, t.id), ssh::favicon_file(&m.id, &t.id));
+            let fresh = std::fs::metadata(&file).and_then(|f| f.modified()).ok().and_then(|t| t.elapsed().ok()).map(|age| age < Duration::from_secs(3 * 86400)).unwrap_or(false);
+            if !fresh && self.favicon_busy.insert(key.clone()) {
+                jobs.push((key, t.url.clone(), file));
+            }
+        }
+        for (key, url, file) in jobs {
+            let (exe, proxy, gen) = (exe.clone(), self.proxy.clone(), self.gen);
+            std::thread::spawn(move || {
+                let mut cmd = Command::new(exe);
+                cmd.arg("--favicon").arg(port.to_string()).arg(url).arg(file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+                if let Ok(mut child) = ssh::quiet(&mut cmd).spawn() {
+                    let end = Instant::now() + Duration::from_secs(30);
+                    loop {
+                        match child.try_wait() {
+                            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(200)),
+                            Ok(Some(_)) => break,
+                            _ => {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break;
+                            }
+                        }
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::Favicon { key, gen });
+            });
+        }
+    }
+
+    fn on_favicon(&mut self, key: String) {
+        self.favicon_busy.remove(&key);
+        let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| t.socks && format!("{}-{}", m.id, t.id) == key).map(|t| (m.id.clone(), t.id.clone())));
+        if let Some((m, t)) = found {
+            self.load_favicon(&m, &t);
+            self.render();
+        }
     }
 
     /// Файл настроек изменился (сохранило окно настроек или правка в редакторе) - перечитать.
@@ -394,7 +465,14 @@ impl App {
         if !self.start_problem.is_empty() {
             items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
         }
-        let rebuilt = self.view.apply(&items);
+        // у каждого сайта через прокси есть картинка: свой значок или глобус
+        let mut pics = HashMap::new();
+        for (i, m) in self.cfg.machines.iter().enumerate() {
+            for t in m.tunnels.iter().filter(|t| t.socks) {
+                pics.insert(format!("m:{i}:tun:{}", t.id), self.favicons.get(&format!("{}-{}", m.id, t.id)).cloned().unwrap_or_else(|| icon::globe_rgba().to_vec()));
+            }
+        }
+        let rebuilt = self.view.apply(&items, pics);
         let (color, sign) = model::badge(&self.cfg, &self.states);
         let tip = if self.cfg.machines.is_empty() && self.cfg.clusters.is_empty() {
             tr!("{}: машины не заданы", "{}: no machines defined", config::APP)
@@ -1142,7 +1220,10 @@ impl App {
             return;
         }
         match self.proxy_port(&m.id.clone()) {
-            Some(port) => self.open_site(i, tid, port),
+            Some(port) => {
+                self.open_site(i, tid, port);
+                self.fetch_favicons(i, port);
+            }
             None => self.start_proxy(i, Some(tid.into())),
         }
     }
@@ -1165,8 +1246,11 @@ impl App {
         self.proxy_starting.remove(&machine);
         match res {
             Ok(port) => {
-                if let (Some(tid), Some(i)) = (open, self.cfg.machines.iter().position(|m| m.id == machine)) {
-                    self.open_site(i, &tid, port);
+                if let Some(i) = self.cfg.machines.iter().position(|m| m.id == machine) {
+                    if let Some(tid) = open {
+                        self.open_site(i, &tid, port);
+                    }
+                    self.fetch_favicons(i, port);
                 }
             }
             Err(e) => {
@@ -1588,6 +1672,7 @@ fn main() {
             Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
             Event::UserEvent(UserEvent::Proxy { machine, gen, open, res }) if gen == app.gen => app.on_proxy(machine, open, res),
+            Event::UserEvent(UserEvent::Favicon { key, gen }) if gen == app.gen => app.on_favicon(key),
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),
