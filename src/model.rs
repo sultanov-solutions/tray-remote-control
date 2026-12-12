@@ -551,8 +551,22 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
         items.push(Item::info("i:empty".into(), crate::lang::t("menu.no_machines_defined_open_settings").into()));
     }
     items.push(Item::sep("s:top".into()));
+    // сначала машины без группы, затем группы подменю в порядке первого появления в файле
+    let mut groups: Vec<&str> = Vec::new();
     for (i, m) in c.machines.iter().enumerate() {
-        items.push(machine_menu(i, m, &c.machines, &states[i], open_tunnels, starting));
+        if m.group.is_empty() {
+            items.push(machine_menu(i, m, &c.machines, &states[i], open_tunnels, starting));
+        } else if !groups.contains(&m.group.as_str()) {
+            groups.push(&m.group);
+        }
+    }
+    for (g, name) in groups.iter().enumerate() {
+        let inside: Vec<usize> = (0..c.machines.len()).filter(|&i| c.machines[i].group == *name).collect();
+        let sub = inside.iter().map(|&i| machine_menu(i, &c.machines[i], &c.machines, &states[i], open_tunnels, starting)).collect();
+        // точка группы - самая тревожная из её машин
+        let colors: Vec<Color> = inside.iter().map(|&i| machine_color(&states[i])).collect();
+        let dot = [Color::RED, Color::AMBER, Color::GREEN, Color::GRAY].into_iter().find(|x| colors.contains(x));
+        items.push(Item { id: format!("sub:g{g}"), text: name.to_string(), enabled: true, kind: Kind::Sub(sub), dot });
     }
     if !c.clusters.is_empty() && !c.machines.is_empty() {
         items.push(Item::sep("s:clusters".into()));

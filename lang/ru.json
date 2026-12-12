@@ -565,6 +565,8 @@
   "page.settings.full_path_to_the_browser": "Полный путь к браузеру. Пусто - первый найденный: Chrome, Edge, Brave, Firefox.",
   "page.settings.general": "Общие",
   "page.settings.get_from_the_machine": "Взять с машины",
+  "page.settings.group": "Группа",
+  "page.settings.group_hint": "Подменю в меню значка, где стоит машина; пусто - машина на верхнем уровне. Порядок и группу удобно менять перетаскиванием в списке слева.",
   "page.settings.hide_or_show_the_side": "Спрятать или показать боковую панель. Её ширину можно менять, потянув за правый край.",
   "page.settings.how_the_entry_is_named": "Как запись называется в меню значка. Пусто - показывается имя.",
   "page.settings.https_on_the_other_side": "На той стороне HTTPS",

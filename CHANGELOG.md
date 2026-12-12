@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.7.0] - 2026-12-13
 
-Copy names and ssh connections from the menu; one ssh login per machine instead of one per poll.
+Machine groups and manual order, copy names and ssh connections from the menu; one ssh login per machine instead of one per poll.
 
 ### Added
 - The first item of a machine, container or pod submenu is its name (📋): a click copies it. For a
@@ -16,6 +16,9 @@ Copy names and ssh connections from the menu; one ssh login per machine instead 
 - *Copy connection (ssh)* in a machine's submenu: copies a plain `ssh` command for your own terminal
   or tools - port, key (`-i`) and the jump machine included (`-J`, or `-o ProxyCommand=...` when the
   jump machine has its own key).
+- Machine groups: `"group": "Home"` puts a machine into the *Home* submenu of the tray menu (its dot
+  shows the worst state inside). In the settings window machines are dragged to change their order
+  and group; the menu follows the order of the file.
 
 ### Changed
 - Polls of a machine go through one ssh connection that stays open, instead of a new login every

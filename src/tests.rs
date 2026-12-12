@@ -1475,3 +1475,25 @@ fn poll_session_is_reused_and_reopened() {
     assert_eq!(d.code, -1);
     assert!(slot.lock().unwrap().is_none());
 }
+
+#[test]
+fn machines_in_groups() {
+    let c = Config::from_text(r#"{ "local": false, "machines": {
+        "a": { "host": "10.0.0.1", "user": "u", "group": "Home" },
+        "b": { "host": "10.0.0.2", "user": "u" },
+        "c": { "host": "10.0.0.3", "user": "u", "group": " Work\t" },
+        "d": { "host": "10.0.0.4", "user": "u", "group": "Home" } } }"#);
+    assert!(c.problems.is_empty(), "{:?}", c.problems);
+    let mut states: Vec<MState> = (0..4).map(|_| MState::default()).collect();
+    states[3].error = "down".into();
+    let items = model::build(&c, &states, &[], &[], false);
+    let top: Vec<&str> = items.iter().map(|i| i.id.as_str()).filter(|id| id.starts_with("sub:")).collect();
+    // без группы - сверху; группы - в порядке первого появления; номера машин прежние
+    assert_eq!(top, ["sub:1", "sub:g0", "sub:g1"]);
+    let home = items.iter().find(|i| i.id == "sub:g0").unwrap();
+    assert_eq!(home.text, "Home");
+    let crate::model::Kind::Sub(inside) = &home.kind else { panic!() };
+    assert_eq!(inside.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["sub:0", "sub:3"]);
+    assert!(home.dot == Some(crate::icon::Color::RED), "a machine in the group is down");
+    assert_eq!(items.iter().find(|i| i.id == "sub:g1").unwrap().text, "Work");
+}

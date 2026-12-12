@@ -68,6 +68,7 @@ one, so keep all names unique.
 | `host` | IPv4 address or DNS name | Required (except `local`). Letters, digits, `.`, `-`; IPv6 literals are not accepted. If the machine is reached through `jump`, the address as **that** machine sees it. |
 | `user` | login | Required (except `local`). Letters, digits, `._-`, may start with `_`, up to 32. |
 | `label` | text | Menu title; default = name. |
+| `group` | text, up to 40 characters | Submenu the machine is shown in; machines without a group stay at the top level. Machines appear in file order. |
 | `port` | number | SSH port, default 22. |
 | `identity` | key name from `keys`, or a path | Empty: ssh picks keys itself. The key must log in without prompts; a passphrase-protected key must be in `ssh-agent`. Password login is not supported. |
 | `jump` | machine name | Connect through that machine (ProxyCommand `ssh -W`). The jump machine must itself be direct (no `jump`) and not `local`. One level only. |

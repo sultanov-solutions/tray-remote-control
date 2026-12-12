@@ -99,6 +99,8 @@ pub struct Tunnel {
 pub struct Machine {
     pub id: String,
     pub label: String,
+    /// Группа в меню (подменю с этим названием); пусто - машина на верхнем уровне.
+    pub group: String,
     pub host: String,
     pub port: u16,
     pub user: String,
@@ -721,6 +723,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
     let mut m = Machine {
         id: id.into(),
         label: id.into(),
+        group: String::new(),
         host: String::new(),
         port: 22,
         user: String::new(),
@@ -742,6 +745,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                     m.label = clean(&s, 40);
                 }
             }
+            "group" => m.group = clean(&s, 40),
             "host" if safe_host(&s) => m.host = s,
             "host" => problems.push(tr!("config.preinvalid_host", pre = pre)),
             "port" => match port_of(v) {

@@ -565,6 +565,8 @@
   "page.settings.full_path_to_the_browser": "Full path to the browser. Empty - the first one found: Chrome, Edge, Brave, Firefox.",
   "page.settings.general": "General",
   "page.settings.get_from_the_machine": "Get from the machine",
+  "page.settings.group": "Group",
+  "page.settings.group_hint": "The submenu of the tray menu the machine is in; empty - the machine is at the top level. Drag machines in the list on the left to change their order and group.",
   "page.settings.hide_or_show_the_side": "Hide or show the side panel. Drag its right edge to change the width.",
   "page.settings.how_the_entry_is_named": "How the entry is named in the tray menu. Empty - the name is shown.",
   "page.settings.https_on_the_other_side": "HTTPS on the other side",

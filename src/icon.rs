@@ -3,7 +3,7 @@
 
 use tray_icon::Icon;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Color(pub u8, pub u8, pub u8);
 
 impl Color {

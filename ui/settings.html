@@ -28,6 +28,8 @@
   .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .tag { color: var(--faint); font-size: 11px; margin-left: 8px; }
+  .group { margin: 10px 16px 2px 24px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; }
+  .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   .chev { width: 20px; height: 32px; margin: 0 2px 0 -6px; display: flex; align-items: center; justify-content: center; flex: none; }
   .adds { margin: 0 10px 4px 42px; min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--faint); }
   .adds span { cursor: pointer; white-space: nowrap; } .adds span:hover { color: var(--ink); }
@@ -157,6 +159,7 @@ let root = {};
 let mcpOn = false;          // общий выключатель доступа агентов: хранится не в настройках
 let sel = { kind: "general" };          // что выбрано: kind, name, machine (имя машины для службы и туннеля)
 const open = new Set();                 // раскрытые машины
+let dragging = null;                    // имя машины, которую тащат в списке
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
 const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
@@ -218,7 +221,15 @@ function renderSide() {
     row.append(el("span", { className: "name", textContent: text }));
     if (tag) row.append(el("span", { className: "tag", textContent: tag }));
     row.onclick = () => { if (target.kind === "machine") open.add(target.name); select(target); };
-    side.append(row);
+    side.append(row); return row;
+  };
+  // перетаскивание машин: место в списке и группа; resolve(после середины?) -> { group, before }
+  const zone = (node, resolve) => {
+    const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
+    const clear = () => node.classList.remove("drop-before", "drop-after");
+    node.ondragover = e => { if (!dragging) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
+    node.ondragleave = clear;
+    node.ondrop = e => { e.preventDefault(); clear(); if (!dragging) return; const t = resolve(half(e)); moveMachine(dragging, t.group, t.before); dragging = null; renderSide(); };
   };
   const section = (text, add, tip) => {
     const b = el("button", { className: "plus", title: tip }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = add;
@@ -230,13 +241,15 @@ function renderSide() {
   section(tx("page.settings.kubernetes_clusters"), addCluster, tx("page.settings.add_cluster"));
   for (const [name, k] of Object.entries(obj(root, "clusters"))) if (typeof k === "object" && k !== null) item(titleOf(name, k), "", "", { kind: "cluster", name });
   section(tx("page.settings.machines"), addMachine, tx("page.settings.add_machine"));
-  const lk = localKey(), machines = obj(root, "machines");
-  const list = [[lk || LOCAL_V, lk ? machines[lk] : {}]].concat(Object.entries(machines).filter(([k]) => k !== lk));
-  for (const [name, m] of list) {
-    if (typeof m !== "object" || m === null) continue;
-    const isOpen = open.has(name), mine = name === (lk || LOCAL_V);
-    item(mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), "", mine && root.local === false ? "dim" : "", { kind: "machine", name }, isOpen);
-    if (!isOpen) continue;
+  zone(side.lastChild, () => ({ group: "", before: sideOrder().find(k => k !== localKey() && !groupOf(k)) || null }));
+  const machines = obj(root, "machines"), lk = localKey();
+  const machineRow = (name, place) => {
+    const m = name === LOCAL_V ? {} : machines[name], mine = name === (lk || LOCAL_V);
+    const isOpen = open.has(name);
+    const row = item(mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), "", mine && root.local === false ? "dim" : "", { kind: "machine", name }, isOpen);
+    if (!mine) { row.draggable = true; row.ondragstart = e => { dragging = name; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); }; row.ondragend = () => { dragging = null; }; }
+    zone(row, place);
+    if (!isOpen) return;
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
       item(titleOf(sid, m.services[sid]), tx("page.settings.service"), "child", { kind: "service", name: sid, machine: name });
@@ -252,7 +265,42 @@ function renderSide() {
     a1.onclick = () => addChild(mine ? ensureLocal() : name, "services", "service", tx("page.settings.new_service"));
     a2.onclick = () => addChild(name, "tunnels", "tunnel", tx("page.settings.new_tunnel"));
     side.append(el("div", { className: "adds" }, a1, mine ? null : a2, a3));
-  }
+  };
+  const order = sideOrder(), shown = lk ? order : [LOCAL_V].concat(order);
+  let last = null;
+  shown.forEach((name, n) => {
+    const g = name === LOCAL_V ? "" : groupOf(name), next = shown.slice(n + 1).find(k => k === LOCAL_V || groupOf(k) === g);
+    if (g && g !== last) {
+      const h = el("div", { className: "group", textContent: g });
+      side.append(h);
+      zone(h, () => ({ group: g, before: name }));
+    }
+    last = g;
+    machineRow(name, after => ({ group: g, before: after ? next || null : name }));
+  });
+}
+/** Группа машины из файла (пусто - без группы). */
+const groupOf = k => { const m = root.machines && root.machines[k]; return m && typeof m === "object" ? str(m.group).trim() : ""; };
+/** Порядок машин, как в меню: сначала без группы, затем группы по первому появлению. */
+function sideOrder() {
+  const keys = Object.keys(obj(root, "machines")).filter(k => typeof root.machines[k] === "object" && root.machines[k] !== null);
+  const groups = [...new Set(keys.map(groupOf).filter(Boolean))];
+  return keys.filter(k => !groupOf(k)).concat(...groups.map(g => keys.filter(k => groupOf(k) === g)));
+}
+/** Ставит машину в группу перед `before` (null - в конец группы) и пишет машины в файл в порядке меню. */
+function moveMachine(key, group, before) {
+  const machines = root.machines;
+  if (key === before || !machines[key]) return;
+  set(machines[key], "group", group);
+  const order = sideOrder().filter(k => k !== key);
+  let at = before == null ? -1 : order.indexOf(before);
+  if (at < 0) { const same = order.filter(k => groupOf(k) === group); at = same.length ? order.indexOf(same[same.length - 1]) + 1 : group ? order.length : 0; }
+  if (at === 0 && order[0] === localKey()) at = 1;     // «Этот компьютер» остаётся первым
+  order.splice(at, 0, key);
+  const all = Object.entries(machines);
+  for (const k of Object.keys(machines)) delete machines[k];
+  for (const k of order) machines[k] = all.find(([x]) => x === k)[1];
+  for (const [k, v] of all) if (!(k in machines)) machines[k] = v;
 }
 function select(target) { sel = target; renderSide(); renderForm(); }
 
@@ -359,6 +407,9 @@ function renderForm() {
     head(here ? tx("page.settings.this_computer") : titleOf(sel.name, d), here ? tx("page.settings.machine_fixed_entry") : tx("page.settings.machine"), !here);
     if (!here) rowName(machines, tx("page.settings.a_short_identifier_in_latin"));
     rowLabel(d);
+    form.append(el("datalist", { id: "dl-groups" }, ...[...new Set(Object.keys(machines).map(groupOf).filter(Boolean))].map(g => el("option", { value: g }))));
+    const gi = rowText(tx("page.settings.group"), () => str(d.group), v => set(d, "group", v), tx("page.settings.group_hint"));
+    gi.setAttribute("list", "dl-groups"); gi.addEventListener("change", renderSide);
     if (here) {
       cell(null, check(tx("page.settings.show_in_the_menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; renderSide(); }),
         tx("page.settings.this_computer_is_in_the"), true);
@@ -623,7 +674,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
 const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "keys", "machines", "clusters"];
-const NODE_ORDER = ["label", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
