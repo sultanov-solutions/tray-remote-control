@@ -117,14 +117,14 @@ impl Term {
     /// сессия закончится, `out` получит пустой кусок.
     pub fn start(remote: &crate::files::Remote, dir: &str, token: &str, cols: u16, rows: u16, notify: impl Fn() + Send + 'static) -> Result<Term, String> {
         if !crate::files::path_ok(dir) && dir != "~" {
-            return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+            return Err(crate::lang::t("term.invalid_path").into());
         }
         let cmd = match &remote.pod {
             Some(p) => {
                 // под: kubectl exec -it, внутри - тот же запуск оболочки, аргументы без кавычек
                 let port = p.port(&remote.ssh_cfg)?;
                 if !crate::kube::kubectl().is_file() {
-                    return Err(tr!("kubectl не найден рядом с программой: {}", "kubectl was not found next to the program: {}", crate::kube::kubectl().display()));
+                    return Err(tr!("term.kubectl_was_not_found_next", v1 = crate::kube::kubectl().display()));
                 }
                 let dir = if dir == "~" || dir.contains('\\') { "" } else { dir };
                 let token: String = token.chars().filter(|c| c.is_ascii_alphanumeric()).collect();

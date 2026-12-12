@@ -78,7 +78,7 @@ pub fn command(c: &Cluster, port: Option<u16>, args: &[String]) -> Command {
 /// Выполняет kubectl и ждёт не дольше `timeout`.
 pub fn run(c: &Cluster, port: Option<u16>, args: &[String], timeout: Duration) -> Output {
     if !kubectl().is_file() {
-        return Output { code: -1, out: String::new(), err: tr!("kubectl не найден рядом с программой: {}", "kubectl was not found next to the program: {}", kubectl().display()) };
+        return Output { code: -1, out: String::new(), err: tr!("kube.kubectl_was_not_found_next", v1 = kubectl().display()) };
     }
     ssh::run_limited(command(c, port, args), timeout, MAX_ANSWER)
 }
@@ -96,23 +96,23 @@ pub fn explain(err: &str) -> String {
     if has(&["kubectl was not found", "kubectl не найден"]) {
         ssh::first_line(err)
     } else if has(&["socks connect", "proxyconnect", "socks5"]) {
-        crate::lang::t("не удалось пройти к кластеру через машину: она не достаёт до сервера API", "could not reach the cluster through the machine: it cannot reach the API server").into()
+        crate::lang::t("kube.could_not_reach_the_cluster").into()
     } else if has(&["unauthorized", "must be logged in", "provide credentials"]) {
-        crate::lang::t("кластер не принял учётные данные из kubeconfig (токен истёк или отозван?)", "the cluster did not accept the credentials from kubeconfig (has the token expired or been revoked?)").into()
+        crate::lang::t("kube.the_cluster_did_not_accept").into()
     } else if has(&["forbidden"]) {
-        tr!("нет прав: {}", "access denied: {}", short(err))
+        tr!("kube.access_denied_v1", v1 = short(err))
     } else if has(&["context was not found", "does not exist", "no context exists"]) {
-        crate::lang::t("в kubeconfig нет такого контекста", "there is no such context in kubeconfig").into()
+        crate::lang::t("kube.there_is_no_such_context").into()
     } else if has(&["error loading config file", "unable to read", "cannot find the file", "no such file"]) {
-        crate::lang::t("файл kubeconfig не читается", "the kubeconfig file cannot be read").into()
+        crate::lang::t("kube.the_kubeconfig_file_cannot_be").into()
     } else if has(&["x509", "certificate"]) {
-        crate::lang::t("сертификат сервера API не прошёл проверку", "the API server certificate did not pass the check").into()
+        crate::lang::t("kube.the_api_server_certificate_did").into()
     } else if has(&["no such host", "server misbehaving"]) {
-        crate::lang::t("адрес сервера API не найден - сеть (VPN) включена?", "the API server address was not found - is the network (VPN) on?").into()
+        crate::lang::t("kube.the_api_server_address_was").into()
     } else if has(&["connection refused"]) {
-        crate::lang::t("сервер API не принимает соединения", "the API server refuses connections").into()
+        crate::lang::t("kube.the_api_server_refuses_connections").into()
     } else if has(&["i/o timeout", "deadline exceeded", "client.timeout", "tls handshake timeout", "no response within", "нет ответа", "network is unreachable", "no route to host"]) {
-        crate::lang::t("сервер API не отвечает - сеть (VPN) включена?", "the API server is not answering - is the network (VPN) on?").into()
+        crate::lang::t("kube.the_api_server_is_not").into()
     } else {
         short(err)
     }
@@ -360,10 +360,10 @@ fn family(p: &Value, name: &str) -> String {
 /// Разбирает ответ `kubectl get pods -o json`. Поды с непригодными именами пропускаются.
 pub fn parse_pods(text: &str) -> Result<Vec<Pod>, String> {
     if text.len() > MAX_ANSWER {
-        return Err(crate::lang::t("ответ кластера слишком большой", "the cluster answer is too large").into());
+        return Err(crate::lang::t("kube.the_cluster_answer_is_too").into());
     }
-    let v: Value = serde_json::from_str(text).map_err(|_| crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").to_string())?;
-    let items = v["items"].as_array().ok_or_else(|| crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").to_string())?;
+    let v: Value = serde_json::from_str(text).map_err(|_| crate::lang::t("kube.unexpected_answer_from_the_cluster").to_string())?;
+    let items = v["items"].as_array().ok_or_else(|| crate::lang::t("kube.unexpected_answer_from_the_cluster").to_string())?;
     let mut pods: Vec<Pod> = items.iter().take(MAX_PODS).filter_map(pod_from).collect();
     pods.sort_by(|a, b| a.ns.cmp(&b.ns).then_with(|| a.name.cmp(&b.name)));
     Ok(pods)
@@ -378,13 +378,13 @@ pub const POD_FIELDS: &str = r#"jsonpath={range .items[*]}{.metadata.namespace}{
 /// теми же полями, что в полном ответе, и дальше работает тот же разбор.
 pub fn parse_compact(text: &str) -> Result<Vec<Pod>, String> {
     if text.len() > MAX_ANSWER {
-        return Err(crate::lang::t("ответ кластера слишком большой", "the cluster answer is too large").into());
+        return Err(crate::lang::t("kube.the_cluster_answer_is_too").into());
     }
     let mut pods = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()).take(MAX_PODS) {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() != 15 {
-            return Err(crate::lang::t("непонятный ответ кластера", "unexpected answer from the cluster").into());
+            return Err(crate::lang::t("kube.unexpected_answer_from_the_cluster").into());
         }
         let list = |s: &str| -> Value { if s.trim().is_empty() { Value::Array(Vec::new()) } else { serde_json::from_str(s).unwrap_or(Value::Array(Vec::new())) } };
         let mut meta = serde_json::Map::new();
@@ -480,7 +480,7 @@ pub fn poll(c: &Cluster, port: Option<u16>) -> Result<Answer, String> {
     let mut answer = Answer::default();
     match &c.only {
         None => {
-            answer.pods = ask(None).map_err(|(denied, e)| if denied { tr!("{e} - выберите пространства имён в настройках кластера", "{e} - choose the namespaces in the cluster settings") } else { e })?;
+            answer.pods = ask(None).map_err(|(denied, e)| if denied { tr!("kube.e_choose_the_namespaces_in", e = e) } else { e })?;
         }
         Some(list) => {
             for (ns, _) in list {
@@ -497,7 +497,7 @@ pub fn poll(c: &Cluster, port: Option<u16>) -> Result<Answer, String> {
         }
     }
     if answer.pods.len() >= MAX_PODS {
-        answer.warnings.push(tr!("в ответе больше {MAX_PODS} подов - показаны не все, выберите пространства имён", "more than {MAX_PODS} pods in the answer - not all are shown, choose the namespaces"));
+        answer.warnings.push(tr!("kube.more_than_max_pods_pods", MAX_PODS = MAX_PODS));
     }
     answer.pods.retain(|p| wanted(c, p));
     Ok(answer)
@@ -582,7 +582,7 @@ fn socks_ready(port: u16) -> bool {
 impl Socks {
     /// Поднимает прокси через машину `alias` из файла настроек ssh `ssh_cfg`.
     pub fn start(ssh_cfg: &Path, alias: &str) -> Result<Socks, String> {
-        let port = pick_port(alias).map_err(|e| tr!("нет свободного порта: {e}", "no free port: {e}"))?;
+        let port = pick_port(alias).map_err(|e| tr!("kube.no_free_port_e", e = e))?;
         let forward = format!("127.0.0.1:{port}");
         let mut cmd = Command::new(ssh::exe());
         cmd.args(["-F", &ssh_cfg.display().to_string(), "-N", "-T", "-D", &forward])
@@ -590,7 +590,7 @@ impl Socks {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        let mut child = ssh::quiet(&mut cmd).spawn().map_err(|e| tr!("не удалось запустить ssh: {e}", "could not start ssh: {e}"))?;
+        let mut child = ssh::quiet(&mut cmd).spawn().map_err(|e| tr!("kube.could_not_start_ssh_e", e = e))?;
         crate::platform::tie_to_us(&child);
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
@@ -599,7 +599,7 @@ impl Socks {
                 if let Some(mut pipe) = child.stderr.take() {
                     let _ = pipe.read_to_string(&mut err);
                 }
-                return Err(tr!("вход на машину не удался: {}", "could not log in to the machine: {}", ssh::explain(&err)));
+                return Err(tr!("kube.could_not_log_in_to", v1 = ssh::explain(&err)));
             }
             if socks_ready(port) && matches!(child.try_wait(), Ok(None)) {
                 // дальше сообщения ssh только вычитываются: иначе он встанет на полном канале
@@ -615,7 +615,7 @@ impl Socks {
         }
         let _ = child.kill();
         let _ = child.wait();
-        Err(crate::lang::t("машина не ответила за 20 секунд", "the machine did not answer within 20 seconds").into())
+        Err(crate::lang::t("kube.the_machine_did_not_answer").into())
     }
 
     /// Прокси ещё работает.

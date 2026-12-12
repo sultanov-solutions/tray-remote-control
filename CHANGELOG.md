@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   (`SultanovSolutions.TrayRemoteControl`); each release sends the new version to winget by itself.
 
 ### Changed
+- All texts moved from the code into `lang/ru.json` and `lang/en.json` (built in and shipped in the
+  `lang` folder next to the program); edit them without a rebuild and *Reload settings*, or add a
+  language with a new `lang/<code>.json`. Updates replace the `lang` folder.
+- The *Connect a device* QR code uses error correction level L and is drawn in whole device pixels,
+  so a phone reads it from a monitor more easily; the window is larger.
 - The tray menu has one *Settings* submenu: *Configuration…* (was *Settings…*), *Connect a device…*,
   *Agent access (MCP)*, *Agent log…*, edit file, *Reload settings*, *Start with the system*.
 

@@ -11,7 +11,7 @@
   h1 { margin: 0 0 14px; font-size: 21px; font-weight: normal; }
   #qrbox { background: #fff; border-radius: 10px; padding: 0; line-height: 0; }
   #qrbox.off canvas { opacity: .12; }
-  canvas { width: 300px; height: 300px; image-rendering: pixelated; }
+  canvas { width: 300px; height: 300px; image-rendering: pixelated; display: block; }
   #qrbox.hide { display: none; }
   #code { margin: 18px 0 4px; font: bold 34px "DejaVu Sans Mono", Consolas, monospace; letter-spacing: 3px; user-select: text; }
   #code.off { color: var(--faint); text-decoration: line-through; }
@@ -47,7 +47,9 @@
 const pending = new Map();
 let nextId = 1;
 window.__reply = (id, value) => { const f = pending.get(id); pending.delete(id); if (f) f(value); };
-let LANG = "ru"; const tx = (ru, en) => LANG === "en" ? en : ru;
+let LANG = "ru", TEXTS = window.TRC_TEXTS || {};
+const tx = key => TEXTS[key] !== undefined ? TEXTS[key] : key;
+const tf = (key, vars) => tx(key).replace(/\{\{|\}\}|\{(\w+)\}/g, (m, n) => n === undefined ? m[0] : n in vars ? vars[n] : m);
 const $ = id => document.getElementById(id);
 function call(cmd, args) {
   if (!window.ipc) return Promise.resolve(mock(cmd, args));
@@ -66,20 +68,28 @@ const SIZE = 29;
 const MODULES = "1111111010000000011000111111110000010011100001101101000001101110100101110111111010111011011101010111011101100101110110111010111001101000001011101100000101011011100010010000011111111010101010101010111111100000000111100100100100000000100010111000111101101111110011000010010111000011010101111110100011011111110110000001011100110011010010111110010000001010011000111100010101000000010011100010111111000001111000011100101111100110001001001010010100101011011010000101101000000111010011101101010001000100110000100100110100011101100000001111000111011010010100100111000000101011110100101011110100100101010001001111100100000000010000111101110001101011111110110100011101101010001100000100100101101101000110101011101011000110010111111100010111010001111011110010101101101110100111001101101100010111000001001010011010011100101111111110100011010110111101010";
 
 let until = 0, timer = 0;
+let shown = null;
+// модуль - целое число физических пикселей: так код чёткий, без размытия и муара
 function draw(size, modules) {
-  const c = $("qr"), quiet = 4, n = size + quiet * 2;
-  const scale = Math.max(1, Math.floor(600 / n));
+  shown = [size, modules];
+  const c = $("qr"), quiet = 4, n = size + quiet * 2, dpr = window.devicePixelRatio || 1;
+  const avail = Math.min(innerWidth - 56, Math.max(200, innerHeight - 400)) * dpr;
+  const scale = Math.max(1, Math.floor(avail / n));
   c.width = c.height = n * scale;
+  c.style.width = c.style.height = c.width / dpr + "px";
   const g = c.getContext("2d");
   g.imageSmoothingEnabled = false;
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = "#000";
   for (let i = 0; i < modules.length; i++) if (modules[i] === "1") g.fillRect((quiet + i % size) * scale, (quiet + Math.floor(i / size)) * scale, scale, scale);
 }
+const redraw = () => { if (shown) draw(shown[0], shown[1]); };
+addEventListener("resize", redraw);
+(function watchDpr() { matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)").addEventListener("change", () => { redraw(); watchDpr(); }, { once: true }); })();
 function tick() {
   const left = Math.max(0, Math.round((until - Date.now()) / 1000));
   const off = left === 0;
-  $("timer").textContent = off ? tx("Код больше не действует", "The code has expired") : tx("Действует 15 минут · осталось ", "Valid for 15 minutes · left ") + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  $("timer").textContent = off ? tx("page.pair.the_code_has_expired") : tf("page.pair.valid_for_15_minutes_left", { time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") });
   $("timer").classList.toggle("off", off);
   $("qrbox").classList.toggle("off", off);
   $("code").classList.toggle("off", off);
@@ -88,19 +98,21 @@ function tick() {
 }
 function texts() {
   document.documentElement.lang = LANG;
-  document.title = "Tray Remote Control - " + tx("телефон", "phone");
-  $("title").textContent = tx("Подключить устройство", "Connect a device");
-  $("how").textContent = tx("Телефон: TRC → Настройки → Импорт с компьютера. Берутся сохранённые настройки.", "Phone: TRC → Settings → Import from computer. Saved settings are used.");
-  $("save").textContent = tx("Сохранить в файл", "Save to file");
-  $("new").textContent = tx("Новый код", "New code");
-  $("close").textContent = tx("Закрыть", "Close");
+  document.title = "Tray Remote Control - " + tx("page.pair.phone");
+  $("title").textContent = tx("page.pair.connect_a_device");
+  $("how").textContent = tx("page.pair.phone_trc_settings_import_from");
+  $("save").textContent = tx("page.pair.save_to_file");
+  $("new").textContent = tx("page.pair.new_code");
+  $("close").textContent = tx("page.pair.close");
 }
+let inited = false;
 async function make() {
   clearInterval(timer);
+  if (!inited) { const i = await call("init"); LANG = i.lang || LANG; TEXTS = i.texts || TEXTS; texts(); inited = true; }
   $("err").hidden = $("big").hidden = true;
-  $("what").textContent = tx("Готовлю…", "Preparing…");
+  $("what").textContent = tx("page.pair.preparing");
   const r = await call("new");
-  if (r.lang) { LANG = r.lang === "en" ? "en" : "ru"; texts(); }
+  if (r.lang) { LANG = r.lang; TEXTS = r.texts || TEXTS; texts(); }
   if (r.error) {
     $("err").textContent = r.error; $("err").hidden = false;
     $("qrbox").classList.add("hide"); $("code").textContent = ""; $("timer").textContent = ""; $("what").textContent = ""; $("save").hidden = true;
@@ -110,13 +122,13 @@ async function make() {
   $("save").hidden = false;
   $("qrbox").classList.toggle("hide", !!r.toolong);
   if (r.toolong) {
-    $("big").textContent = tx("Слишком много настроек для одного QR-кода", "Too many settings for one QR code"); $("big").hidden = false;
-    $("how").textContent = tx("Сохраните файл и импортируйте его на телефоне; код нужен тот же.", "Save the file and import it on the phone; the same code is needed.");
+    $("big").textContent = tx("page.pair.too_many_settings_for_one"); $("big").hidden = false;
+    $("how").textContent = tx("page.pair.save_the_file_and_import");
   } else {
     texts();
     draw(r.size, r.modules);
   }
-  $("what").textContent = tx("В QR: машин ", "In the QR: machines ") + r.machines + tx(", ключей хостов ", ", host keys ") + r.keys + tx(" (хостов ", " (hosts ") + r.hosts + ").";
+  $("what").textContent = tf("page.pair.in_the_qr_machines", { machines: r.machines, keys: r.keys, hosts: r.hosts });
   until = Date.now() + 15 * 60 * 1000;
   tick(); timer = setInterval(tick, 1000);
 }

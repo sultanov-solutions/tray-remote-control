@@ -240,7 +240,7 @@ impl App {
         if let Ok(state) = std::fs::read_to_string(update::state_file()) {
             let _ = std::fs::remove_file(update::state_file());
             if let Some(why) = state.trim().strip_prefix("error: ") {
-                notify(crate::lang::t("Обновление не удалось", "The update failed"), why);
+                notify(crate::lang::t("app.the_update_failed"), why);
             }
         }
         app
@@ -258,11 +258,12 @@ impl App {
     fn load_from(&mut self, create: bool) {
         // отметка - до чтения: запись, пришедшая во время чтения, будет замечена в следующий раз
         self.cfg_stamp = stamp(&self.cfg_file);
+        crate::lang::load_dir(&platform::lang_dir());
         let fresh = Config::load(&self.cfg_file, create);
         // файл с ошибкой (или дописываемый прямо сейчас) не должен сбрасывать машины и туннели:
         // остаётся прежнее, а в меню видно, что не так с файлом
         if fresh.unreadable && (!self.cfg.machines.is_empty() || !self.cfg.clusters.is_empty()) {
-            self.start_problem = tr!("файл настроек не применён: {}", "the settings file was not applied: {}", fresh.problems.join("; "));
+            self.start_problem = tr!("app.the_settings_file_was_not", v1 = fresh.problems.join("; "));
             return;
         }
         self.gen += 1;
@@ -329,7 +330,7 @@ impl App {
                 self.ssh_cfg = f;
                 String::new()
             }
-            Err(e) => tr!("не удалось записать настройки ssh: {e}", "could not write the ssh settings: {e}"),
+            Err(e) => tr!("app.could_not_write_the_ssh", e = e),
         };
         let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
         self.states = kept
@@ -428,7 +429,7 @@ impl App {
         let window = self.settings_open.load(Ordering::SeqCst) || self.settings_closed.lock().map(|t| t.map(|t| t.elapsed() < Duration::from_secs(15)).unwrap_or(false)).unwrap_or(false);
         if !window && self.notified.map(|t| t.elapsed() > Duration::from_secs(60)).unwrap_or(true) {
             self.notified = Some(Instant::now());
-            notify(config::APP, crate::lang::t("Настройки перечитаны", "Settings reloaded"));
+            notify(config::APP, crate::lang::t("app.settings_reloaded"));
         }
     }
 
@@ -457,26 +458,26 @@ impl App {
         // «Помощь» перед «Выход»: обновление, GitHub, о программе, журнал изменений
         if let Some(at) = items.iter().position(|it| it.id == "quit") {
             let (id, text, enabled) = if self.updating {
-                ("update-wait", crate::lang::t("Обновление скачивается…", "Downloading the update…").to_string(), false)
+                ("update-wait", crate::lang::t("app.downloading_the_update").to_string(), false)
             } else if let Some(r) = &self.update {
-                ("update", tr!("Обновить до {}…", "Update to {}…", r.version), true)
+                ("update", tr!("app.update_to_version", version = r.version), true)
             } else if self.update_checking {
-                ("update-check", crate::lang::t("Проверяю обновления…", "Checking for updates…").to_string(), false)
+                ("update-check", crate::lang::t("app.checking_for_updates").to_string(), false)
             } else if self.cfg.nightly {
                 // на ночных сборках видно, какая стоит: по ней и сверяется проверка
-                ("update-check", tr!("Проверить ночную сборку ({})", "Check the nightly build ({})", update::current_full()), true)
+                ("update-check", tr!("app.check_the_nightly_build_v1", v1 = update::current_full()), true)
             } else {
-                ("update-check", crate::lang::t("Проверить обновления", "Check for updates").to_string(), true)
+                ("update-check", crate::lang::t("app.check_for_updates").to_string(), true)
             };
             let found = self.update.is_some();
             let help = vec![
                 model::Item { id: id.into(), text, enabled, kind: model::Kind::Action, dot: if found { Some(icon::Color::GREEN) } else { None } },
-                model::Item { id: "help-changelog".into(), text: crate::lang::t("Журнал изменений", "Changelog").into(), enabled: true, kind: model::Kind::Action, dot: None },
-                model::Item { id: "help-github".into(), text: crate::lang::t("Перейти на GitHub", "Open GitHub").into(), enabled: true, kind: model::Kind::Action, dot: None },
-                model::Item { id: "help-about".into(), text: crate::lang::t("О программе", "About").into(), enabled: true, kind: model::Kind::Action, dot: None },
+                model::Item { id: "help-changelog".into(), text: crate::lang::t("app.changelog").into(), enabled: true, kind: model::Kind::Action, dot: None },
+                model::Item { id: "help-github".into(), text: crate::lang::t("app.open_github").into(), enabled: true, kind: model::Kind::Action, dot: None },
+                model::Item { id: "help-about".into(), text: crate::lang::t("app.about").into(), enabled: true, kind: model::Kind::Action, dot: None },
             ];
             // найденное обновление видно, не открывая подменю
-            let title = if found { crate::lang::t("Помощь · есть обновление", "Help · update available") } else { crate::lang::t("Помощь", "Help") };
+            let title = if found { crate::lang::t("app.help_update_available") } else { crate::lang::t("app.help") };
             items.insert(at, model::Item { id: "help".into(), text: title.into(), enabled: true, kind: model::Kind::Sub(help), dot: if found { Some(icon::Color::GREEN) } else { None } });
         }
         if !self.start_problem.is_empty() {
@@ -492,9 +493,9 @@ impl App {
         let rebuilt = self.view.apply(&items, pics);
         let (color, sign) = model::badge(&self.cfg, &self.states);
         let tip = if self.cfg.machines.is_empty() && self.cfg.clusters.is_empty() {
-            tr!("{}: машины не заданы", "{}: no machines defined", config::APP)
+            tr!("app.v1_no_machines_defined", v1 = config::APP)
         } else if self.states.iter().any(|s| !s.answered) {
-            tr!("{}: проверка…", "{}: checking…", config::APP)
+            tr!("app.v1_checking", v1 = config::APP)
         } else {
             model::summary(&self.cfg, &self.states)
         };
@@ -571,19 +572,19 @@ impl App {
         match res {
             Ok(Some(r)) => {
                 if manual {
-                    notify(config::APP, &tr!("Есть версия {}: пункт «Обновить до {}…» в меню", "Version {} is available: \"Update to {}…\" in the menu", r.version, r.version));
+                    notify(config::APP, &tr!("app.version_version_is_available_update", version = r.version, version2 = r.version));
                 }
                 self.update = Some(r);
             }
             Ok(None) => {
                 self.update = None;
                 if manual {
-                    notify(config::APP, &tr!("Установлена последняя версия ({})", "You have the latest version ({})", update::current_full()));
+                    notify(config::APP, &tr!("app.you_have_the_latest_version", v1 = update::current_full()));
                 }
             }
             Err(e) => {
                 if manual {
-                    notify(crate::lang::t("Проверка обновлений", "Update check"), &e);
+                    notify(crate::lang::t("app.update_check"), &e);
                 }
             }
         }
@@ -597,17 +598,13 @@ impl App {
         if r.notes.trim().chars().count() > 1500 {
             notes.push('…');
         }
-        let question = tr!(
-            "Установить версию {} (сейчас {})?\n\n{}\n\nЗначок закроется на пару секунд и запустится уже новой версии. Настройки не меняются; прежняя версия останется в папке .trc-previous.",
-            "Install version {} (now {})?\n\n{}\n\nThe tray icon closes for a couple of seconds and starts again as the new version. Settings are not changed; the previous version stays in the .trc-previous folder.",
-            r.version, update::current_full(), notes
-        );
-        if !platform::confirm(&format!("{} · {}", config::APP, crate::lang::t("обновление", "update")), &question, false) {
+        let question = tr!("app.install_version_version_now_v2", notes = notes, v2 = update::current_full(), version = r.version);
+        if !platform::confirm(&format!("{} · {}", config::APP, crate::lang::t("app.update")), &question, false) {
             return;
         }
         let Some(dir) = update::install_dir() else { return };
         if !update::writable(&dir) {
-            notify(crate::lang::t("Обновление не началось", "The update did not start"), &tr!("нет прав на запись в папку программы {} - скачайте выпуск со страницы Releases вручную", "no write access to the program folder {} - download the release from the Releases page by hand", dir.display()));
+            notify(crate::lang::t("app.the_update_did_not_start"), &tr!("app.no_write_access_to_the", v1 = dir.display()));
             return;
         }
         let _ = std::fs::remove_file(update::state_file());
@@ -626,7 +623,7 @@ impl App {
                 self.updating = true;
                 self.render();
             }
-            Err(e) => notify(crate::lang::t("Обновление не началось", "The update did not start"), &e),
+            Err(e) => notify(crate::lang::t("app.the_update_did_not_start"), &e),
         }
     }
 
@@ -638,7 +635,7 @@ impl App {
             if gone {
                 self.updating = false;
                 self.update_child = None;
-                notify(crate::lang::t("Обновление не удалось", "The update failed"), &tr!("процесс обновления закрылся без результата; подробности - {}", "the update process closed without a result; details - {}", update::log_file().display()));
+                notify(crate::lang::t("app.the_update_failed"), &tr!("app.the_update_process_closed_without", v1 = update::log_file().display()));
                 self.render();
             }
             return;
@@ -648,7 +645,7 @@ impl App {
             let _ = self.proxy.send_event(UserEvent::Quit);
         } else {
             self.updating = false;
-            notify(crate::lang::t("Обновление не удалось", "The update failed"), state.trim().trim_start_matches("error: "));
+            notify(crate::lang::t("app.the_update_failed"), state.trim().trim_start_matches("error: "));
             self.render();
         }
     }
@@ -731,14 +728,14 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         let id = self.cfg.clusters[k].id.clone();
         if let Err(e) = Command::new(&exe).arg("--pod").arg(&self.cfg_file).args([id.as_str(), ns, pod, container]).spawn() {
-            notify(crate::lang::t("Не удалось открыть окно пода", "Could not open the pod window"), &format!("{}: {e}", exe.display()));
+            notify(crate::lang::t("app.could_not_open_the_pod"), &format!("{}: {e}", exe.display()));
         }
     }
 
     /// Журнал контейнера пода в окне терминала: `kubectl logs -f`.
     fn pod_logs(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
         let tail = vec!["logs".into(), "-f".into(), "--tail=500".into(), "-n".into(), ns.into(), pod.into(), "-c".into(), container.into()];
-        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("Журнал пода не открыт", "Pod logs not opened"));
+        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("app.pod_logs_not_opened"));
     }
 
     /// Консоль в контейнере пода - обычное окно терминала, как SSH-терминал у машин:
@@ -746,7 +743,7 @@ impl App {
     fn pod_console(&mut self, k: usize, ns: &str, pod: &str, container: &str) {
         let inner = kube::console_script();
         let tail = ["exec", "-it", "-n", ns, pod, "-c", container, "--", "sh", "-c", &inner].iter().map(|x| x.to_string()).collect();
-        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("Консоль пода не открыта", "Pod console not opened"));
+        self.pod_terminal(k, ns, pod, container, tail, crate::lang::t("app.pod_console_not_opened"));
     }
 
     /// Окно терминала с kubectl для контейнера пода; прокси через машину поднимается в фоне.
@@ -771,7 +768,7 @@ impl App {
             args.extend(tail);
             let (set, unset) = kube::proxy_env(port);
             if let Err(e) = platform::terminal_env(&format!("{} {pod}", c.id), &args, &set, &unset) {
-                let _ = proxy.send_event(UserEvent::Note(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal").into(), e.to_string()));
+                let _ = proxy.send_event(UserEvent::Note(crate::lang::t("app.could_not_open_the_terminal").into(), e.to_string()));
             }
         });
     }
@@ -826,19 +823,19 @@ impl App {
                     s.down_note.clear();
                 }
                 if was_error && s.answered {
-                    notify(&m.label, crate::lang::t("Снова на связи", "Back online"));
+                    notify(&m.label, crate::lang::t("app.back_online"));
                 }
             }
             None => {
                 let err = if !out.err.is_empty() {
                     ssh::explain(&out.err)
                 } else if !out.out.trim().is_empty() {
-                    tr!("непонятный ответ машины: {}", "unexpected reply from the machine: {}", ssh::first_line(&out.out))
+                    tr!("app.unexpected_reply_from_the_machine", v1 = ssh::first_line(&out.out))
                 } else {
-                    tr!("вход не удался, код {}", "login failed, code {}", out.code)
+                    tr!("app.login_failed_code_code", code = out.code)
                 };
                 if !was_error && s.down_note.is_empty() {
-                    notify(&tr!("{}: нет связи", "{}: no connection", m.label), &err);
+                    notify(&tr!("app.label_no_connection", label = m.label), &err);
                 }
                 if !s.down_note.is_empty() {
                     t.saw_down = true;
@@ -895,8 +892,8 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), format!("sh -c '{loud}'")]
                 };
                 match platform::terminal(&format!("{} sudo", m.alias()), &args) {
-                    Ok(()) => notify(&label, crate::lang::t("Нужен пароль sudo: введите его в открывшемся окне. Программа пароль не видит и не хранит.", "The sudo password is needed: enter it in the window that opened. The program neither sees nor stores the password.")),
-                    Err(err) => notify(&label, &tr!("Не удалось открыть окно для пароля sudo: {err}", "Could not open a window for the sudo password: {err}")),
+                    Ok(()) => notify(&label, crate::lang::t("app.the_sudo_password_is_needed")),
+                    Err(err) => notify(&label, &tr!("app.could_not_open_a_window", err = err)),
                 }
             }
         } else if d.out.code == 0 || (dropped && (d.power.is_some() || d.lockout)) {
@@ -906,12 +903,12 @@ impl App {
                 self.timing[i].saw_down = false;
                 self.timing[i].down_until = Instant::now() + Duration::from_secs(120);
             }
-            let text = if d.out.code == 0 { d.ok_text } else { crate::lang::t("Команда отправлена, связь с машиной оборвалась", "Command sent, the connection to the machine dropped").into() };
-            notify(&tr!("Готово · {label}", "Done · {label}"), &text);
+            let text = if d.out.code == 0 { d.ok_text } else { crate::lang::t("app.command_sent_the_connection_to").into() };
+            notify(&tr!("app.done_label", label = label), &text);
         } else {
             let raw = if d.out.err.is_empty() { d.out.out.trim().to_string() } else { d.out.err.clone() };
-            let text = if raw.is_empty() { tr!("команда завершилась с кодом {}", "the command exited with code {}", d.out.code) } else { ssh::explain(&raw) };
-            notify(&tr!("Не получилось · {label}", "Failed · {label}"), &text);
+            let text = if raw.is_empty() { tr!("app.the_command_exited_with_code", code = d.out.code) } else { ssh::explain(&raw) };
+            notify(&tr!("app.failed_label", label = label), &text);
         }
         self.refresh(i);
         self.render();
@@ -923,16 +920,16 @@ impl App {
             return;
         }
         let question = if reboot {
-            tr!("Перезагрузить {}?\n\nМашина будет недоступна около минуты, все соединения с ней оборвутся.", "Reboot {}?\n\nThe machine will be unavailable for about a minute and all connections to it will drop.", m.label)
+            tr!("app.reboot_label_the_machine_will", label = m.label)
         } else {
-            tr!("Выключить {}?\n\nСистема завершит работу штатно, все службы в ней остановятся.\n\nВключить машину обратно из этой программы НЕЛЬЗЯ: она управляется только по SSH.", "Shut down {}?\n\nThe system will shut down normally and all its services will stop.\n\nYou can NOT turn the machine back on from this program: it is managed over SSH only.", m.label)
+            tr!("app.shut_down_label_the_system", label = m.label)
         };
         if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, !reboot) {
             return;
         }
         let key = m.id.clone();
         self.close_tunnels_of(&key);
-        let (script, text) = if reboot { ("{SUDO} systemctl reboot", crate::lang::t("Машина перезагружается", "The machine is rebooting")) } else { ("{SUDO} systemctl poweroff", crate::lang::t("Машина выключается", "The machine is shutting down")) };
+        let (script, text) = if reboot { ("{SUDO} systemctl reboot", crate::lang::t("app.the_machine_is_rebooting")) } else { ("{SUDO} systemctl poweroff", crate::lang::t("app.the_machine_is_shutting_down")) };
         self.run_action(i, script.into(), text.into(), Some(reboot), false);
     }
 
@@ -948,20 +945,16 @@ impl App {
         let lockout = !on && !svc.iface.is_empty() && svc.iface == via;
         if !on {
             let question = if lockout {
-                tr!(
-                    "Выключить {} на {}?\n\nЭта программа ходит на {} именно через сеть этой службы ({}). После выключения связь пропадёт, и включить службу обратно отсюда будет НЕЛЬЗЯ - только с консоли машины или по другому адресу.\n\nТочно выключить?",
-                    "Turn off {} on {}?\n\nThis program reaches {} through the network of this very service ({}). After it is turned off the connection will be lost, and you will NOT be able to turn the service back on from here - only from the machine's console or via another address.\n\nReally turn it off?",
-                    svc.label, m.label, m.label, svc.iface
-                )
+                tr!("app.turn_off_label_on_label2", iface = svc.iface, label = svc.label, label2 = m.label, label3 = m.label)
             } else {
-                tr!("Выключить {} на {}?\n\nСоединения и туннели, которые идут через эту службу, оборвутся. Включить обратно можно здесь же.", "Turn off {} on {}?\n\nConnections and tunnels that go through this service will drop. You can turn it back on from here.", svc.label, m.label)
+                tr!("app.turn_off_label_on_label2_2", label = svc.label, label2 = m.label)
             };
             if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, lockout) {
                 return;
             }
         }
         let script = if on { svc.on.clone() } else { svc.off.clone() };
-        let text = format!("{}: {}", svc.label, if on { crate::lang::t("включён", "on") } else { crate::lang::t("выключен", "off") });
+        let text = format!("{}: {}", svc.label, if on { crate::lang::t("app.on") } else { crate::lang::t("app.off") });
         self.run_action(i, script, text, None, lockout);
     }
 
@@ -978,7 +971,7 @@ impl App {
             if let Some((here, _)) = c.dirs.get(n) {
                 if m.local {
                     if let Err(e) = platform::open(here) {
-                        notify(crate::lang::t("Не удалось открыть папку", "Could not open the folder"), &e.to_string());
+                        notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
                     }
                 } else if poll::remote_path_ok(here) {
                     let here = here.clone();
@@ -1000,7 +993,7 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote]
                 };
                 if let Err(e) = platform::terminal(&format!("{} {name}", m.alias()), &args) {
-                    notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
+                    notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
                 }
             }
             "start" | "stop" | "restart" => {
@@ -1008,8 +1001,8 @@ impl App {
                     return;
                 }
                 let question = match verb {
-                    "stop" => Some(tr!("Остановить контейнер {name} на {}?\n\nВсё, что в нём работает, станет недоступно.", "Stop container {name} on {}?\n\nEverything running in it will become unavailable.", m.label)),
-                    "restart" => Some(tr!("Перезапустить контейнер {name} на {}?\n\nОн будет недоступен несколько секунд.", "Restart container {name} on {}?\n\nIt will be unavailable for a few seconds.", m.label)),
+                    "stop" => Some(tr!("app.stop_container_name_on_label", label = m.label, name = name)),
+                    "restart" => Some(tr!("app.restart_container_name_on_label", label = m.label, name = name)),
                     _ => None,
                 };
                 if let Some(q) = question {
@@ -1019,16 +1012,16 @@ impl App {
                 }
                 let real = if verb == "start" && c.state == "paused" { "unpause" } else { verb };
                 let done = match verb {
-                    "start" => crate::lang::t("запущен", "started"),
-                    "stop" => crate::lang::t("остановлен", "stopped"),
-                    _ => crate::lang::t("перезапущен", "restarted"),
+                    "start" => crate::lang::t("app.started"),
+                    "stop" => crate::lang::t("app.stopped"),
+                    _ => crate::lang::t("app.restarted"),
                 };
                 let (program, args) = if m.local {
                     (PathBuf::from("docker"), vec![real.to_string(), name.to_string()])
                 } else {
                     (ssh::exe(), ssh::command_args(&self.ssh_cfg, m, &format!("docker {real} {name}")))
                 };
-                let ok_text = tr!("Контейнер {name} {done}", "Container {name} {done}");
+                let ok_text = tr!("app.container_name_done", done = done, name = name);
                 self.states[i].busy = true;
                 self.render();
                 let (proxy, gen) = (self.proxy.clone(), self.gen);
@@ -1048,7 +1041,7 @@ impl App {
         }
         let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
         if let Err(e) = platform::terminal(&m.alias(), &args) {
-            notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
+            notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
         }
     }
 
@@ -1061,7 +1054,7 @@ impl App {
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).arg(&self.cfg_file).spawn() {
-            notify(crate::lang::t("Не удалось открыть окно с файлами", "Could not open the files window"), &format!("{}: {e}", exe.display()));
+            notify(crate::lang::t("app.could_not_open_the_files"), &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -1077,7 +1070,7 @@ impl App {
             vec!["sh".into(), "-c".into(), c.run.clone()]
         };
         if let Err(e) = platform::terminal(&format!("{} {}", m.alias(), c.id), &args) {
-            notify(crate::lang::t("Не удалось открыть терминал", "Could not open the terminal"), &e.to_string());
+            notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
         }
     }
 
@@ -1105,7 +1098,7 @@ impl App {
         for k in dead {
             if let Some(t) = self.tunnels.remove(&k) {
                 kill(&t.child);
-                notify(&t.label, crate::lang::t("Туннель закрылся сам (пропала связь с машиной?)", "The tunnel closed on its own (lost connection to the machine?)"));
+                notify(&t.label, crate::lang::t("app.the_tunnel_closed_on_its"));
             }
         }
         self.render();
@@ -1122,7 +1115,7 @@ impl App {
         if let Some(run) = self.tunnels.remove(&key) {
             kill(&run.child);
             if run.up {
-                notify(&run.label, crate::lang::t("Туннель закрыт", "Tunnel closed"));
+                notify(&run.label, crate::lang::t("app.tunnel_closed"));
             }
             self.render();
             return;
@@ -1147,13 +1140,13 @@ impl App {
         std::thread::spawn(move || {
             let problem = (|| {
                 if port_open(port) {
-                    return Some(tr!("локальный порт {port} уже занят другой программой", "local port {port} is already in use by another program"));
+                    return Some(tr!("app.local_port_port_is_already", port = port));
                 }
                 let mut cmd = Command::new(ssh::exe());
                 cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
                 let child = match ssh::quiet(&mut cmd).spawn() {
                     Ok(c) => c,
-                    Err(e) => return Some(tr!("не удалось запустить ssh: {e}", "could not start ssh: {e}")),
+                    Err(e) => return Some(tr!("app.could_not_start_ssh_e", e = e)),
                 };
                 platform::tie_to_us(&child);
                 *slot.lock().ok()? = Some(child);
@@ -1177,11 +1170,11 @@ impl App {
                     if port_open(port) {
                         std::thread::sleep(Duration::from_millis(400)); // слушать должен наш ssh, а не чужой процесс
                         let alive = slot.lock().ok()?.as_mut().map(|c| c.try_wait().ok().flatten().is_none()).unwrap_or(false);
-                        return if alive { None } else { Some(crate::lang::t("туннель сразу закрылся", "the tunnel closed immediately").into()) };
+                        return if alive { None } else { Some(crate::lang::t("app.the_tunnel_closed_immediately").into()) };
                     }
                     std::thread::sleep(Duration::from_millis(500));
                 }
-                Some(crate::lang::t("туннель не поднялся за 20 секунд", "the tunnel did not come up within 20 seconds").into())
+                Some(crate::lang::t("app.the_tunnel_did_not_come").into())
             })();
             let _ = proxy.send_event(UserEvent::Tunnel { key, gen, problem });
         });
@@ -1195,7 +1188,7 @@ impl App {
                 kill(&run.child);
             }
             if !p.is_empty() {
-                notify(&tr!("{label}: не получилось", "{label}: failed"), &p);
+                notify(&tr!("app.label_failed", label = label), &p);
             }
             self.render();
             return;
@@ -1205,8 +1198,8 @@ impl App {
         let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| format!("{}/{}", m.id, t.id) == key).map(|t| (m, t)));
         if let Some((m, t)) = found {
             match open_page(&self.cfg, m, t, 0) {
-                Ok(()) => notify(&label, crate::lang::t("Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню.", "Tunnel open, the page is in the browser. When you are done, close the tunnel in the menu.")),
-                Err(e) => notify(&label, &tr!("Туннель открыт, но браузер не запустился: {e}", "The tunnel is open, but the browser did not start: {e}")),
+                Ok(()) => notify(&label, crate::lang::t("app.tunnel_open_the_page_is")),
+                Err(e) => notify(&label, &tr!("app.the_tunnel_is_open_but", e = e)),
             }
         }
         self.render();
@@ -1272,7 +1265,7 @@ impl App {
             }
             Err(e) => {
                 let label = self.cfg.machines.iter().find(|m| m.id == machine).map(|m| m.label.clone()).unwrap_or(machine);
-                notify(&tr!("{label}: прокси не поднялся", "{label}: the proxy did not start"), &e);
+                notify(&tr!("app.label_the_proxy_did_not", label = label), &e);
             }
         }
         self.render();
@@ -1284,11 +1277,11 @@ impl App {
         let label = format!("{} · {}", t.label, m.label);
         // порт сменился, а окно браузера этой машины уже открыто: оно ещё идёт через старый порт
         if self.browser_port.insert(m.id.clone(), port).map(|old| old != port).unwrap_or(false) {
-            notify(&label, crate::lang::t("Порт прокси изменился: закройте окно браузера этого сервера и откройте заново.", "The proxy port changed: close this server's browser window and open it again."));
+            notify(&label, crate::lang::t("app.the_proxy_port_changed_close"));
         }
         // успех виден по самому браузеру: уведомление только об ошибке
         if let Err(e) = open_page(&self.cfg, m, t, port) {
-            notify(&label, &tr!("Браузер не запустился: {e}", "The browser did not start: {e}"));
+            notify(&label, &tr!("app.the_browser_did_not_start", e = e));
         }
     }
 
@@ -1310,23 +1303,23 @@ impl App {
             }
             "autostart" => {
                 if let Err(e) = platform::set_autostart(!platform::autostart_enabled()) {
-                    notify(crate::lang::t("Автозапуск", "Autostart"),&e.to_string());
+                    notify(crate::lang::t("app.autostart"),&e.to_string());
                 }
                 self.render();
             }
             "mcp" => {
                 if let Err(e) = agents::set_enabled(!agents::enabled_for(&self.cfg_file), &self.cfg_file) {
-                    notify(crate::lang::t("Доступ агентов", "Agent access"), &e.to_string());
+                    notify(crate::lang::t("app.agent_access"), &e.to_string());
                 }
                 self.render();
             }
             "mcplog" => {
                 let f = agents::log_file();
                 if !f.is_file() {
-                    agents::log("-", "-", crate::lang::t("журнал создан", "log created"), "");
+                    agents::log("-", "-", crate::lang::t("app.log_created"), "");
                 }
                 if let Err(e) = platform::edit(&f, &self.cfg.editor) {
-                    notify(crate::lang::t("Не удалось открыть журнал", "Could not open the log"), &e.to_string());
+                    notify(crate::lang::t("app.could_not_open_the_log"), &e.to_string());
                 }
             }
             "update-check" => self.check_update(true),
@@ -1339,19 +1332,15 @@ impl App {
                 let _ = platform::open(&format!("https://github.com/{}/blob/{at}/CHANGELOG.md", update::REPO));
             }
             "help-about" => platform::info(
-                &tr!("О программе {}", "About {}", config::APP),
-                &tr!(
-                    "{} {}\n\nОдин значок в трее для ваших Linux-машин и кластеров Kubernetes. По цвету видно, всё ли живо; из меню - службы и VPN, туннели и сайты через прокси, контейнеры Docker, поды, файлы и терминалы.\n\nНа машины ничего не ставится: работает обычный SSH и встроенный kubectl. Программа не открывает портов и ничего не отправляет, кроме ваших же команд и раз в день вопроса GitHub о новой версии.\n\nСвободная программа (MIT): github.com/{}",
-                    "{} {}\n\nOne tray icon for your Linux machines and Kubernetes clusters. The colour tells whether everything is alive; from the menu - services and VPNs, tunnels and sites through a proxy, Docker containers, pods, files and terminals.\n\nNothing is installed on the machines: plain SSH and a bundled kubectl. The program opens no ports and sends nothing but your own commands and, once a day, a question to GitHub about a new version.\n\nFree software (MIT): github.com/{}",
-                    config::APP, update::current_full(), update::REPO
-                ),
+                &tr!("app.about_v1", v1 = config::APP),
+                &tr!("app.v1_v2_one_tray_icon", v1 = config::APP, v2 = update::current_full(), v3 = update::REPO),
             ),
             "update" => self.start_update(),
             "settings" => self.settings(None),
             "pair" => self.settings(Some("--pair")),
             "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
+                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
                 }
             }
             "reload" => {
@@ -1425,10 +1414,10 @@ impl App {
                     flag.store(false, Ordering::SeqCst);
                 });
             }
-            Err(_) if mode.is_some() => notify(crate::lang::t("Не удалось открыть окно", "Could not open the window"), &exe.display().to_string()),
+            Err(_) if mode.is_some() => notify(crate::lang::t("app.could_not_open_the_window"), &exe.display().to_string()),
             Err(_) => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
+                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
                 }
             }
         }
@@ -1574,10 +1563,10 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel, port: u16) -> std::io::Result<
         if t.browser.is_empty() {
             return platform::open(&t.url);
         }
-        let b = platform::browser(&t.browser).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, tr!("не найден браузер {}", "browser not found: {}", t.browser)))?;
+        let b = platform::browser(&t.browser).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, tr!("app.browser_not_found_browser", browser = t.browser)))?;
         return Command::new(b.exe).arg(&t.url).spawn().map(|_| ());
     }
-    let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найден подходящий браузер (Chrome, Edge, Brave, Firefox)", "no suitable browser found (Chrome, Edge, Brave, Firefox)")))?;
+    let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("app.no_suitable_browser_found_chrome")))?;
     let name = if t.profile.is_empty() { format!("trc-{}", m.id) } else { t.profile.clone() };
     let name = if b.firefox { format!("{name}-firefox") } else { name };
     // свой браузер сервера: пароли, куки и расширения переживают перезагрузку, а временную папку
@@ -1710,7 +1699,7 @@ fn main() {
                 app.render();
                 app.tick();
                 if app.cfg.machines.is_empty() && app.cfg.clusters.is_empty() {
-                    notify(config::APP, crate::lang::t("Машины не заданы. Откройте меню значка → «Настройки ▸ Конфигурация…», опишите машины и выберите «Перечитать настройки».", "No machines defined. Open the tray icon menu → \"Settings ▸ Configuration…\", describe your machines and choose \"Reload settings\"."));
+                    notify(config::APP, crate::lang::t("app.no_machines_defined_open_the"));
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),

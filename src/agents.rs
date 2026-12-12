@@ -33,7 +33,7 @@ pub fn enabled_for(cfg: &Path) -> bool {
 pub fn set_enabled(on: bool, cfg: &Path) -> std::io::Result<()> {
     let f = switch_file();
     if on {
-        let path = canonical(cfg).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("файл настроек не найден", "the settings file was not found")))?;
+        let path = canonical(cfg).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("agents.the_settings_file_was_not")))?;
         if let Some(dir) = f.parent() {
             std::fs::create_dir_all(dir)?;
         }

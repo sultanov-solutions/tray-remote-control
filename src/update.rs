@@ -116,12 +116,12 @@ fn fetch(url: &str, to: Option<&Path>, timeout: u64) -> Result<Vec<u8>, String> 
     if out.code != 0 {
         let err = crate::ssh::first_line(&out.err);
         return Err(if out.code == -1 && out.err.is_empty() {
-            crate::lang::t("не удалось запустить curl", "could not start curl").into()
+            crate::lang::t("update.could_not_start_curl").into()
         } else if err.ends_with("error: 403") || err.ends_with("error: 429") {
             // без входа GitHub даёт 60 запросов в час на внешний адрес, общий для всей сети
-            crate::lang::t("GitHub временно ограничил запросы с вашего адреса - попробуйте через час", "GitHub has temporarily limited requests from your address - try again in an hour").into()
+            crate::lang::t("update.github_has_temporarily_limited_reque").into()
         } else {
-            tr!("сеть: {}", "network: {}", err)
+            tr!("update.network_err", err = err)
         });
     }
     Ok(out.out.into_bytes())
@@ -129,7 +129,7 @@ fn fetch(url: &str, to: Option<&Path>, timeout: u64) -> Result<Vec<u8>, String> 
 
 /// Разбирает ответ GitHub о последнем выпуске; `None` - новее этой версии нет.
 pub fn parse_latest(json: &str, current: &str) -> Result<Option<Release>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| crate::lang::t("непонятный ответ GitHub", "unexpected answer from GitHub").to_string())?;
+    let v: Value = serde_json::from_str(json).map_err(|_| crate::lang::t("update.unexpected_answer_from_github").to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or("").to_string();
     if tag.is_empty() || v["draft"].as_bool() == Some(true) || v["prerelease"].as_bool() == Some(true) {
         return Ok(None);
@@ -143,7 +143,7 @@ pub fn parse_latest(json: &str, current: &str) -> Result<Option<Release>, String
 /// Разбирает ответ GitHub о ночной сборке (выпуск `nightly`); `None` - она ещё собирается или это
 /// она и есть (тот же коммит).
 pub fn parse_nightly(json: &str, own_commit: &str) -> Result<Option<Release>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|_| crate::lang::t("непонятный ответ GitHub", "unexpected answer from GitHub").to_string())?;
+    let v: Value = serde_json::from_str(json).map_err(|_| crate::lang::t("update.unexpected_answer_from_github").to_string())?;
     if v["tag_name"].as_str() != Some("nightly") {
         return Ok(None);
     }
@@ -159,8 +159,8 @@ pub fn parse_nightly(json: &str, own_commit: &str) -> Result<Option<Release>, St
 fn release_of(v: &Value, version: String, tag: String) -> Result<Option<Release>, String> {
     let name = archive_name(&tag);
     let url_of = |n: &str| v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(n))).and_then(|x| x["browser_download_url"].as_str()).map(String::from);
-    let archive_url = url_of(&name).ok_or_else(|| tr!("в выпуске {tag} нет архива для этой системы", "release {tag} has no archive for this system"))?;
-    let sum_url = url_of(&format!("{name}.sha256")).ok_or_else(|| tr!("в выпуске {tag} нет контрольной суммы архива", "release {tag} has no checksum for the archive"))?;
+    let archive_url = url_of(&name).ok_or_else(|| tr!("update.release_tag_has_no_archive", tag = tag))?;
+    let sum_url = url_of(&format!("{name}.sha256")).ok_or_else(|| tr!("update.release_tag_has_no_checksum", tag = tag))?;
     let notes: String = v["body"].as_str().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(4000).collect();
     Ok(Some(Release { version, tag, notes, archive_url, sum_url, archive_name: name }))
 }
@@ -201,7 +201,7 @@ pub fn download(r: &Release) -> Result<(PathBuf, String), String> {
         return Err("bad archive name".into());
     }
     if !release_url_ok(&r.archive_url) || !release_url_ok(&r.sum_url) {
-        return Err(crate::lang::t("адрес не из выпусков этой программы - обновление отменено", "the address is not one of this program's releases - the update was cancelled").into());
+        return Err(crate::lang::t("update.the_address_is_not_one").into());
     }
     let file = dir.join(&r.archive_name);
     let _ = std::fs::remove_file(&file);
@@ -211,7 +211,7 @@ pub fn download(r: &Release) -> Result<(PathBuf, String), String> {
     let got = file_sum(&file)?;
     if want.len() != 64 || got != want {
         let _ = std::fs::remove_file(&file);
-        return Err(crate::lang::t("контрольная сумма архива не совпала - обновление отменено", "the archive checksum did not match - the update was cancelled").into());
+        return Err(crate::lang::t("update.the_archive_checksum_did_not").into());
     }
     Ok((file, got))
 }
@@ -247,7 +247,7 @@ pub fn writable(dir: &Path) -> bool {
 /// Файлы самой программы - их обновление заменяет в любой папке.
 const OWNED: &[&str] = &[
     "tray-remote-control", "tray-remote-control.exe", "tray-remote-control-settings", "tray-remote-control-settings.exe",
-    "kubectl", "kubectl.exe", "Tray Remote Control.app",
+    "kubectl", "kubectl.exe", "Tray Remote Control.app", "lang",
 ];
 
 /// Папка своя (распакованный архив выпуска, имя начинается с tray-remote-control-): тогда вместе с
@@ -276,7 +276,7 @@ fn extract(archive: &Path, into: &Path) -> Result<(), String> {
     crate::ssh::quiet(&mut cmd);
     let out = crate::ssh::run_limited(cmd, Duration::from_secs(300), 1 << 20);
     if out.code != 0 {
-        return Err(tr!("архив не распаковался: {}", "the archive could not be unpacked: {}", crate::ssh::first_line(&out.err)));
+        return Err(tr!("update.the_archive_could_not_be", v1 = crate::ssh::first_line(&out.err)));
     }
     Ok(())
 }
@@ -287,7 +287,7 @@ fn release_root(unpacked: &Path) -> Result<PathBuf, String> {
     let dirs: Vec<PathBuf> = std::fs::read_dir(unpacked).map_err(|e| e.to_string())?.flatten().filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)).map(|e| e.path()).collect();
     match dirs.as_slice() {
         [one] => Ok(one.clone()),
-        _ => Err(crate::lang::t("в архиве не одна папка выпуска", "the archive does not hold exactly one release folder").into()),
+        _ => Err(crate::lang::t("update.the_archive_does_not_hold").into()),
     }
 }
 
@@ -338,13 +338,13 @@ pub fn apply(archive: &Path, sum: &str, dir: &Path, tray_pid: u32) -> Result<Str
     let deadline = Instant::now() + Duration::from_secs(60);
     while tray_pid != 0 && is_running(tray_pid) {
         if Instant::now() > deadline {
-            return Err(crate::lang::t("значок не закрылся за минуту - обновление отменено", "the tray did not close within a minute - the update was cancelled").into());
+            return Err(crate::lang::t("update.the_tray_did_not_close").into());
         }
         std::thread::sleep(Duration::from_millis(200));
     }
     // архив сверяется ещё раз: между проверкой и распаковкой прошло время
     if file_sum(archive)? != sum {
-        return Err(crate::lang::t("архив изменился после проверки - обновление отменено", "the archive changed after the check - the update was cancelled").into());
+        return Err(crate::lang::t("update.the_archive_changed_after_the").into());
     }
     let unpacked = dir.join(".trc-new");
     let previous = dir.join(".trc-previous");
@@ -362,10 +362,10 @@ pub fn apply(archive: &Path, sum: &str, dir: &Path, tray_pid: u32) -> Result<Str
         .collect();
     if names.is_empty() {
         let _ = std::fs::remove_dir_all(&unpacked);
-        return Err(crate::lang::t("в архиве нет файлов программы", "the archive holds no program files").into());
+        return Err(crate::lang::t("update.the_archive_holds_no_program").into());
     }
     let _ = std::fs::remove_dir_all(&previous);
-    std::fs::create_dir_all(&previous).map_err(|e| tr!("нет прав на запись в {}: {e}", "no write access to {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&previous).map_err(|e| tr!("update.no_write_access_to_v1", e = e, v1 = dir.display()))?;
     // шаги записываются до того, как сделаны: откат знает и о половинчатых
     let mut moved: Vec<std::ffi::OsString> = Vec::new();
     let mut placed: Vec<std::ffi::OsString> = Vec::new();
@@ -401,9 +401,9 @@ pub fn apply(archive: &Path, sum: &str, dir: &Path, tray_pid: u32) -> Result<Str
         }
         let _ = std::fs::remove_dir_all(&unpacked);
         return Err(if stuck.is_empty() {
-            tr!("файлы не заменились ({e}) - возвращена прежняя версия", "the files were not replaced ({e}) - the previous version was restored")
+            tr!("update.the_files_were_not_replaced", e = e)
         } else {
-            tr!("файлы не заменились ({e}), и не всё вернулось: {} - прежние файлы лежат в {}", "the files were not replaced ({e}) and not everything was restored: {} - the previous files are in {}", stuck.join(", "), previous.display())
+            tr!("update.the_files_were_not_replaced_2", e = e, v1 = stuck.join(", "), v2 = previous.display())
         });
     }
     #[cfg(unix)]
@@ -413,8 +413,8 @@ pub fn apply(archive: &Path, sum: &str, dir: &Path, tray_pid: u32) -> Result<Str
     }
     let _ = std::fs::remove_dir_all(&unpacked);
     let _ = std::fs::remove_file(archive);
-    Command::new(tray_path(dir)).spawn().map_err(|e| tr!("новая версия не запустилась: {e}", "the new version did not start: {e}"))?;
-    Ok(tr!("обновлено, прежняя версия - в {}", "updated, the previous version is in {}", previous.display()))
+    Command::new(tray_path(dir)).spawn().map_err(|e| tr!("update.the_new_version_did_not", e = e))?;
+    Ok(tr!("update.updated_the_previous_version_is", v1 = previous.display()))
 }
 
 // ---------------------------------------------------------------- процесс обновления
@@ -448,7 +448,7 @@ pub fn stage_updater() -> Result<PathBuf, String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dst = dir.join(name);
-    std::fs::copy(&src, &dst).map_err(|e| tr!("не удалось подготовить обновление: {e}", "could not prepare the update: {e}"))?;
+    std::fs::copy(&src, &dst).map_err(|e| tr!("update.could_not_prepare_the_update", e = e))?;
     // сборка mingw берёт загрузчик WebView2 из соседнего файла
     let loader = exe.with_file_name("WebView2Loader.dll");
     if loader.is_file() {

@@ -285,15 +285,6 @@ fn names_from_machines_stay_in_their_folder() {
     }
 }
 
-#[test]
-fn language_pairs() {
-    crate::lang::pin("ru");
-    let n = 5;
-    assert_eq!(tr!("{n} машин", "{n} machines"), "5 машин");
-    assert_eq!(tr!("{} из {}", "{} of {}", 1, 2), "1 из 2");
-    assert_eq!(crate::lang::t("да", "yes"), "да");
-}
-
 /// Поток tar с машины, которой нельзя доверять: распаковка не выходит за пределы папки.
 #[test]
 fn hostile_folder_stream_stays_inside() {
@@ -1035,6 +1026,8 @@ fn update_download_and_apply() {
     std::fs::write(&new_tray, "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(&new_tray, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(rel.join("README.md"), "new readme").unwrap();
+    std::fs::create_dir_all(rel.join("lang")).unwrap();
+    std::fs::write(rel.join("lang").join("ru.json"), "{ \"new\": \"1\" }").unwrap();
     std::fs::write(rel.join("skills").join("x").join("SKILL.md"), "new skill").unwrap();
     let archive = base.join("tray-remote-control-v9.9.9-linux-x86_64.tar.gz");
     assert!(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(base.join("build")).arg("tray-remote-control-v9.9.9-linux-x86_64").status().unwrap().success());
@@ -1058,6 +1051,8 @@ fn update_download_and_apply() {
     std::fs::create_dir_all(dir.join("skills").join("old")).unwrap();
     std::fs::write(dir.join("tray-remote-control"), "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::write(dir.join("README.md"), "old readme").unwrap();
+    std::fs::create_dir_all(dir.join("lang")).unwrap();
+    std::fs::write(dir.join("lang").join("ru.json"), "{ \"stale\": \"1\" }").unwrap();
     std::fs::write(dir.join("tray-remote-control.json"), "{ \"refresh\": 30 }").unwrap();
     let text = apply(&got, &sum, &dir, 0).unwrap();
     assert!(text.contains(".trc-previous"), "{text}");
@@ -1065,6 +1060,8 @@ fn update_download_and_apply() {
     assert_eq!(std::fs::read_to_string(dir.join("skills").join("x").join("SKILL.md")).unwrap(), "new skill");
     assert_eq!(std::fs::read_to_string(dir.join(".trc-previous").join("README.md")).unwrap(), "old readme");
     assert!(dir.join(".trc-previous").join("skills").join("old").is_dir());
+    assert_eq!(std::fs::read_to_string(dir.join("lang").join("ru.json")).unwrap(), "{ \"new\": \"1\" }", "папка lang заменяется целиком");
+    assert!(dir.join(".trc-previous").join("lang").join("ru.json").is_file());
     assert!(!dir.join(".trc-new").exists());
     // настройки не тронуты и не перенесены
     assert_eq!(std::fs::read_to_string(dir.join("tray-remote-control.json")).unwrap(), "{ \"refresh\": 30 }");
@@ -1080,6 +1077,7 @@ fn update_download_and_apply() {
     apply(&again, &s2, &shared, 0).unwrap();
     assert_eq!(std::fs::read_to_string(shared.join("README.md")).unwrap(), "someone else's readme");
     assert!(!shared.join("NEW.txt").exists() && !shared.join("skills").exists());
+    assert!(shared.join("lang").join("ru.json").is_file(), "lang - часть программы и в общей папке");
     assert!(std::fs::read_to_string(crate::update::tray_path(&shared)).unwrap().starts_with("#!/bin/sh"));
     // архив, изменившийся после проверки, не распаковывается
     assert!(apply(&again, &"0".repeat(64), &shared, 0).is_err());
@@ -1333,4 +1331,96 @@ fn settings_submenu_contents() {
     let ids: Vec<&str> = sub.iter().filter_map(|l| l.rsplit_once('<')).map(|(_, id)| id.trim_end_matches('>')).collect();
     assert_eq!(ids, ["settings", "pair", "mcp", "mcplog", "edit", "reload", "autostart"], "{t}");
     assert!(sub[0].starts_with("Конфигурация…") && sub[1].starts_with("Подключить устройство…") && sub.contains(&"(x) Запускать вместе с системой   <autostart>"), "{sub:?}");
+}
+
+// ---------------------------------------------------------------- тексты lang/*.json
+
+fn lang_file(code: &str) -> String {
+    std::fs::read_to_string(format!("{}/lang/{code}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+fn lang_map(code: &str) -> std::collections::BTreeMap<String, String> {
+    serde_json::from_str(&lang_file(code)).unwrap()
+}
+
+/// Имена подстановок {имя} в тексте ({{ и }} - не подстановки).
+fn placeholders(s: &str) -> std::collections::BTreeSet<String> {
+    let s = s.replace("{{", "").replace("}}", "");
+    s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|(n, _)| n.to_string())).collect()
+}
+
+/// Ключи, на которые ссылаются файлы: t("…"), tr!("…"), bad("…") в Rust; t("…"), tf("…"), data-t="…" в страницах.
+fn referenced_keys() -> std::collections::BTreeSet<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![];
+    for dir in ["src", "src/bin", "ui"] {
+        for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+            let p = e.path();
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("rs" | "html")) && p.file_name().unwrap() != "tests.rs" && p.file_name().unwrap() != "lang.rs" {
+                files.push(p);
+            }
+        }
+    }
+    let mut keys: std::collections::BTreeSet<String> = ["lang.name".to_string()].into(); // читается в lang::names, не по литералу
+    for p in files {
+        let text = std::fs::read_to_string(&p).unwrap();
+        let html = p.extension().unwrap() == "html";
+        let pats: &[&str] = if html { &["t(\"", "tx(\"", "tf(\"", "data-t=\"", "data-t-title=\"", "data-t-placeholder=\""] } else { &["t(\"", "tr!(\"", "bad(\""] };
+        for pat in pats {
+            for (i, _) in text.match_indices(pat) {
+                let before = text[..i].chars().next_back().unwrap_or(' ');
+                if (before.is_alphanumeric() || before == '_' || before == '.') && !pat.starts_with("data-") {
+                    continue;
+                }
+                let rest = &text[i + pat.len()..];
+                if let Some(k) = rest.split('"').next() {
+                    if k.contains('.') && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.') {
+                        keys.insert(k.to_string());
+                    }
+                }
+            }
+        }
+    }
+    keys
+}
+
+#[test]
+fn lang_files_match_each_other() {
+    let (ru, en) = (lang_map("ru"), lang_map("en"));
+    assert_eq!(ru.keys().collect::<Vec<_>>(), en.keys().collect::<Vec<_>>(), "наборы ключей ru и en должны совпадать");
+    for (k, r) in &ru {
+        assert_eq!(placeholders(r), placeholders(&en[k]), "подстановки ключа {k} в ru и en разные");
+    }
+}
+
+#[test]
+fn lang_files_are_sorted_and_tidy() {
+    for code in ["ru", "en"] {
+        let text = lang_file(code);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!((lines[0], *lines.last().unwrap()), ("{", "}"), "{code}");
+        let keys: Vec<&str> = lines[1..lines.len() - 1].iter().map(|l| l.strip_prefix("  \"").and_then(|l| l.split("\": ").next()).unwrap_or_else(|| panic!("{code}: строка не по форме: {l}"))).collect();
+        assert!(keys.windows(2).all(|w| w[0] < w[1]), "{code}: ключи должны идти по алфавиту без повторов");
+        assert!(text.ends_with("}\n"));
+    }
+}
+
+#[test]
+fn every_referenced_key_exists() {
+    let en = lang_map("en");
+    let used = referenced_keys();
+    let missing: Vec<_> = used.iter().filter(|k| !en.contains_key(*k)).collect();
+    assert!(missing.is_empty(), "в lang/en.json нет ключей: {missing:?}");
+    let unused: Vec<_> = en.keys().filter(|k| !used.contains(*k)).collect();
+    if !unused.is_empty() {
+        eprintln!("предупреждение: ключи без ссылок в коде и страницах: {unused:?}");
+    }
+}
+
+#[test]
+fn tr_replaces_named_values() {
+    let st = crate::lang::fill("{n} из {m}, {{скобки}}, {нет}", &[("n", 1.to_string()), ("m", "x".to_string())]);
+    assert_eq!(st, "1 из x, {скобки}, {нет}", "значение без подстановки остаётся видимым");
+    let s = tr!("app.container_name_done", name = "web");
+    assert!(s.contains("web") && s.contains("{done}"), "{s}");
 }

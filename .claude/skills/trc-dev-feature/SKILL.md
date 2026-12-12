@@ -13,15 +13,15 @@ with the `trc-dev-build-verify` skill; check command lines with `trc-dev-securit
 1. `src/config.rs`: add the field to the struct (`Machine`, `Service`, `Tunnel`, `Cmd`, `Cluster`
    or `Config`) and to its default. Parse it in the matching `parse_*` function: validate with
    the existing helpers (`safe_name`, `safe_host`, `local_path`, `command_ok`, `safe_url`,
-   `kube::label_ok` …) or a new strict one. On a bad value push a bilingual problem:
-   `problems.push(tr!("{pre}…", "{pre}…"))` and skip the value or the entry. Never panic, never
+   `kube::label_ok` …) or a new strict one. On a bad value push a problem (a key in both language files):
+   `problems.push(tr!("config.key", pre = pre))` and skip the value or the entry. Never panic, never
    accept "almost valid" input that will reach a command line.
 2. Structs derive `PartialEq`: the tray keeps state and open tunnels of entries that did not
    change on reload (`App::load_from`). A new field automatically counts as a change.
 3. Unknown keys already produce a problem line; add the key to the `match` so it is known.
 4. Templates `TEMPLATE` (Russian) and `TEMPLATE_EN`: add a commented example if it helps.
 5. `ui/settings.html`: add a field in `renderForm` (or `renderCluster`) with `rowText`,
-   `rowPick`, `rowFile`, `check`, each with a hint in both languages. Add the key to `NODE_ORDER`
+   `rowPick`, `rowFile`, `check`, each with a hint (page keys in both language files). Add the key to `NODE_ORDER`
    (and to `MAPS` if its value is a name → entry map) so `write()` keeps a stable order.
    The mock data in `mock()` should show it.
 6. Tests in `src/tests.rs`: a good value is read; each bad value gives a problem and is skipped.
@@ -81,9 +81,12 @@ switched to another entry or renamed it.
 
 ## Languages
 
-Every user-visible string in Rust: `crate::lang::t("ru", "en")` or `tr!("ru {x}", "en {x}", x)`;
-in pages `t(ru, en)` (files) / `tx(ru, en)` (settings) and `data-en` / `data-en-title` attributes
-for static HTML. Russian is written with «» quotes and `-` as dash in code strings.
+Every user-visible string is a key in `lang/ru.json` and `lang/en.json` (flat, dotted, sorted;
+the same keys and `{name}` placeholders in both; Russian with «» quotes and `-` as dash). In Rust:
+`crate::lang::t("area.key")` or `tr!("area.key", name = value)`. Pages: the Rust side sends the
+`page.<name>.*` texts in its init reply (`lang::texts`); the page uses `t("key")` / `tf("key", {name: v})`
+(settings: `tx`) and `data-t` / `data-t-title` / `data-t-placeholder` in static HTML. Add the key to
+both files in sorted position, then `cargo test` (`lang_files_*`, `every_referenced_key_exists`).
 
 ## Docs that must follow a user-visible change
 

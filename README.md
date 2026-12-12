@@ -157,7 +157,7 @@ Complete example: [config.example.json](config.example.json).
 | Key | Meaning |
 |-----|---------|
 | `refresh` | Polling interval, seconds, 10-600 (default 30). |
-| `language` | `auto` (default), `en` or `ru`. |
+| `language` | `auto` (default), a language code (`en`, `ru`, or the code of a file you added to `lang/`, see [Texts and translations](#texts-and-translations)). |
 | `browser` | Full path to the browser for SOCKS tunnels; empty - Chrome, Edge, Brave or Firefox, whichever is found first. |
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
 | `keys` | Named SSH private keys: `"name": "path"`. |
@@ -322,6 +322,16 @@ tray again - the icon is gone for a second or two. If anything fails, the previo
 back and the previous version starts. Only the program's own files are replaced: settings, logs and
 other files in the same folder are not touched (in a shared folder such as `~/bin` only the
 executables and kubectl are replaced). The update log is `update/update.log` in the program's cache folder.
+
+## Texts and translations
+
+Every text of the program is a key in `lang/ru.json` and `lang/en.json`, which are built in and also
+shipped in the `lang` folder next to the program (inside `Tray Remote Control.app/Contents/Resources/lang`
+on macOS). Edit a text in `lang/<code>.json` there, then *Settings ▸ Reload settings* - no rebuild;
+keys that are missing from a file keep the built-in text. A new `lang/<code>.json` (`de.json`,
+`pt-BR.json`, a name key `lang.name` gives the entry in the language list) adds a language; its
+missing keys fall back to English. Send changes as a pull request to `lang/` in the repository.
+Local edits live in the program folder and are replaced by the next update.
 
 ## AI agents (MCP)
 

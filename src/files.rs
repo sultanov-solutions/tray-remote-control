@@ -194,7 +194,7 @@ fn command(r: &Remote, script: &str) -> Result<Command, String> {
     if let Some(p) = &r.pod {
         let port = p.port(&r.ssh_cfg)?;
         if !crate::kube::kubectl().is_file() {
-            return Err(tr!("kubectl не найден рядом с программой: {}", "kubectl was not found next to the program: {}", crate::kube::kubectl().display()));
+            return Err(tr!("files.kubectl_was_not_found_next", v1 = crate::kube::kubectl().display()));
         }
         // сценарий - та же строка, что ушла бы оболочке машины по ssh: её разбирает sh контейнера
         return Ok(crate::kube::command(&p.cluster, port, &p.exec_args(false, &["sh", "-c", &pod_script(script)])));
@@ -211,36 +211,36 @@ fn explain(stderr: &[u8], code: Option<i32>) -> String {
     let line = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("Warning:")).last().unwrap_or("").to_string();
     let low = line.to_lowercase();
     let known = [
-        ("permission denied (publickey", crate::lang::t("машина не приняла ключ", "the machine did not accept the key")),
-        ("permission denied", crate::lang::t("нет прав: у пользователя на машине нет доступа к этому месту", "permission denied: the user on the machine has no access to this place")),
-        ("executable file not found", crate::lang::t("в контейнере нет оболочки sh: в такой под не войти (образ без оболочки)", "there is no sh shell in the container: this pod cannot be entered (an image without a shell)")),
-        ("unable to upgrade connection", crate::lang::t("кластер не дал войти в контейнер (нет прав на exec или контейнер не запущен)", "the cluster did not let us into the container (no exec permission, or the container is not running)")),
-        ("container not found", crate::lang::t("контейнер не найден - под пересоздан? Откройте его заново из меню", "container not found - was the pod recreated? Open it again from the menu")),
-        ("is forbidden", crate::lang::t("кластер запретил: нет прав на это действие (например, на вход в контейнер)", "the cluster refused: no permission for this action (for example, to enter the container)")),
-        ("\" not found", crate::lang::t("пода больше нет - он пересоздан? Откройте его заново из меню", "the pod is gone - was it recreated? Open it again from the menu")),
-        ("unable to connect to the server", crate::lang::t("сервер API кластера не отвечает", "the cluster API server is not answering")),
-        ("can't cd to", crate::lang::t("такой папки нет или к ней нет доступа", "no such folder, or no access to it")),
-        ("no such file or directory", crate::lang::t("такого файла или папки нет", "no such file or folder")),
-        ("directory not empty", crate::lang::t("папка не пуста - удаляются только пустые папки", "the folder is not empty - only empty folders can be deleted")),
-        ("file exists", crate::lang::t("такое имя уже занято", "this name is already taken")),
-        ("not a directory", crate::lang::t("это не папка", "this is not a folder")),
-        ("is a directory", crate::lang::t("это папка", "this is a folder")),
-        ("this is a folder", crate::lang::t("это папка", "this is a folder")),
-        ("read-only file system", crate::lang::t("папка доступна только для чтения", "the folder is read-only")),
-        ("no space left", crate::lang::t("на машине кончилось место", "the machine is out of space")),
-        ("timed out", crate::lang::t("машина не ответила вовремя", "the machine did not answer in time")),
-        ("no tar on the machine", crate::lang::t("на машине нет программы tar - папки целиком не передать", "there is no tar on the machine - whole folders cannot be transferred")),
-        ("refusing a top-level folder", crate::lang::t("папки в самом корне машины целиком не удаляются", "folders in the root of a machine are never deleted whole")),
-        ("not a folder", crate::lang::t("это не папка", "this is not a folder")),
-        ("could not resolve", crate::lang::t("адрес машины не найден", "machine address not found")),
-        ("connection refused", crate::lang::t("машина отклонила соединение", "the machine refused the connection")),
-        ("connection closed", crate::lang::t("соединение закрылось", "the connection was closed")),
+        ("permission denied (publickey", crate::lang::t("files.the_machine_did_not_accept")),
+        ("permission denied", crate::lang::t("files.permission_denied_the_user_on")),
+        ("executable file not found", crate::lang::t("files.there_is_no_sh_shell")),
+        ("unable to upgrade connection", crate::lang::t("files.the_cluster_did_not_let")),
+        ("container not found", crate::lang::t("files.container_not_found_was_the")),
+        ("is forbidden", crate::lang::t("files.the_cluster_refused_no_permission")),
+        ("\" not found", crate::lang::t("files.the_pod_is_gone_was")),
+        ("unable to connect to the server", crate::lang::t("files.the_cluster_api_server_is")),
+        ("can't cd to", crate::lang::t("files.no_such_folder_or_no")),
+        ("no such file or directory", crate::lang::t("files.no_such_file_or_folder")),
+        ("directory not empty", crate::lang::t("files.the_folder_is_not_empty")),
+        ("file exists", crate::lang::t("files.this_name_is_already_taken")),
+        ("not a directory", crate::lang::t("files.this_is_not_a_folder")),
+        ("is a directory", crate::lang::t("files.this_is_a_folder")),
+        ("this is a folder", crate::lang::t("files.this_is_a_folder")),
+        ("read-only file system", crate::lang::t("files.the_folder_is_read_only")),
+        ("no space left", crate::lang::t("files.the_machine_is_out_of")),
+        ("timed out", crate::lang::t("files.the_machine_did_not_answer")),
+        ("no tar on the machine", crate::lang::t("files.there_is_no_tar_on")),
+        ("refusing a top-level folder", crate::lang::t("files.folders_in_the_root_of")),
+        ("not a folder", crate::lang::t("files.this_is_not_a_folder")),
+        ("could not resolve", crate::lang::t("files.machine_address_not_found")),
+        ("connection refused", crate::lang::t("files.the_machine_refused_the_connection")),
+        ("connection closed", crate::lang::t("files.the_connection_was_closed")),
     ];
     if let Some((_, text)) = known.iter().find(|(en, _)| low.contains(en)) {
         return text.to_string();
     }
     if line.is_empty() {
-        tr!("не получилось (код {})", "failed (code {})", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()))
+        tr!("files.failed_code_v1", v1 = code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()))
     } else {
         line.chars().take(200).collect()
     }
@@ -280,8 +280,8 @@ const MAX_ANSWER: usize = 16 << 20;
 const MAX_ERRORS: usize = 64 << 10;
 
 fn run_feed(r: &Remote, script: &str, lines: &[&str], feed: Option<Feed>) -> Result<Vec<u8>, String> {
-    let mut child = command(r, script)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
-    let mut input = child.stdin.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
+    let mut child = command(r, script)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("files.the_connection_did_not_start", e = e))?;
+    let mut input = child.stdin.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?;
     let head: String = lines.iter().map(|l| format!("{l}\n")).collect();
     // ввод пишется отдельным потоком: иначе большой файл упрётся в непрочитанный вывод
     let writer = std::thread::spawn(move || -> std::io::Result<()> {
@@ -291,21 +291,21 @@ fn run_feed(r: &Remote, script: &str, lines: &[&str], feed: Option<Feed>) -> Res
         }
         Ok(())
     });
-    let stdout = drain(child.stdout.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?, MAX_ANSWER);
-    let stderr = drain(child.stderr.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?, MAX_ERRORS);
+    let stdout = drain(child.stdout.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?, MAX_ANSWER);
+    let stderr = drain(child.stderr.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?, MAX_ERRORS);
     let status = child.wait().map_err(|e| e.to_string())?;
     let (out, err) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
     let wrote = writer.join().unwrap_or_else(|_| Ok(()));
     // сбой чтения здесь важнее того, что машина ответила на оборванный поток
     if let Err(e) = &wrote {
         if !status.success() && e.kind() != std::io::ErrorKind::BrokenPipe {
-            return Err(tr!("не удалось прочитать файл на этом компьютере: {e}", "could not read the file on this computer: {e}"));
+            return Err(tr!("files.could_not_read_the_file", e = e));
         }
     }
     if !status.success() {
         return Err(explain(&err, status.code()));
     }
-    wrote.map_err(|e| tr!("не удалось прочитать файл на этом компьютере: {e}", "could not read the file on this computer: {e}"))?;
+    wrote.map_err(|e| tr!("files.could_not_read_the_file", e = e))?;
     Ok(out)
 }
 
@@ -314,7 +314,7 @@ pub fn list(r: &Remote, dir: &str) -> Result<(String, Vec<Entry>), String> {
     // «~» - домашняя папка пользователя: сценарий получает пустую строку и берёт $HOME
     let home = dir == "~";
     if !home && !path_ok(dir) {
-        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+        return Err(crate::lang::t("files.invalid_path").into());
     }
     let out = run(r, LIST, &[if home { "" } else { dir }], None)?;
     Ok(parse_list(&String::from_utf8_lossy(&out), dir))
@@ -352,7 +352,7 @@ pub fn existing(r: &Remote, paths: &[&str]) -> Result<Vec<String>, String> {
 /// Скачивает файл с машины в файл на этом компьютере.
 pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     if !path_ok(file) {
-        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+        return Err(crate::lang::t("files.invalid_path").into());
     }
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -362,16 +362,16 @@ pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     let mut part = to.as_os_str().to_owned();
     part.push(format!(".{}-{}.trc-part", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
     let part = PathBuf::from(part);
-    let mut target = std::fs::File::create(&part).map_err(|e| tr!("не удалось создать файл на этом компьютере: {e}", "could not create the file on this computer: {e}"))?;
+    let mut target = std::fs::File::create(&part).map_err(|e| tr!("files.could_not_create_the_file", e = e))?;
     let mut child = command(r, READ).inspect_err(|_| {
         let _ = std::fs::remove_file(&part);
-    })?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
+    })?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("files.the_connection_did_not_start", e = e))?;
     if let Some(mut input) = child.stdin.take() {
         let _ = input.write_all(format!("{file}\n").as_bytes());
     }
-    let stderr = drain(child.stderr.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?, MAX_ERRORS);
+    let stderr = drain(child.stderr.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?, MAX_ERRORS);
     // не больше MAX_BYTES: «файл» может оказаться бесконечным (ссылка на /dev/zero и т.п.)
-    let mut stdout = child.stdout.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
+    let mut stdout = child.stdout.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?;
     let copied = std::io::copy(&mut std::io::Read::take(&mut stdout, MAX_BYTES + 1), &mut counting(&mut target));
     let too_big = matches!(copied, Ok(n) if n > MAX_BYTES);
     if too_big {
@@ -383,9 +383,9 @@ pub fn download(r: &Remote, file: &str, to: &Path) -> Result<(), String> {
     if too_big || copied.is_err() || !status.success() {
         let _ = std::fs::remove_file(&part);
         return Err(if too_big {
-            tr!("файл больше {} ГБ - скачивание остановлено", "the file is larger than {} GB - download stopped", MAX_BYTES >> 30)
+            tr!("files.the_file_is_larger_than", v1 = MAX_BYTES >> 30)
         } else if let Err(e) = copied {
-            tr!("не удалось записать файл на этом компьютере: {e}", "could not write the file on this computer: {e}")
+            tr!("files.could_not_write_the_file", e = e)
         } else {
             explain(&err, status.code())
         });
@@ -410,7 +410,7 @@ pub fn mark_downloaded(file: &Path) {
 /// Записывает данные из памяти в файл на машине - без временного файла на этом компьютере.
 pub fn upload_bytes(r: &Remote, data: Vec<u8>, file: &str) -> Result<(), String> {
     if !path_ok(file) {
-        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+        return Err(crate::lang::t("files.invalid_path").into());
     }
     run_feed(r, WRITE, &[file], Some(Box::new(move |w: &mut dyn Write| w.write_all(&data)))).map(|_| ())
 }
@@ -419,35 +419,35 @@ pub fn upload_bytes(r: &Remote, data: Vec<u8>, file: &str) -> Result<(), String>
 /// и прочее, что можно читать бесконечно, не читаются вовсе.
 pub fn read_head(r: &Remote, file: &str, limit: usize) -> Result<(u64, Vec<u8>), String> {
     if !path_ok(file) {
-        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+        return Err(crate::lang::t("files.invalid_path").into());
     }
     let script = format!(r#"sh -c 'IFS= read -r f; [ -f "$f" ] || {{ echo not a regular file >&2; exit 5; }}; wc -c < "$f"; head -c {limit} -- "$f"'"#);
     let out = run(r, &script, &[file], None)?;
-    let at = out.iter().position(|b| *b == b'\n').ok_or_else(|| crate::lang::t("непонятный ответ машины", "unexpected answer from the machine").to_string())?;
-    let size = String::from_utf8_lossy(&out[..at]).trim().parse::<u64>().map_err(|_| crate::lang::t("непонятный ответ машины", "unexpected answer from the machine").to_string())?;
+    let at = out.iter().position(|b| *b == b'\n').ok_or_else(|| crate::lang::t("files.unexpected_answer_from_the_machine").to_string())?;
+    let size = String::from_utf8_lossy(&out[..at]).trim().parse::<u64>().map_err(|_| crate::lang::t("files.unexpected_answer_from_the_machine").to_string())?;
     Ok((size, out[at + 1..].to_vec()))
 }
 
 pub fn upload(r: &Remote, from: &Path, file: &str) -> Result<(), String> {
     if !path_ok(file) {
-        return Err(crate::lang::t("недопустимый путь", "invalid path").into());
+        return Err(crate::lang::t("files.invalid_path").into());
     }
     if !from.is_file() {
-        return Err(crate::lang::t("на этом компьютере такого файла нет", "there is no such file on this computer").into());
+        return Err(crate::lang::t("files.there_is_no_such_file").into());
     }
     run(r, WRITE, &[file], Some(from)).map(|_| ())
 }
 
 pub fn mkdir(r: &Remote, dir: &str, name: &str) -> Result<(), String> {
     if !path_ok(dir) || !name_ok(name) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     run(r, MKDIR, &[&join(dir, name)], None).map(|_| ())
 }
 
 pub fn rename(r: &Remote, dir: &str, old: &str, new: &str) -> Result<(), String> {
     if !path_ok(dir) || !name_ok(old) || !name_ok(new) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     run(r, RENAME, &[&join(dir, old), &join(dir, new)], None).map(|_| ())
 }
@@ -456,10 +456,10 @@ pub fn rename(r: &Remote, dir: &str, old: &str, new: &str) -> Result<(), String>
 /// (/etc, /home...) целиком не удаляются ни при каких условиях.
 pub fn delete(r: &Remote, dir: &str, name: &str, all: bool) -> Result<(), String> {
     if !path_ok(dir) || !name_ok(name) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     if all && (dir.trim_end_matches('/').is_empty() || dir.split('/').any(|p| p == ".." || p == ".")) {
-        return Err(crate::lang::t("папки в самом корне машины целиком не удаляются", "folders at the very root of the machine are not deleted whole").into());
+        return Err(crate::lang::t("files.folders_at_the_very_root").into());
     }
     run(r, if all { DELETE_TREE } else { DELETE }, &[&join(dir, name)], None).map(|_| ())
 }
@@ -467,7 +467,7 @@ pub fn delete(r: &Remote, dir: &str, name: &str, all: bool) -> Result<(), String
 /// Сколько в папке всего элементов (с ней самой) и сколько она занимает, КБ.
 pub fn measure(r: &Remote, dir: &str, name: &str) -> Result<(u64, u64), String> {
     if !path_ok(dir) || !name_ok(name) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     let out = run(r, MEASURE, &[&join(dir, name)], None)?;
     let text = String::from_utf8_lossy(&out);
@@ -509,10 +509,10 @@ fn new_dir(parent: &Path, name: &str) -> Result<PathBuf, String> {
         match std::fs::create_dir(&p) {
             Ok(()) => return Ok(p),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(tr!("не удалось создать папку на этом компьютере: {e}", "could not create the folder on this computer: {e}")),
+            Err(e) => return Err(tr!("files.could_not_create_the_folder", e = e)),
         }
     }
-    Err(crate::lang::t("на этом компьютере уже слишком много копий с таким именем", "there are already too many copies with this name on this computer").into())
+    Err(crate::lang::t("files.there_are_already_too_many").into())
 }
 
 /// Сколько папка с машины может принести самое большее: защита от бесконечного потока.
@@ -525,30 +525,30 @@ const MAX_BYTES: u64 = 64 << 30;
 pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: bool) -> Result<(PathBuf, Tree), String> {
     use std::io::Read;
     if !path_ok(dir) || !name_ok(name) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     if !local_name_ok(name) {
-        return Err(crate::lang::t("такое имя недопустимо на этом компьютере", "this name is not allowed on this computer").into());
+        return Err(crate::lang::t("files.this_name_is_not_allowed").into());
     }
-    std::fs::create_dir_all(parent).map_err(|e| tr!("не удалось создать папку на этом компьютере: {e}", "could not create the folder on this computer: {e}"))?;
+    std::fs::create_dir_all(parent).map_err(|e| tr!("files.could_not_create_the_folder", e = e))?;
     let dest = if replace {
         let p = parent.join(name);
         if p.parent() != Some(parent) {
-            return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+            return Err(crate::lang::t("files.invalid_name").into());
         }
         if p.exists() {
-            std::fs::remove_dir_all(&p).or_else(|_| std::fs::remove_file(&p)).map_err(|e| tr!("не удалось убрать прежнюю копию: {e}", "could not remove the previous copy: {e}"))?;
+            std::fs::remove_dir_all(&p).or_else(|_| std::fs::remove_file(&p)).map_err(|e| tr!("files.could_not_remove_the_previous", e = e))?;
         }
-        std::fs::create_dir(&p).map_err(|e| tr!("не удалось создать папку на этом компьютере: {e}", "could not create the folder on this computer: {e}"))?;
+        std::fs::create_dir(&p).map_err(|e| tr!("files.could_not_create_the_folder", e = e))?;
         p
     } else {
         new_dir(parent, name)?
     };
-    let mut child = command(r, PACK)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("связь не запустилась: {e}", "the connection did not start: {e}"))?;
+    let mut child = command(r, PACK)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| tr!("files.the_connection_did_not_start", e = e))?;
     if let Some(mut input) = child.stdin.take() {
         let _ = input.write_all(format!("{dir}\n{name}\n").as_bytes());
     }
-    let mut stderr = child.stderr.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
+    let mut stderr = child.stderr.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?;
     // сообщения машины читаются до конца (иначе она встанет), но хранятся только первые 64 КБ
     let errors = std::thread::spawn(move || {
         let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
@@ -562,7 +562,7 @@ pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: 
         }
         buf
     });
-    let stdout = child.stdout.take().ok_or(crate::lang::t("нет связи с ssh", "no connection to ssh"))?;
+    let stdout = child.stdout.take().ok_or(crate::lang::t("files.no_connection_to_ssh"))?;
     let mut tree = Tree::default();
     let broken = unpack(stdout, &dest, &mut tree);
     // всё, что не дочитано, машине уже не нужно
@@ -578,13 +578,13 @@ pub fn download_tree(r: &Remote, dir: &str, name: &str, parent: &Path, replace: 
         let why = if err.iter().any(|b| !b.is_ascii_whitespace()) { explain(&err, None) } else { broken.clone() };
         if tree.files == 0 && tree.skipped == 0 {
             let _ = std::fs::remove_dir_all(&dest);
-            return Err(if why.is_empty() { crate::lang::t("папку не удалось получить", "could not get the folder").into() } else { why });
+            return Err(if why.is_empty() { crate::lang::t("files.could_not_get_the_folder").into() } else { why });
         }
-        tree.warning = if why.is_empty() { crate::lang::t("копия может быть неполной", "the copy may be incomplete").into() } else { tr!("копия неполная: {why}", "the copy is incomplete: {why}") };
+        tree.warning = if why.is_empty() { crate::lang::t("files.the_copy_may_be_incomplete").into() } else { tr!("files.the_copy_is_incomplete_why", why = why) };
     }
     if tree.warning.is_empty() && tree.skipped > 0 {
         let n = tree.skipped;
-        tree.warning = tr!("пропущено элементов: {n} (ссылки, особые файлы или имена, недопустимые на этом компьютере)", "skipped {n} item(s): links, special files or names not allowed on this computer");
+        tree.warning = tr!("files.skipped_n_item_s_links", n = n);
     }
     Ok((dest, tree))
 }
@@ -608,7 +608,7 @@ pub fn unpack<R: std::io::Read>(reader: R, dest: &Path, tree: &mut Tree) -> Stri
                 };
                 seen += 1;
                 if seen > MAX_ENTRIES || tree.bytes >= MAX_BYTES {
-                    broken = tr!("остановлено: больше {} элементов или {} ГБ", "stopped: more than {} items or {} GB", MAX_ENTRIES, MAX_BYTES >> 30);
+                    broken = tr!("files.stopped_more_than_v1_items", v1 = MAX_ENTRIES, v2 = MAX_BYTES >> 30);
                     break;
                 }
                 let rel = match entry.path().ok().and_then(|p| inside(&p)) {
@@ -685,8 +685,8 @@ impl<R> TarGuard<R> {
     }
 }
 
-fn bad(text: &'static str, en: &'static str) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, crate::lang::t(text, en))
+fn bad(key: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, crate::lang::t(key))
 }
 
 /// Размер из заголовка tar: восьмеричные цифры или, если старший бит первого байта поднят, двоичное
@@ -743,10 +743,10 @@ impl<R: std::io::Read> std::io::Read for TarGuard<R> {
             if empty {
                 continue;
             }
-            let Some(mut size) = size else { return Err(bad("неверный размер в заголовке архива - поток остановлен", "invalid size in an archive header - stream stopped")) };
+            let Some(mut size) = size else { return Err(bad("files.invalid_size_in_an_archive")) };
             let meta = matches!(kind, b'L' | b'K' | b'x' | b'g');
             if meta && size > MAX_META {
-                return Err(bad("служебная запись архива слишком велика - поток остановлен", "an archive metadata record is too large - stream stopped"));
+                return Err(bad("files.an_archive_metadata_record_is"));
             }
             if kind == b'x' {
                 self.pax = Some(Vec::with_capacity(size as usize));
@@ -756,7 +756,7 @@ impl<R: std::io::Read> std::io::Read for TarGuard<R> {
                 }
             }
             self.data = size;
-            self.skip = size.div_ceil(512).checked_mul(512).ok_or_else(|| bad("неверный размер в заголовке архива - поток остановлен", "invalid size in an archive header - stream stopped"))?;
+            self.skip = size.div_ceil(512).checked_mul(512).ok_or_else(|| bad("files.invalid_size_in_an_archive"))?;
             if self.skip == 0 {
                 if let Some(pax) = self.pax.take() {
                     self.pax_size = pax_size(&pax);
@@ -788,10 +788,10 @@ pub fn local_tar_size(path: &Path) -> u64 {
 pub fn upload_tree(r: &Remote, from: &Path, dir: &str) -> Result<Tree, String> {
     let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !path_ok(dir) || !name_ok(&name) {
-        return Err(crate::lang::t("недопустимое имя", "invalid name").into());
+        return Err(crate::lang::t("files.invalid_name").into());
     }
     if !from.is_dir() {
-        return Err(crate::lang::t("на этом компьютере такой папки нет", "there is no such folder on this computer").into());
+        return Err(crate::lang::t("files.there_is_no_such_folder").into());
     }
     let mut tree = Tree::default();
     let mut stack = vec![from.to_path_buf()];

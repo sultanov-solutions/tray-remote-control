@@ -43,8 +43,8 @@ pub fn fingerprints(out: &str) -> Vec<String> {
 /// (машины ссылаются на них), пути к ним пустеют.
 pub fn sanitize(text: &str) -> Result<String, String> {
     let mut v: Value = serde_json::from_str(&config::strip_comments(text.trim_start_matches('\u{feff}')))
-        .map_err(|e| tr!("Файл настроек не разобрать: {e}", "The settings file cannot be parsed: {e}"))?;
-    let Some(root) = v.as_object_mut() else { return Err(tr!("Файл настроек: ожидались фигурные скобки", "The settings file: curly braces were expected")) };
+        .map_err(|e| tr!("pair.the_settings_file_cannot_be", e = e))?;
+    let Some(root) = v.as_object_mut() else { return Err(tr!("pair.the_settings_file_curly_braces")) };
     root.remove("editor");
     root.remove("browser");
     if let Some(keys) = root.get_mut("keys").and_then(Value::as_object_mut) {
@@ -66,7 +66,7 @@ pub fn sanitize(text: &str) -> Result<String, String> {
 
 /// Открытый текст для `pair::seal`: JSON `{v, settings, hosts, from, created}`; `hosts` - по id машины.
 pub fn pair_payload(cfg_file: &Path) -> Result<String, String> {
-    let text = std::fs::read_to_string(cfg_file).map_err(|e| tr!("Файл настроек не читается: {e}", "The settings file cannot be read: {e}"))?;
+    let text = std::fs::read_to_string(cfg_file).map_err(|e| tr!("pair.the_settings_file_cannot_be_2", e = e))?;
     let settings = sanitize(&text)?;
     let cfg = config::Config::load(cfg_file, false);
     let tool = keygen();

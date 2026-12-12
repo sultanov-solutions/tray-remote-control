@@ -19,7 +19,7 @@ pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
 #[cfg(target_os = "macos")]
 pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
     // AppleScript: строки передаются аргументами, а не вставляются в текст сценария
-    let (no, yes) = (crate::lang::t("Нет", "No"), crate::lang::t("Да", "Yes"));
+    let (no, yes) = (crate::lang::t("platform.no"), crate::lang::t("platform.yes"));
     let script = format!("on run argv\ndisplay dialog (item 2 of argv) with title (item 1 of argv) buttons {{\"{no}\", \"{yes}\"}} default button \"{no}\" with icon (item 3 of argv as integer)\nend run");
     Command::new("osascript")
         .args(["-e", &script, title, text, if danger { "2" } else { "1" }])
@@ -136,7 +136,7 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
         ("kitty", vec!["sh", "-c", &run]),
         ("xterm", vec!["-T", title, "-e", "sh", "-c", &run]),
     ];
-    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найдена программа терминала", "no terminal program found"));
+    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("platform.no_terminal_program_found"));
     for (exe, a) in tries {
         match Command::new(exe).args(&a).spawn() {
             Ok(_) => return Ok(()),
@@ -227,6 +227,17 @@ pub fn browser(preferred: &str) -> Option<Browser> {
         }
     }
     found.into_iter().find(|p| p.is_file()).map(|p| Browser { firefox: is_firefox(&p), exe: p })
+}
+
+/// Папка с текстами, которые можно править без пересборки: lang рядом с программой, а на macOS -
+/// в Resources внутри .app.
+pub fn lang_dir() -> PathBuf {
+    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    if dir.join("../Resources/lang").is_dir() {
+        return dir.join("../Resources/lang");
+    }
+    dir.join("lang")
 }
 
 // ---------------------------------------------------------------- автозапуск
@@ -464,8 +475,8 @@ pub fn os_name() -> String {
         let build = text.split('.').nth(2).and_then(|x| x.trim().parse::<u32>().ok()).unwrap_or(0);
         match build {
             0 => "Windows".into(),
-            b if b >= 22000 => tr!("Windows 11 (сборка {b})", "Windows 11 (build {b})"),
-            b => tr!("Windows 10 (сборка {b})", "Windows 10 (build {b})"),
+            b if b >= 22000 => tr!("platform.windows_11_build_b", b = b),
+            b => tr!("platform.windows_10_build_b", b = b),
         }
     })
     .clone()

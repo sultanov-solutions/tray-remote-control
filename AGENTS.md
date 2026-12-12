@@ -52,7 +52,8 @@ used only while a window is open.
 | `src/favicon.rs` | `--favicon` mode of the settings binary: fetches a site's icon through the proxy with curl, finds it in the page, decodes PNG/ICO to 16x16 RGBA. The tray only reads the result file. |
 | `src/pair.rs` | QR transfer of settings to the phone: code, Argon2id + AES-256-GCM seal/open, test vector. **Shared with the Android core (synced as is): keep it pure - std and its crates only, no `ssh`, `platform`, `lang`.** |
 | `src/pair_payload.rs` | Settings binary only: the plaintext for `pair::seal` - settings text plus host key fingerprints from `ssh-keygen -l -F` (never connects). The `--pair` window itself is `pair_window` in the settings binary. |
-| `src/lang.rs` | Language: `t(ru, en)`, `tr!(ru_fmt, en_fmt, args)`, `set`, `pin` (tests). |
+| `src/lang.rs` | Language: `t("key")`, `tr!("key", name = value)`, `set`, `pin` (tests), `load_dir` / `extend` (user text files), `texts` (for the pages). Shared with the Android core. |
+| `lang/ru.json`, `lang/en.json` | All UI texts: flat `"area.key": "text with {name}"`, keys sorted, same keys and placeholders in both. Built in with `include_str!`, shipped as the `lang` folder. |
 | `src/icon.rs` | Tray icon badge, menu dots, the globe. |
 | `src/tests.rs` | Unit and end-to-end tests (run on Linux in the build container). |
 | `ui/settings.html`, `ui/files.html`, `ui/pair.html` | The pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
@@ -80,8 +81,12 @@ used only while a window is open.
 
 **Code**
 - Comments and doc comments in the code are in Russian; keep that style in existing files.
-- Every user-visible string exists in both languages: `crate::lang::t("ru", "en")` or
-  `tr!("ru {x}", "en {x}", x)`. Pages use `t(ru, en)` / `tx(ru, en)` and `data-en` attributes.
+- Every UI text is a key in `lang/ru.json` and `lang/en.json`; never write texts in code. Rust:
+  `crate::lang::t("area.key")` or `tr!("area.key", name = value)` (named `{name}` only; format a
+  number or `{:?}` value to a string first). Pages get their texts from Rust (`page.<name>.*` keys)
+  and use `t("key")` / `tf("key", {name: v})` and `data-t` / `data-t-title` / `data-t-placeholder`.
+  `cargo test` checks both files (same keys, same placeholders, sorted) and that every key used in
+  `src/` and `ui/` exists.
 - Anything from settings, machines or clusters that reaches a command line or a local path is
   validated first (see the security skill). Prefer argument lists to shells.
 - Pages set text with `textContent` only.

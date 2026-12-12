@@ -63,8 +63,10 @@ fn load(file: &Path) -> Value {
             "prefs": prefs,
             "auto": std::env::var("TRC_SETTINGS_TEST").is_ok(),
             "lang": lang::code(),
+            "langs": lang::names(),
+            "texts": lang::texts(&["page.settings."]),
         }),
-        Err(e) => json!({ "error": tr!("Файл настроек не читается: {e}", "The settings file cannot be read: {e}") }),
+        Err(e) => json!({ "error": tr!("settings.the_settings_file_cannot_be", e = e) }),
     }
 }
 
@@ -75,7 +77,7 @@ fn check(text: &str) -> Value {
     let was = lang::code();
     let problems = match std::fs::write(&tmp, text) {
         Ok(()) => config::Config::load(&tmp, false).problems,
-        Err(e) => vec![tr!("не удалось проверить настройки: {e}", "could not check the settings: {e}")],
+        Err(e) => vec![tr!("settings.could_not_check_the_settings", e = e)],
     };
     let _ = std::fs::remove_file(&tmp);
     lang::set(was);
@@ -130,13 +132,13 @@ fn config_from(text: &str) -> config::Config {
 /// Кластер с именем `id` из настроек и порт прокси, если вход через машину.
 fn cluster_from(c: &config::Config, id: &str) -> Result<(config::Cluster, Option<u16>), String> {
     let Some(k) = c.clusters.iter().find(|k| k.id == id).cloned() else {
-        let why = c.problems.iter().find(|p| p.contains(&format!("[{id}]"))).cloned().unwrap_or_else(|| lang::t("кластер не описан", "the cluster is not described").into());
+        let why = c.problems.iter().find(|p| p.contains(&format!("[{id}]"))).cloned().unwrap_or_else(|| lang::t("settings.the_cluster_is_not_described").into());
         return Err(why);
     };
     if k.via.is_empty() {
         return Ok((k, None));
     }
-    let m = c.machines.iter().find(|m| m.id == k.via).ok_or_else(|| lang::t("нет машины для входа", "no machine to connect through").to_string())?;
+    let m = c.machines.iter().find(|m| m.id == k.via).ok_or_else(|| lang::t("settings.no_machine_to_connect_through").to_string())?;
     // свой файл настроек ssh: машина может быть ещё не сохранена, а файл значка трогать нельзя
     let file = ssh::config_path().with_file_name("ssh_config.settings");
     let text = ssh::build_config(c, &file);
@@ -189,12 +191,12 @@ fn kube_reply(cmd: &str, args: &Value) -> Value {
                     return json!({ "error": kube::explain(if probe.err.is_empty() { &probe.out } else { &probe.err }) });
                 }
             }
-            json!({ "namespaces": [], "denied": lang::t("Токену нельзя смотреть список пространств имён - впишите нужные вручную.", "The token may not list namespaces - type the ones you need by hand.") })
+            json!({ "namespaces": [], "denied": lang::t("settings.the_token_may_not_list") })
         }
         "kube_suggest" => {
             let ns = s("ns");
             if !kube::label_ok(&ns) {
-                return json!({ "error": lang::t("недопустимое пространство имён", "invalid namespace") });
+                return json!({ "error": lang::t("settings.invalid_namespace") });
             }
             let c = config_from(&s("text"));
             let (k, port) = match cluster_from(&c, &s("id")) {
@@ -212,11 +214,11 @@ fn kube_reply(cmd: &str, args: &Value) -> Value {
         }
         "ifaces" => {
             let c = config_from(&s("text"));
-            let Some(m) = c.machines.iter().find(|m| m.id == s("machine")) else { return json!({ "error": lang::t("машина не описана", "the machine is not described") }) };
+            let Some(m) = c.machines.iter().find(|m| m.id == s("machine")) else { return json!({ "error": lang::t("settings.the_machine_is_not_described") }) };
             let script = poll::lists_script();
             let out = if m.local {
                 if cfg!(windows) {
-                    return json!({ "error": lang::t("службы на этом компьютере поддерживаются только в Linux", "services on this computer are supported only on Linux") });
+                    return json!({ "error": lang::t("settings.services_on_this_computer_are") });
                 }
                 ssh::run_program(Path::new("sh"), &["-c".into(), format!("export LC_ALL=C; {script}")], std::time::Duration::from_secs(20))
             } else {
@@ -267,7 +269,7 @@ fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
     step("контексты kubeconfig", kube::contexts(&k.kubeconfig).map(|(l, cur)| format!("{} шт., текущий задан: {}", l.len(), !cur.is_empty())));
     let bad = config::Cluster { context: "trc-no-such-context".into(), ..k.clone() };
     let out = kube::run(&bad, port, &["get".into(), "pods".into(), "-n".into(), "default".into(), "-o".into(), "name".into()], std::time::Duration::from_secs(20));
-    step("чужой контекст - понятная ошибка", if out.code != 0 && kube::explain(&out.err) == lang::t("в kubeconfig нет такого контекста", "there is no such context in kubeconfig") { Ok(kube::explain(&out.err)) } else { Err(format!("код {}: {}", out.code, ssh::first_line(&out.err))) });
+    step("чужой контекст - понятная ошибка", if out.code != 0 && kube::explain(&out.err) == lang::t("settings.there_is_no_such_context") { Ok(kube::explain(&out.err)) } else { Err(format!("код {}: {}", out.code, ssh::first_line(&out.err))) });
     let ns = kube::run(&k, port, &["get".into(), "namespaces".into(), "-o".into(), "name".into(), "--request-timeout=20s".into()], std::time::Duration::from_secs(30));
     step("список пространств имён", Ok(if ns.code == 0 { format!("{} шт.", kube::parse_namespaces(&ns.out).len()) } else { format!("нет ({})", kube::explain(&ns.err)) }));
     let polled = kube::poll(&k, port);
@@ -332,7 +334,7 @@ fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &st
 fn pick(args: &Value) -> Value {
     let mut dlg = rfd::FileDialog::new();
     if args["exe"].as_bool() == Some(true) && cfg!(windows) {
-        dlg = dlg.add_filter(lang::t("Программы", "Programs"), &["exe"]);
+        dlg = dlg.add_filter(lang::t("settings.programs"), &["exe"]);
     }
     let current = PathBuf::from(args["current"].as_str().unwrap_or(""));
     if let Some(dir) = current.parent().filter(|d| d.is_dir()) {
@@ -547,8 +549,8 @@ fn term_check(ssh_cfg: &str, alias: &str, report: &str) -> i32 {
 
 const PAIR_PAGE: &str = include_str!("../../ui/pair.html");
 
-/// Самое длинное, что помещается в один QR-код уровня M в байтовом режиме, с запасом.
-const QR_MAX: usize = 2300;
+/// Самое длинное, что помещается в один QR-код уровня L в байтовом режиме, с запасом.
+const QR_MAX: usize = 2900;
 
 /// Новый код, настройки и ключи хостов, зашифрованные им: ответ странице. Ничего не хранится, кроме
 /// текста QR (для «Сохранить в файл»).
@@ -571,7 +573,7 @@ fn pair_make(file: &Path, qr: &mut String) -> Value {
     let mut out = json!({ "code": code, "machines": machines, "hosts": hosts, "keys": keys });
     if qr.len() > QR_MAX {
         out["toolong"] = json!(true);
-    } else if let Ok(q) = qrcode::QrCode::with_error_correction_level(qr.as_bytes(), qrcode::EcLevel::M) {
+    } else if let Ok(q) = qrcode::QrCode::with_error_correction_level(qr.as_bytes(), qrcode::EcLevel::L) {
         out["size"] = json!(q.width());
         out["modules"] = json!(q.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect::<String>());
     } else {
@@ -586,8 +588,8 @@ fn pair_window(file: &str) {
     config::Config::load(&file, false); // язык окна - из настроек
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title(lang::t("Tray Remote Control - телефон", "Tray Remote Control - phone"))
-        .with_inner_size(LogicalSize::new(520.0, 720.0))
+        .with_title(lang::t("settings.tray_remote_control_phone"))
+        .with_inner_size(LogicalSize::new(640.0, 860.0))
         .with_min_inner_size(LogicalSize::new(420.0, 560.0))
         .with_theme(Some(Theme::Dark))
         .with_window_icon(Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok())
@@ -619,13 +621,15 @@ fn pair_window(file: &str) {
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let id = msg["id"].as_u64().unwrap_or(0);
                 let reply = match msg["cmd"].as_str().unwrap_or("") {
+                    "init" => json!({ "lang": lang::code(), "texts": lang::texts(&["page.pair."]) }),
                     "new" => {
                         let mut r = pair_make(&file, &mut qr);
                         r["lang"] = json!(lang::code());
+                        r["texts"] = lang::texts(&["page.pair."]);
                         r
                     }
                     "save" if !qr.is_empty() => {
-                        let path = rfd::FileDialog::new().set_title(lang::t("Сохранить в файл", "Save to file")).set_file_name("trc-settings.trcpair").save_file();
+                        let path = rfd::FileDialog::new().set_title(lang::t("settings.save_to_file")).set_file_name("trc-settings.trcpair").save_file();
                         match path.map(|p| std::fs::write(p, qr.as_bytes())) {
                             Some(Err(e)) => json!({ "error": e.to_string() }),
                             Some(Ok(())) => json!({ "saved": true }),
@@ -643,6 +647,7 @@ fn pair_window(file: &str) {
 }
 
 fn main() {
+    lang::load_dir(&platform::lang_dir());
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--term-check" {
         std::process::exit(term_check(&args[2], &args[3], &args[4]));
@@ -687,7 +692,7 @@ fn main() {
         event_loop.set_activation_policy(ActivationPolicy::Regular);
     }
     let window = WindowBuilder::new()
-        .with_title(lang::t("Tray Remote Control - настройки", "Tray Remote Control - settings"))
+        .with_title(lang::t("settings.tray_remote_control_settings"))
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
         .with_min_inner_size(LogicalSize::new(700.0, 460.0))
         .with_theme(Some(Theme::Dark))

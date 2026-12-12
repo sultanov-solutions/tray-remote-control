@@ -21,6 +21,8 @@ cp "$BIN/tray-remote-control" "$BIN/tray-remote-control-settings" "$APP/Contents
 # kubectl for the Kubernetes clusters lives next to the program (packaging/fetch-kubectl.sh)
 if [ -f "$BIN/kubectl" ]; then cp "$BIN/kubectl" "$APP/Contents/MacOS/"; fi
 chmod 755 "$APP/Contents/MacOS/"*
+# texts of the interface: the program reads Resources/lang next to its executables
+cp -r "$ROOT/lang" "$APP/Contents/Resources/lang"
 sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 
 # icon: every size macOS asks for, from the 256 px original

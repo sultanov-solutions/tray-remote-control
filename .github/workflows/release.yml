@@ -98,6 +98,8 @@ jobs:
           # clients that read their own file instead of AGENTS.md (Claude Code, Gemini CLI, Qwen Code) import it
           cp packaging/agent/CLAUDE.md packaging/agent/GEMINI.md packaging/agent/QWEN.md "$dir/"
           cp -r packaging/agent/skills "$dir/skills"
+          # texts of the interface: editable next to the program (macOS: bundle.sh puts them into the .app)
+          if [ "${{ runner.os }}" != "macOS" ]; then cp -r lang "$dir/lang"; fi
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$dir.zip" "$dir" > /dev/null
           elif [ "${{ runner.os }}" = "macOS" ]; then
