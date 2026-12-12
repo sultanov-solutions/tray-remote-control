@@ -108,10 +108,12 @@ from the user folder:
 | macOS   | `~/Library/Application Support/TrayRemoteControl/tray-remote-control.json` |
 
 - The file is created with a commented template on first start.
-- *Settings…* in the tray menu opens the settings window. *Save* (Ctrl+S) writes the file and
+- *Settings ▸ Configuration…* in the tray menu opens the settings window. The *Settings* submenu also holds
+  *Connect a phone…*, *Agent access (MCP)*, *Agent log…*, *Open … in editor*, *Reload settings* and
+  *Start with the system*. *Save* (Ctrl+S) writes the file and
   keeps the window open; the tray applies the change within a few seconds.
-- The file can be edited by hand: the tray notices the change by itself; *Reload settings* forces
-  it. Lines starting with `//` are comments (the settings window does not keep them; the previous
+- The file can be edited by hand: the tray notices the change by itself; *Settings ▸ Reload settings*
+  forces it. Lines starting with `//` are comments (the settings window does not keep them; the previous
   file stays next to it as `.bak`).
 - A file with a syntax error is not applied (the settings loaded before stay in use); the menu
   shows the line and column.
@@ -285,6 +287,20 @@ A pod with several containers asks which one. The console and the files are avai
 pod is Running (or NotReady) and need `sh` in the image; whole folders need `tar`. Logs are always
 available. A cluster answer with more than 3000 pods is cut, with a warning in the menu.
 
+## Phone
+
+*Settings ▸ Connect a phone…* opens a window with a QR code and a one-time code like `K7Q2-9MXP`. In the
+Android app: *Settings → Import from computer*, scan the QR, type the code.
+
+- Sent: the saved settings file as it is (it holds no secrets), and the SHA-256 fingerprints of the host keys
+  your computer already trusts for the machines in it (read from `known_hosts` with `ssh-keygen -F`; the
+  program never connects to a machine for this), the tray version and the time.
+- Never sent: private keys, passwords, kubeconfig contents, agent settings.
+- The QR is encrypted with the code (Argon2id + AES-256-GCM); a photo of the QR is useless without it. The
+  code is valid for 15 minutes and is forgotten when the window closes; *New code* makes another.
+- No network is used: the transfer is the camera. If the settings are too big for one QR, *Save to file*
+  writes `trc-settings.trcpair`, which the phone imports with the same code.
+
 ## Updates
 
 Once a day the tray asks GitHub for the latest release (one small request through the system
@@ -316,7 +332,7 @@ restart containers, run a command in a pod. The agent client starts
 
 Access is granted in three layers:
 
-1. **Master switch** - *Agent access (MCP)* in the tray menu (and in *Settings → General*). Off by
+1. **Master switch** - *Settings ▸ Agent access (MCP)* in the tray menu (and in *Settings → General*). Off by
    default. While it is off every call is refused; switching it off works immediately, also in the
    middle of an agent's session.
 2. **Per machine and per cluster** - *Agent access (MCP)* in their settings (`"mcp"` in the file):

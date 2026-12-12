@@ -36,7 +36,7 @@ master switch is bound to that file.
 
 ## Before it works - the person decides
 
-1. *Agent access (MCP)* in the tray menu must be on (also in *Settings → General*).
+1. *Settings ▸ Agent access (MCP)* in the tray menu must be on (also in *Settings → General*).
 2. Each machine and cluster has *Agent access (MCP)*: none (default), `read`, `act`
    (key `"mcp"` in the settings file - see the `tray-remote-control-settings` skill).
 

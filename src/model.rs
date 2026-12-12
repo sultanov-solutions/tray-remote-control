@@ -510,7 +510,7 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
         items.push(Item::info("i:problem:more".into(), tr!("⚠ …и ещё замечаний: {}", "⚠ …and {} more issues", c.problems.len() - 8)));
     }
     if c.machines.is_empty() {
-        items.push(Item::info("i:empty".into(), crate::lang::t("Машины не заданы: откройте «Настройки», затем «Перечитать настройки»", "No machines defined: open \"Settings…\", then \"Reload settings\"").into()));
+        items.push(Item::info("i:empty".into(), crate::lang::t("Машины не заданы: откройте «Настройки ▸ Конфигурация…», затем «Перечитать настройки»", "No machines defined: open \"Settings ▸ Configuration…\", then \"Reload settings\"").into()));
     }
     items.push(Item::sep("s:top".into()));
     for (i, m) in c.machines.iter().enumerate() {
@@ -527,11 +527,19 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
     }
     let all_busy = !states.is_empty() && states.iter().all(|s| s.refreshing);
     items.push(Item::action("refresh".into(), if all_busy { crate::lang::t("Обновляется…", "Refreshing…").into() } else { crate::lang::t("Обновить сейчас", "Refresh now").into() }, !all_busy && (!c.machines.is_empty() || !c.clusters.is_empty())));
-    items.push(Item::sep("s:tools".into()));
-    items.push(Item { id: "autostart".into(), text: crate::lang::t("Запускать вместе с системой", "Start with the system").into(), enabled: true, kind: Kind::Check(autostart), dot: None });
-    items.push(Item::action("settings".into(), crate::lang::t("Настройки…", "Settings…").into(), true));
-    items.push(Item::action("edit".into(), crate::lang::t("Открыть tray-remote-control.json в редакторе", "Open tray-remote-control.json in editor").into(), true));
-    items.push(Item::action("reload".into(), crate::lang::t("Перечитать настройки", "Reload settings").into(), true));
+    // всё служебное - в одном подменю; состояние «Доступ агентов» дописывает значок (agents::enabled_for)
+    let tools = vec![
+        Item::action("settings".into(), crate::lang::t("Конфигурация…", "Configuration…").into(), true),
+        Item::action("pair".into(), crate::lang::t("Подключить телефон…", "Connect a phone…").into(), true),
+        Item::sep("s:tools:1".into()),
+        Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: Kind::Check(false), dot: None },
+        Item::action("mcplog".into(), crate::lang::t("Журнал агентов…", "Agent log…").into(), true),
+        Item::sep("s:tools:2".into()),
+        Item::action("edit".into(), crate::lang::t("Открыть tray-remote-control.json в редакторе", "Open tray-remote-control.json in editor").into(), true),
+        Item::action("reload".into(), crate::lang::t("Перечитать настройки", "Reload settings").into(), true),
+        Item { id: "autostart".into(), text: crate::lang::t("Запускать вместе с системой", "Start with the system").into(), enabled: true, kind: Kind::Check(autostart), dot: None },
+    ];
+    items.push(Item { id: "settings-menu".into(), text: crate::lang::t("Настройки", "Settings").into(), enabled: true, kind: Kind::Sub(tools), dot: None });
     items.push(Item::action("quit".into(), crate::lang::t("Выход", "Quit").into(), true));
     items
 }

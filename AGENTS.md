@@ -50,10 +50,12 @@ used only while a window is open.
 | `src/agents.rs` | Agent access: master switch file bound to one settings file, agent log with rotation. |
 | `src/update.rs` | Updates: release check through system curl, SHA-256, download, the `--update` process that replaces files with rollback. |
 | `src/favicon.rs` | `--favicon` mode of the settings binary: fetches a site's icon through the proxy with curl, finds it in the page, decodes PNG/ICO to 16x16 RGBA. The tray only reads the result file. |
+| `src/pair.rs` | QR transfer of settings to the phone: code, Argon2id + AES-256-GCM seal/open, test vector. **Shared with the Android core (synced as is): keep it pure - std and its crates only, no `ssh`, `platform`, `lang`.** |
+| `src/pair_payload.rs` | Settings binary only: the plaintext for `pair::seal` - settings text plus host key fingerprints from `ssh-keygen -l -F` (never connects). The `--pair` window itself is `pair_window` in the settings binary. |
 | `src/lang.rs` | Language: `t(ru, en)`, `tr!(ru_fmt, en_fmt, args)`, `set`, `pin` (tests). |
 | `src/icon.rs` | Tray icon badge, menu dots, the globe. |
 | `src/tests.rs` | Unit and end-to-end tests (run on Linux in the build container). |
-| `ui/settings.html`, `ui/files.html` | The two pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
+| `ui/settings.html`, `ui/files.html`, `ui/pair.html` | The pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
 | `packaging/` | kubectl pin and fetch script, macOS bundle, agent files shipped in releases. |
 | `docker/` | Build container (Rust + mingw + GTK/WebKit headers). |
 
@@ -99,7 +101,7 @@ used only while a window is open.
   `tray-remote-control-settings` treats its first argument as a settings path and creates a
   template file with that name (`--help`, or `--kube-check a b` with a missing argument), and
   `tray-remote-control` starts the tray. Counts: settings binary `--files` 5 values, `--pod` 5,
-  `--files-check` 4, `--term-check` 3, `--kube-check` 3, `--mcp` 0 or 1, `--update` 5, `--favicon` 3; tray `--selftest` 2, `--selftest-remote` 2,
+  `--files-check` 4, `--term-check` 3, `--kube-check` 3, `--mcp` 0 or 1, `--update` 5, `--favicon` 3, `--pair` 1; tray `--selftest` 2, `--selftest-remote` 2,
   `--selftest-local` 1.
 - Windows builds into `dist/` fail with "Device or resource busy" while the tray started from
   `dist/` runs: stop only those processes (by path) first, start the tray again after the build.

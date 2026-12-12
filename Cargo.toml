@@ -19,6 +19,14 @@ sys-locale = "0.3"
 portable-pty = "0.9"
 wry = "0.58"
 png = "0.18"
+# pair.rs: перенос настроек на телефон (общий с ядром Android)
+argon2 = { version = "0.6", features = ["zeroize"] }
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+miniz_oxide = "0.9"
+base64 = "0.23"
+getrandom = "0.4"
+zeroize = "1"
+qrcode = { version = "0.15", default-features = false }
 
 [build-dependencies]
 winresource = "0.1"

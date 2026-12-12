@@ -18,7 +18,7 @@ runs `ssh` / `kubectl` commands for them.
 | Part | File | Role |
 |------|------|------|
 | Tray icon | `tray-remote-control(.exe)` | Polls machines and clusters, shows the menu, runs actions. |
-| Settings and file windows | `tray-remote-control-settings(.exe)` | Started by the tray: *Settings…*, *Open files…*, *Pod files…*. |
+| Settings and file windows | `tray-remote-control-settings(.exe)` | Started by the tray: *Settings ▸ Configuration…*, *Settings ▸ Connect a phone…*, *Open files…*, *Pod files…*. |
 | kubectl | `kubectl(.exe)` | Pinned Kubernetes client used for clusters. Must stay next to the tray executable. |
 
 On macOS all three are inside `Tray Remote Control.app/Contents/MacOS/`.
@@ -68,7 +68,7 @@ Then:
    exactly `--mcp`. Config files can hold other servers' tokens: do not print them.
 2. Most clients load MCP servers only at start: tell the person to restart the client or the
    session, or reload MCP servers if the client can.
-3. The tools answer only after the person allows it: *Agent access (MCP)* on in the tray menu, and
+3. The tools answer only after the person allows it: *Settings ▸ Agent access (MCP)* on in the tray menu, and
    `read` or `act` on each machine or cluster (Settings → the machine → *Agent access (MCP)*). Off
    by default. Tell the person; do not change it yourself.
 4. Check with the `list_targets` tool. What to do next: the `tray-remote-control-mcp` skill.
@@ -110,7 +110,7 @@ The program uses the first that exists:
   alias.
 - **Nothing is installed on machines or in clusters.** Do not suggest installing an agent there;
   the program needs only SSH access (and `sudo` for actions that need root).
-- The tray applies a saved file by itself within a few seconds; *Reload settings* in the menu
+- The tray applies a saved file by itself within a few seconds; *Settings ▸ Reload settings* in the menu
   forces it. The person does not need to restart anything.
 
 ## Validate a settings file

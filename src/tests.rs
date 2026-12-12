@@ -1222,3 +1222,115 @@ fn units_for_the_settings_pick_list() {
     assert_eq!(pairs, [("ssh", "active, running"), ("bad", "failed, failed"), ("wg-quick@wg0", "inactive, dead"), ("netbird", "disabled"), ("wg-quick@", "disabled")]);
     assert!(poll::service_units("junk").is_empty());
 }
+
+// ---------------------------------------------------------------- перенос настроек на телефон (pair.rs)
+
+const VEC_PLAIN: &str = r#"{"v":1,"settings":"{}","hosts":{},"from":"test","created":0}"#;
+const VEC_QR: &str = "TRC1:AREREREREREREREREREREREiIiIiIiIiIiIiIiL0foQDVXSx5kma3o9Oi_n1r5nmt9gMy6dSTwjtbDSCKAB93rbn9t14YcXktzKUnj4r8EFRJOnAqF4Go4x4vXQ31jgG_YPFWKHKjVXxJZTGFTo";
+
+#[test]
+fn pair_fixed_vector() {
+    let qr = crate::pair::seal_with(VEC_PLAIN.as_bytes(), "K7Q2-9MXP", [0x11; 16], [0x22; 12]).unwrap();
+    assert_eq!(qr, VEC_QR);
+    assert_eq!(crate::pair::open(&qr, "k7q2 9mxp").unwrap(), VEC_PLAIN.as_bytes());
+}
+
+#[test]
+fn pair_round_trip_and_damage() {
+    let code = crate::pair::new_code();
+    let qr = crate::pair::seal("настройки".as_bytes(), &code).unwrap();
+    assert!(qr.starts_with("TRC1:"));
+    assert_eq!(crate::pair::open(&format!("  {qr}\n"), &code).unwrap(), "настройки".as_bytes());
+    // чужой код и порча - одна и та же ошибка
+    let wrong = crate::pair::open(&qr, "K7Q2-9MXP").unwrap_err();
+    let mut b = qr.clone().into_bytes();
+    let last = b.len() - 2;
+    b[last] = if b[last] == b'A' { b'B' } else { b'A' };
+    assert_eq!(crate::pair::open(&String::from_utf8(b).unwrap(), &code).unwrap_err(), wrong);
+}
+
+#[test]
+fn pair_rejects_bad_text() {
+    let qr = VEC_QR;
+    assert!(crate::pair::open("TRC2:AAAA", "K7Q2-9MXP").is_err());
+    assert!(crate::pair::open("AAAA", "K7Q2-9MXP").is_err());
+    assert!(crate::pair::open("TRC1:не base64!", "K7Q2-9MXP").is_err());
+    assert!(crate::pair::open("TRC1:AAAA", "K7Q2-9MXP").unwrap_err().contains("damaged"));
+    assert!(crate::pair::open(&qr[..qr.len() - 30], "K7Q2-9MXP").is_err());
+    // версия 0x02: подменяем первый байт блока
+    use base64::Engine;
+    let mut blob = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&qr[5..]).unwrap();
+    blob[0] = 2;
+    let v2 = format!("TRC1:{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(blob));
+    assert_eq!(crate::pair::open(&v2, "K7Q2-9MXP").unwrap_err(), "unsupported format version");
+    // salt под защитой AAD: подмена байта salt - та же общая ошибка, что и неверный код
+    let mut blob = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&qr[5..]).unwrap();
+    blob[1] ^= 1;
+    assert!(crate::pair::open(&format!("TRC1:{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(blob)), "K7Q2-9MXP").is_err());
+    assert!(crate::pair::open(&format!("TRC1:{}", "A".repeat(5 << 20)), "K7Q2-9MXP").unwrap_err().contains("damaged"));
+}
+
+#[test]
+fn pair_code_forms() {
+    use crate::pair::normalize_code as n;
+    assert_eq!(n("k7q2-9mxp").as_deref(), Some("K7Q29MXP"));
+    assert_eq!(n("K7Q2 9MXP").as_deref(), Some("K7Q29MXP"));
+    assert_eq!(n("OIL0-1ILO").as_deref(), Some("01101110"));
+    assert_eq!(n("K7Q2-9MX"), None);
+    assert_eq!(n("K7Q2-9MXPA"), None);
+    assert_eq!(n("U7Q2-9MXP"), None);
+    let c = crate::pair::new_code();
+    assert_eq!(c.len(), 9);
+    assert_eq!(c.as_bytes()[4], b'-');
+    assert!(c.chars().filter(|c| *c != '-').all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c)));
+    assert_ne!(c, crate::pair::new_code());
+}
+
+#[test]
+fn pair_decompression_bomb_fails() {
+    let bomb = vec![0u8; 10 << 20];
+    let qr = crate::pair::seal_with(&bomb, "K7Q2-9MXP", [1; 16], [2; 12]).unwrap();
+    assert!(qr.len() < 100_000, "бомба мала: {}", qr.len());
+    assert!(crate::pair::open(&qr, "K7Q2-9MXP").is_err());
+}
+
+#[test]
+fn pair_fingerprints_parse() {
+    use crate::pair_payload::fingerprints as fp;
+    let out = "# Host example.com found: line 3\nexample.com ED25519 SHA256:AbC+/123\n# Host example.com found: line 4\n|1|salt=|hash= RSA SHA256:Zz9\n# Host example.com found: line 5\nexample.com ED25519 SHA256:AbC+/123\n";
+    assert_eq!(fp(out), vec!["SHA256:AbC+/123", "SHA256:Zz9"]);
+    assert!(fp("").is_empty());
+    // отозванный ключ: хост не берём вовсе; запись CA - не отпечаток хоста
+    assert!(fp("# Host h found: line 1\nh ED25519 SHA256:A\n# Host h found: line 2 REVOKED\nh RSA SHA256:B\n").is_empty());
+    assert_eq!(fp("# Host h found: line 1 CA\nh RSA SHA256:CA1\n# Host h found: line 2\nh ED25519 SHA256:K\n"), vec!["SHA256:K"]);
+}
+
+#[test]
+fn pair_settings_are_sanitized() {
+    let text = "// комментарий\n{ \"editor\": \"/usr/bin/vi\", \"browser\": \"/usr/bin/x\", \"keys\": { \"work\": \"/home/me/.ssh/k\" },\n \"machines\": { \"web1\": { \"host\": \"10.0.0.5\", \"user\": \"admin\", \"identity\": \"work\", \"mcp\": \"act\" },\n  \"web2\": { \"host\": \"10.0.0.6\", \"user\": \"admin\", \"identity\": \"/home/me/.ssh/k2\" } },\n \"clusters\": { \"shop\": { \"kubeconfig\": \"/home/me/.kube/c\", \"mcp\": \"read\" } } }";
+    let out = crate::pair_payload::sanitize(text).unwrap();
+    for gone in ["editor", "browser", "mcp", "kubeconfig", "/home/me", "/usr/bin"] {
+        assert!(!out.contains(gone), "{gone}: {out}");
+    }
+    assert!(out.contains("\"work\":\"\""), "{out}");
+    let c = Config::from_text(&out);
+    let names: Vec<&str> = c.machines.iter().map(|m| m.id.as_str()).collect();
+    assert!(names.contains(&"web1") && names.contains(&"web2"), "{names:?}");
+    assert!(crate::pair_payload::sanitize("[1]").is_err());
+}
+
+#[test]
+fn settings_submenu_contents() {
+    let c = load(GOOD);
+    let states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
+    let items = model::build(&c, &states, &[], &[], true);
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(&ids[ids.len() - 3..], ["refresh", "settings-menu", "quit"], "{ids:?}");
+    let mut t = String::new();
+    model::dump(&items, 0, &mut t);
+    let sub = t.split("[Настройки]\n").nth(1).unwrap();
+    let sub: Vec<&str> = sub.lines().take_while(|l| l.starts_with("   ")).map(str::trim).collect();
+    let ids: Vec<&str> = sub.iter().filter_map(|l| l.rsplit_once('<')).map(|(_, id)| id.trim_end_matches('>')).collect();
+    assert_eq!(ids, ["settings", "pair", "mcp", "mcplog", "edit", "reload", "autostart"], "{t}");
+    assert!(sub[0].starts_with("Конфигурация…") && sub[1].starts_with("Подключить телефон…") && sub.contains(&"(x) Запускать вместе с системой   <autostart>"), "{sub:?}");
+}

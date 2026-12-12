@@ -30,6 +30,10 @@ mod term;
 mod files_window;
 #[path = "../platform.rs"]
 mod platform;
+#[path = "../pair.rs"]
+mod pair;
+#[path = "../pair_payload.rs"]
+mod pair_payload;
 #[path = "../ssh.rs"]
 mod ssh;
 #[path = "../favicon.rs"]
@@ -541,6 +545,103 @@ fn term_check(ssh_cfg: &str, alias: &str, report: &str) -> i32 {
     std::process::exit(if ok { 0 } else { 2 });
 }
 
+const PAIR_PAGE: &str = include_str!("../../ui/pair.html");
+
+/// Самое длинное, что помещается в один QR-код уровня M в байтовом режиме, с запасом.
+const QR_MAX: usize = 2300;
+
+/// Новый код, настройки и ключи хостов, зашифрованные им: ответ странице. Ничего не хранится, кроме
+/// текста QR (для «Сохранить в файл»).
+fn pair_make(file: &Path, qr: &mut String) -> Value {
+    qr.clear();
+    let plain = match pair_payload::pair_payload(file) {
+        Ok(p) => p,
+        Err(e) => return json!({ "error": e }),
+    };
+    let info: Value = serde_json::from_str(&plain).unwrap_or(json!({}));
+    let hosts = info["hosts"].as_object().map(|h| h.len()).unwrap_or(0);
+    let keys: usize = info["hosts"].as_object().map(|h| h.values().map(|v| v.as_array().map(|a| a.len()).unwrap_or(0)).sum()).unwrap_or(0);
+    let machines = config::Config::load(file, false).machines.iter().filter(|m| !m.local).count();
+    let code = pair::new_code();
+    let text = match pair::seal(plain.as_bytes(), &code) {
+        Ok(t) => t,
+        Err(e) => return json!({ "error": e }),
+    };
+    *qr = text;
+    let mut out = json!({ "code": code, "machines": machines, "hosts": hosts, "keys": keys });
+    if qr.len() > QR_MAX {
+        out["toolong"] = json!(true);
+    } else if let Ok(q) = qrcode::QrCode::with_error_correction_level(qr.as_bytes(), qrcode::EcLevel::M) {
+        out["size"] = json!(q.width());
+        out["modules"] = json!(q.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect::<String>());
+    } else {
+        out["toolong"] = json!(true);
+    }
+    out
+}
+
+/// Окно «Подключить телефон»: QR с зашифрованными настройками и код. Закрытие забывает всё.
+fn pair_window(file: &str) {
+    let file = PathBuf::from(file);
+    config::Config::load(&file, false); // язык окна - из настроек
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title(lang::t("Tray Remote Control - телефон", "Tray Remote Control - phone"))
+        .with_inner_size(LogicalSize::new(520.0, 720.0))
+        .with_min_inner_size(LogicalSize::new(420.0, 560.0))
+        .with_theme(Some(Theme::Dark))
+        .with_window_icon(Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok())
+        .build(&event_loop)
+        .expect("окно");
+    let mut context = WebContext::new(Some(ssh::config_path().with_file_name("webview-pair")));
+    let proxy = event_loop.create_proxy();
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_html(PAIR_PAGE)
+        .with_background_color((24, 25, 28, 255))
+        .with_devtools(false)
+        .with_ipc_handler(move |request| {
+            let _ = proxy.send_event(request.body().clone());
+        });
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd")))]
+    let webview = builder.build(&window).expect("страница");
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        builder.build_gtk(window.default_vbox().expect("окно")).expect("страница")
+    };
+    let mut qr = String::new();
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => std::process::exit(0),
+            Event::UserEvent(body) => {
+                let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
+                let id = msg["id"].as_u64().unwrap_or(0);
+                let reply = match msg["cmd"].as_str().unwrap_or("") {
+                    "new" => {
+                        let mut r = pair_make(&file, &mut qr);
+                        r["lang"] = json!(lang::code());
+                        r
+                    }
+                    "save" if !qr.is_empty() => {
+                        let path = rfd::FileDialog::new().set_title(lang::t("Сохранить в файл", "Save to file")).set_file_name("trc-settings.trcpair").save_file();
+                        match path.map(|p| std::fs::write(p, qr.as_bytes())) {
+                            Some(Err(e)) => json!({ "error": e.to_string() }),
+                            Some(Ok(())) => json!({ "saved": true }),
+                            None => json!({}),
+                        }
+                    }
+                    "close" => std::process::exit(0),
+                    _ => json!({}),
+                };
+                let _ = webview.evaluate_script(&format!("window.__reply({id}, {reply})"));
+            }
+            _ => {}
+        }
+    });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--term-check" {
@@ -549,6 +650,9 @@ fn main() {
     // значок сайта: порт прокси, адрес страницы, файл результата
     if args.len() == 5 && args[1] == "--favicon" {
         std::process::exit(favicon::run(&args[2], &args[3], &args[4]));
+    }
+    if args.len() == 3 && args[1] == "--pair" {
+        return pair_window(&args[2]);
     }
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);

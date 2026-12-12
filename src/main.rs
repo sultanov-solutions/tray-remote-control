@@ -25,6 +25,10 @@ mod menu;
 mod model;
 mod platform;
 mod poll;
+#[allow(dead_code)] // шифрует и читает окно «телефон»; значку нужен только в проверках
+mod pair;
+#[cfg(test)]
+mod pair_payload;
 mod ssh;
 #[cfg(test)]
 mod tests;
@@ -441,10 +445,14 @@ impl App {
             }
         }
         let mut items = model::build_with(&self.cfg, &self.states, &self.kube, &open, &starting, platform::autostart_enabled());
-        // доступ агентов: общий выключатель и журнал - рядом с автозапуском
-        if let Some(at) = items.iter().position(|it| it.id == "autostart") {
-            items.insert(at + 1, model::Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: model::Kind::Check(agents::enabled_for(&self.cfg_file)), dot: None });
-            items.insert(at + 2, model::Item { id: "mcplog".into(), text: crate::lang::t("Журнал агентов…", "Agent log…").into(), enabled: true, kind: model::Kind::Action, dot: None });
+        // доступ агентов: состояние общего выключателя знает не модель, а файл рядом с настройками
+        let on = agents::enabled_for(&self.cfg_file);
+        for menu in items.iter_mut().filter(|it| it.id == "settings-menu") {
+            if let model::Kind::Sub(sub) = &mut menu.kind {
+                for it in sub.iter_mut().filter(|it| it.id == "mcp") {
+                    it.kind = model::Kind::Check(on);
+                }
+            }
         }
         // «Помощь» перед «Выход»: обновление, GitHub, о программе, журнал изменений
         if let Some(at) = items.iter().position(|it| it.id == "quit") {
@@ -1339,7 +1347,8 @@ impl App {
                 ),
             ),
             "update" => self.start_update(),
-            "settings" => self.settings(),
+            "settings" => self.settings(None),
+            "pair" => self.settings(Some("--pair")),
             "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
                     notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
@@ -1397,12 +1406,13 @@ impl App {
     /// Окно настроек - отдельная программа рядом с этой: её память занята, только пока окно открыто.
     /// Код завершения 0 значит «сохранено» - тогда настройки перечитываются. Нет программы окна -
     /// файл открывается в редакторе.
-    fn settings(&mut self) {
+    /// `mode` - режим окна: `--pair` вместо самих настроек (одно окно на оба).
+    fn settings(&mut self, mode: Option<&str>) {
         if self.settings_open.load(Ordering::SeqCst) {
             return;
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
-        match Command::new(&exe).arg(&self.cfg_file).spawn() {
+        match Command::new(&exe).args(mode).arg(&self.cfg_file).spawn() {
             Ok(mut child) => {
                 let (flag, closed) = (self.settings_open.clone(), self.settings_closed.clone());
                 flag.store(true, Ordering::SeqCst);
@@ -1415,6 +1425,7 @@ impl App {
                     flag.store(false, Ordering::SeqCst);
                 });
             }
+            Err(_) if mode.is_some() => notify(crate::lang::t("Не удалось открыть окно", "Could not open the window"), &exe.display().to_string()),
             Err(_) => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
                     notify(crate::lang::t("Не удалось открыть настройки", "Could not open the settings"), &e.to_string());
@@ -1699,7 +1710,7 @@ fn main() {
                 app.render();
                 app.tick();
                 if app.cfg.machines.is_empty() && app.cfg.clusters.is_empty() {
-                    notify(config::APP, crate::lang::t("Машины не заданы. Откройте меню значка → «Настройки», опишите машины и выберите «Перечитать настройки».", "No machines defined. Open the tray icon menu → \"Settings…\", describe your machines and choose \"Reload settings\"."));
+                    notify(config::APP, crate::lang::t("Машины не заданы. Откройте меню значка → «Настройки ▸ Конфигурация…», опишите машины и выберите «Перечитать настройки».", "No machines defined. Open the tray icon menu → \"Settings ▸ Configuration…\", describe your machines and choose \"Reload settings\"."));
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
