@@ -132,6 +132,10 @@ pub fn title(m: &Machine, s: &MState) -> String {
         Some(st) if !st.name.is_empty() && !st.name.eq_ignore_ascii_case(&m.label) => format!(" · {}", st.name),
         _ => String::new(),
     };
+    // «работает» не пишется: это и так видно по зелёной точке
+    if s.online() && s.down_note.is_empty() {
+        return format!("{}{}", m.label, host);
+    }
     format!("{}{} — {}", m.label, host, state_text(s))
 }
 
@@ -274,7 +278,7 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
             let dirs = c.dirs.iter().enumerate().map(|(n, (here, inside))| Item::action(id(&format!("dir{n}")), format!("{inside}   →   {here}"), true)).collect();
             sub.push(Item { id: format!("sub:{i}:c:{}:dirs", c.name), text: crate::lang::t("Открыть папку", "Open folder").into(), enabled: true, kind: Kind::Sub(dirs), dot: None });
         }
-        items.push(Item { id: format!("sub:{i}:c:{}", c.name), text: format!("{} — {}", c.name, container_state(c)), enabled: true, kind: Kind::Sub(sub), dot: Some(color) });
+        items.push(Item { id: format!("sub:{i}:c:{}", c.name), text: if c.state == "running" { c.name.clone() } else { format!("{} — {}", c.name, container_state(c)) }, enabled: true, kind: Kind::Sub(sub), dot: Some(color) });
     }
     let head = if !st.docker_error.is_empty() && list.is_empty() {
         crate::lang::t("Контейнеры Docker: нет данных", "Docker containers: no data").to_string()
@@ -427,7 +431,8 @@ fn pod_menu(k: usize, p: &Pod, now: i64) -> Item {
         }
     }
     let restarts = if p.restarts > 0 { format!("  ↻{}", p.restarts) } else { String::new() };
-    Item { id: format!("sub:k{k}:p:{key}"), text: format!("{} — {}{restarts}", p.name, p.status), enabled: true, kind: Kind::Sub(sub), dot: Some(health_color(p.health())) }
+    let text = if p.health() == Health::Good { format!("{}{restarts}", p.name) } else { format!("{} — {}{restarts}", p.name, p.status) };
+    Item { id: format!("sub:k{k}:p:{key}"), text, enabled: true, kind: Kind::Sub(sub), dot: Some(health_color(p.health())) }
 }
 
 fn cluster_menu(k: usize, cl: &Cluster, ks: Option<&KState>, machines: &[Machine]) -> Item {

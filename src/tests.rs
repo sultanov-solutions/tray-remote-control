@@ -226,7 +226,7 @@ fn menu_follows_state() {
     ];
     let mut text = String::new();
     model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
-    assert!(text.contains("Dev server · devbox — работает"), "{text}");
+    assert!(text.contains("[Dev server · devbox]"), "{text}");
     assert!(text.contains("Admin: открыть страницу  (сначала включите: VPN)  [недоступно]"), "{text}");
     assert!(text.contains("Mesh: включён (100.96.1.2)  →  выключить…"), "{text}");
     assert!(text.contains("Контейнеры Docker: работает 1 из 2"), "{text}");
@@ -234,7 +234,7 @@ fn menu_follows_state() {
     states[1].answered = true;
     states[1].error = "машина не отвечает".into();
     assert_eq!(model::badge(&c, &states).1, "2");
-    assert!(text.contains("[This computer — работает]") && text.contains("Этот компьютер, без SSH"), "{text}");
+    assert!(text.contains("[This computer]") && text.contains("Этот компьютер, без SSH"), "{text}");
     assert!(text.contains("<m:2:ctr:stop:db>") && !text.contains("<m:2:stop>") && !text.contains("<m:2:term>"), "{text}");
     assert_eq!(poll::parse_local_docker(-1, "", "").docker_error, "docker на этом компьютере не найден");
     assert_eq!(model::cores(1), "1 ядро");
