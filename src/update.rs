@@ -36,6 +36,19 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Коммит, из которого собрана программа (вшивает сборка на GitHub); пусто - собрана руками.
+pub fn commit() -> &'static str {
+    option_env!("TRC_COMMIT").unwrap_or("")
+}
+
+/// Версия для людей: у сборок с GitHub - с коротким коммитом, `0.4.2+a1b2c3d`.
+pub fn current_full() -> String {
+    match commit().get(..7) {
+        Some(c) => format!("{}+{c}", current()),
+        None => current().into(),
+    }
+}
+
 /// Версия как три числа; что не разобрать - нули.
 pub fn parse_version(v: &str) -> (u64, u64, u64) {
     let mut it = v.trim().trim_start_matches('v').split(['.', '-', '+']).map(|x| x.parse::<u64>().unwrap_or(0));
@@ -124,19 +137,44 @@ pub fn parse_latest(json: &str, current: &str) -> Result<Option<Release>, String
     if parse_version(&tag) <= parse_version(current) {
         return Ok(None);
     }
+    release_of(&v, tag.trim_start_matches('v').to_string(), tag)
+}
+
+/// Разбирает ответ GitHub о ночной сборке (выпуск `nightly`); `None` - она ещё собирается или это
+/// она и есть (тот же коммит).
+pub fn parse_nightly(json: &str, own_commit: &str) -> Result<Option<Release>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| crate::lang::t("непонятный ответ GitHub", "unexpected answer from GitHub").to_string())?;
+    if v["tag_name"].as_str() != Some("nightly") {
+        return Ok(None);
+    }
+    // строку «commit: …» выпуск получает, только когда выложены архивы всех систем
+    let commit = v["body"].as_str().unwrap_or("").lines().find_map(|l| l.trim().strip_prefix("commit: ")).map(str::trim).unwrap_or("");
+    if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) || commit == own_commit {
+        return Ok(None);
+    }
+    release_of(&v, format!("nightly {}", &commit[..7]), "nightly".into())
+}
+
+/// Архив этой системы и его сумма из ответа о выпуске.
+fn release_of(v: &Value, version: String, tag: String) -> Result<Option<Release>, String> {
     let name = archive_name(&tag);
     let url_of = |n: &str| v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(n))).and_then(|x| x["browser_download_url"].as_str()).map(String::from);
     let archive_url = url_of(&name).ok_or_else(|| tr!("в выпуске {tag} нет архива для этой системы", "release {tag} has no archive for this system"))?;
     let sum_url = url_of(&format!("{name}.sha256")).ok_or_else(|| tr!("в выпуске {tag} нет контрольной суммы архива", "release {tag} has no checksum for the archive"))?;
     let notes: String = v["body"].as_str().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(4000).collect();
-    Ok(Some(Release { version: tag.trim_start_matches('v').to_string(), tag, notes, archive_url, sum_url, archive_name: name }))
+    Ok(Some(Release { version, tag, notes, archive_url, sum_url, archive_name: name }))
 }
 
-/// Спрашивает GitHub о последнем выпуске.
-pub fn check() -> Result<Option<Release>, String> {
-    let url = test_source().unwrap_or_else(|| format!("https://api.github.com/repos/{REPO}/releases/latest"));
-    let body = fetch(&url, None, 20)?;
-    parse_latest(&String::from_utf8_lossy(&body), current())
+/// Спрашивает GitHub о последнем выпуске, а с `nightly` - о ночной сборке.
+pub fn check(nightly: bool) -> Result<Option<Release>, String> {
+    let which = if nightly { "tags/nightly" } else { "latest" };
+    let url = test_source().unwrap_or_else(|| format!("https://api.github.com/repos/{REPO}/releases/{which}"));
+    let body = String::from_utf8_lossy(&fetch(&url, None, 20)?).into_owned();
+    if nightly {
+        parse_nightly(&body, commit())
+    } else {
+        parse_latest(&body, current())
+    }
 }
 
 /// Служебная папка своя, а не общая: на Linux и macOS без HOME она оказалась бы в /tmp, где её мог

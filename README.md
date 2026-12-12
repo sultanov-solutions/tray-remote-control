@@ -128,7 +128,7 @@ Complete example: [config.example.json](config.example.json).
       },
       "tunnels": {
         "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
-        "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+        "wiki":  { "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" }
       },
       "commands": { "hosts": { "label": "Edit /etc/hosts", "run": "sudo vi /etc/hosts", "icon": "edit" } }
     },
@@ -150,7 +150,7 @@ Complete example: [config.example.json](config.example.json).
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
 | `keys` | Named SSH private keys: `"name": "path"`. |
 | `local` | `false` removes "This computer" from the menu. |
-| `updates` | `false` - do not check for new versions once a day. |
+| `updates` | `false` - do not check for new versions once a day; `"nightly"` - take nightly builds instead of releases (see [Updates](#updates)). |
 
 ### Machine (`machines.<name>`)
 
@@ -187,7 +187,7 @@ service, the confirmation for switching it off says that the connection will be 
 
 | Key | Meaning |
 |-----|---------|
-| `port` | Local port, 1024-65535, bound to `127.0.0.1`. |
+| `port` | Local port, 1024-65535, bound to `127.0.0.1`. Required for a forward. For a SOCKS site it is optional: the preferred port of the machine's proxy (from its first site); none or busy - a free one. |
 | `to` | Port forward: `host:port` as the machine sees it. |
 | `path` | Page to open, e.g. `/admin`. |
 | `https` | `true` - open `https://localhost:<port>`. |
@@ -195,10 +195,14 @@ service, the confirmation for switching it off says that the connection will be 
 | `requires` | Services that must be on; until then the item is greyed out. |
 | `browser`, `profile` | A browser and a profile folder name for this tunnel only. |
 
-A forward opens the page in the default browser (or the tunnel's `browser`). A SOCKS tunnel starts
-the browser with a separate profile (in the system temp folder) that sends everything, names
-included, through the machine. Clicking an open tunnel closes it. A port that is busy is reported
-when the tunnel is opened.
+A forward opens the page in the default browser (or the tunnel's `browser`). Clicking an open
+forward closes it. A port that is busy is reported when the tunnel is opened.
+
+All SOCKS sites of a machine (and the Kubernetes clusters that go through it) share one proxy. The
+machine's menu has a "Proxy: on / off" item to turn it on or off; clicking a site starts the proxy
+if needed and opens the browser with a profile of this machine (in the system temp folder) that
+sends everything, names included, through it. If the proxy restarts on another port, close the
+browser window of that server and open it again.
 
 ### Command (`commands.<name>`)
 
@@ -273,6 +277,13 @@ Once a day the tray asks GitHub for the latest release (one small request throug
 `curl`; turn it off with `"updates": false` or in *Settings → General*). A newer version
 appears in the menu as *Update to X.Y.Z…*; *Check for updates* asks right away. Nothing is
 downloaded until you confirm.
+
+**Nightly builds.** Every change on `main` that passes CI is built into the pre-release
+[`nightly`](https://github.com/sultanov-solutions/tray-remote-control/releases/tag/nightly), which
+replaces the previous one. With `"updates": "nightly"` the program offers it whenever its commit
+differs from the installed one; the menu item *Check the nightly build (X.Y.Z+commit)* shows
+which one is installed. These builds are for checking before a release and may be broken. Remove
+the key to go back to releases: the program moves on with the next release.
 
 After you confirm, a separate update process downloads the archive for your system, checks it
 against the release's `.sha256` file and only then lets the tray close. It replaces the program

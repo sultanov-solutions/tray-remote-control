@@ -316,19 +316,31 @@ fn machine_menu(i: usize, m: &Machine, s: &MState, open_tunnels: &[String], star
         };
         items.push(Item { id: format!("m:{i}:svc:{}", svc.id), text: svc_text(svc, state.clone()), enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) });
     }
+    // один прокси на машину: его состояние приходит в тех же списках, что и туннели ("proxy:<машина>[:<порт>]")
+    if m.tunnels.iter().any(|t| t.socks) {
+        let id = format!("m:{i}:proxy");
+        let port = open_tunnels.iter().find_map(|k| k.strip_prefix(&format!("proxy:{}:", m.id)));
+        if let Some(port) = port {
+            items.push(Item { id, text: tr!("Прокси: включён (порт {port})  →  выключить", "Proxy: on (port {port})  →  turn off"), enabled: true, kind: Kind::Action, dot: Some(Color::GREEN) });
+        } else if starting.contains(&format!("proxy:{}", m.id)) {
+            items.push(Item { id, text: crate::lang::t("Прокси: включается…", "Proxy: starting…").into(), enabled: false, kind: Kind::Action, dot: Some(Color::AMBER) });
+        } else {
+            items.push(Item { id, text: crate::lang::t("Прокси: выключен  →  включить", "Proxy: off  →  turn on").into(), enabled: can, kind: Kind::Action, dot: Some(Color::GRAY) });
+        }
+    }
     for t in &m.tunnels {
         let key = format!("{}/{}", m.id, t.id);
         let id = format!("m:{i}:tun:{}", t.id);
-        if open_tunnels.contains(&key) {
-            let text = tr!("{}: {}  →  закрыть", "{}: {}  →  close", t.label, if t.socks { crate::lang::t("прокси открыт", "proxy open") } else { crate::lang::t("туннель открыт", "tunnel open") });
-            items.push(Item { id, text, enabled: true, kind: Kind::Check(true), dot: None });
+        let miss = missing(m, s, t);
+        let need = if miss.is_empty() { String::new() } else { tr!("  (сначала включите: {})", "  (turn on first: {})", miss.join(", ")) };
+        if t.socks {
+            items.push(Item { id, text: tr!("{}: открыть в браузере через прокси{need}", "{}: open in browser via proxy{need}", t.label), enabled: can && miss.is_empty(), kind: Kind::Action, dot: None });
+        } else if open_tunnels.contains(&key) {
+            items.push(Item { id, text: tr!("{}: туннель открыт  →  закрыть", "{}: tunnel open  →  close", t.label), enabled: true, kind: Kind::Check(true), dot: None });
         } else if starting.contains(&key) {
             items.push(Item { id, text: tr!("{}: открывается…", "{}: opening…", t.label), enabled: false, kind: Kind::Check(false), dot: None });
         } else {
-            let miss = missing(m, s, t);
-            let what = if t.socks { crate::lang::t("открыть в браузере через прокси", "open in browser via proxy") } else { crate::lang::t("открыть страницу", "open page") };
-            let need = if miss.is_empty() { String::new() } else { tr!("  (сначала включите: {})", "  (turn on first: {})", miss.join(", ")) };
-            items.push(Item { id, text: format!("{}: {what}{need}", t.label), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
+            items.push(Item { id, text: format!("{}: {}{need}", t.label, crate::lang::t("открыть страницу", "open page")), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
         }
     }
     for c in &m.commands {

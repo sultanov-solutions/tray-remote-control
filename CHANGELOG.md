@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Nightly builds: every change on `main` that passes CI is published as the pre-release `nightly`.
+  `"updates": "nightly"` in the settings makes the program offer them instead of releases.
+
+### Changed
+- One SOCKS proxy per machine: its sites and the Kubernetes clusters that go through the machine
+  share it. The machine's menu has a "Proxy: on / off" item; a site click starts the proxy if needed.
+- `port` is optional for `type: socks` sites; a busy port falls back to a free one. If the proxy
+  restarts on another port, the program asks to reopen the server's browser window.
+- One browser profile per machine (`trc-<machine>`) instead of one per site; Firefox opens a new tab
+  in the running window.
+
 ## [0.4.2] - 2026-12-11
 
 "Connect" for any AI agent started in the program's folder.

@@ -53,6 +53,8 @@ enum UserEvent {
     Poll { idx: usize, gen: u64, out: ssh::Output },
     Done(Done),
     Tunnel { key: String, gen: u64, problem: Option<String> },
+    /// Прокси машины поднят (или нет); `open` - пункт-сайт, который надо открыть, когда прокси готов.
+    Proxy { machine: String, gen: u64, open: Option<String>, res: Result<u16, String> },
     /// Ответ кластера на опрос.
     Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
     /// Уведомление из фонового потока.
@@ -116,6 +118,10 @@ struct App {
     kube_last: Vec<Instant>,
     /// Прокси SOCKS по машинам (ключ - имя машины).
     socks: HashMap<String, SocksSlot>,
+    /// Машины, прокси которых сейчас поднимается по просьбе из меню.
+    proxy_starting: std::collections::HashSet<String>,
+    /// Порт прокси, с которым для машины последний раз запускали браузер: сменился - окно надо открыть заново.
+    browser_port: HashMap<String, u16>,
     /// Найденная новая версия; проверка идёт; скачивание и замена идут; когда проверять снова.
     update: Option<update::Release>,
     update_checking: bool,
@@ -202,6 +208,8 @@ impl App {
             kube: Vec::new(),
             kube_last: Vec::new(),
             socks: HashMap::new(),
+            proxy_starting: Default::default(),
+            browser_port: HashMap::new(),
             update: None,
             update_checking: false,
             updating: false,
@@ -272,6 +280,12 @@ impl App {
         });
         // прокси живёт, пока его машина не менялась
         self.socks.retain(|id, _| unchanged.contains(id));
+        self.proxy_starting.clear();
+        self.browser_port.retain(|id, _| unchanged.contains(id));
+        // желаемый порт прокси: из первого socks-туннеля машины; у прежних машин остаётся последний рабочий
+        for m in self.cfg.machines.iter().filter(|m| !unchanged.contains(&m.id)) {
+            kube::prefer_port(&m.alias(), m.tunnels.iter().find(|t| t.socks).map(|t| t.port).unwrap_or(0));
+        }
         // кластер сохраняет состояние, если ни он, ни машина входа не менялись
         let long_ago_k = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
         let mut old_kube: Vec<Option<KState>> = std::mem::take(&mut self.kube).into_iter().map(Some).collect();
@@ -346,8 +360,15 @@ impl App {
     // -------------------------------------------------------------- показ
 
     fn render(&mut self) {
-        let open: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.up).map(|(k, _)| k.clone()).collect();
-        let starting: Vec<String> = self.tunnels.iter().filter(|(_, t)| !t.up).map(|(k, _)| k.clone()).collect();
+        let mut open: Vec<String> = self.tunnels.iter().filter(|(_, t)| t.up).map(|(k, _)| k.clone()).collect();
+        let mut starting: Vec<String> = self.tunnels.iter().filter(|(_, t)| !t.up).map(|(k, _)| k.clone()).collect();
+        // прокси машин идут в тех же списках, под ключами "proxy:<машина>[:<порт>]"
+        starting.extend(self.proxy_starting.iter().map(|id| format!("proxy:{id}")));
+        for m in self.cfg.machines.iter().filter(|m| m.tunnels.iter().any(|t| t.socks)) {
+            if let Some(port) = self.proxy_port(&m.id) {
+                open.push(format!("proxy:{}:{port}", m.id));
+            }
+        }
         let mut items = model::build_with(&self.cfg, &self.states, &self.kube, &open, &starting, platform::autostart_enabled());
         // доступ агентов: общий выключатель и журнал - рядом с автозапуском
         if let Some(at) = items.iter().position(|it| it.id == "autostart") {
@@ -362,6 +383,9 @@ impl App {
                 ("update", tr!("Обновить до {}…", "Update to {}…", r.version), true)
             } else if self.update_checking {
                 ("update-check", crate::lang::t("Проверяю обновления…", "Checking for updates…").to_string(), false)
+            } else if self.cfg.nightly {
+                // на ночных сборках видно, какая стоит: по ней и сверяется проверка
+                ("update-check", tr!("Проверить ночную сборку ({})", "Check the nightly build ({})", update::current_full()), true)
             } else {
                 ("update-check", crate::lang::t("Проверить обновления", "Check for updates").to_string(), true)
             };
@@ -439,9 +463,9 @@ impl App {
         }
         self.update_checking = true;
         self.update_due = Instant::now() + Duration::from_secs(24 * 3600);
-        let proxy = self.proxy.clone();
+        let (proxy, nightly) = (self.proxy.clone(), self.cfg.nightly);
         std::thread::spawn(move || {
-            let res = update::check();
+            let res = update::check(nightly);
             let _ = proxy.send_event(UserEvent::Update { manual, res });
         });
         self.render();
@@ -459,7 +483,7 @@ impl App {
             Ok(None) => {
                 self.update = None;
                 if manual {
-                    notify(config::APP, &tr!("Установлена последняя версия ({})", "You have the latest version ({})", update::current()));
+                    notify(config::APP, &tr!("Установлена последняя версия ({})", "You have the latest version ({})", update::current_full()));
                 }
             }
             Err(e) => {
@@ -481,7 +505,7 @@ impl App {
         let question = tr!(
             "Установить версию {} (сейчас {})?\n\n{}\n\nЗначок закроется на пару секунд и запустится уже новой версии. Настройки не меняются; прежняя версия останется в папке .trc-previous.",
             "Install version {} (now {})?\n\n{}\n\nThe tray icon closes for a couple of seconds and starts again as the new version. Settings are not changed; the previous version stays in the .trc-previous folder.",
-            r.version, update::current(), notes
+            r.version, update::current_full(), notes
         );
         if !platform::confirm(&format!("{} · {}", config::APP, crate::lang::t("обновление", "update")), &question, false) {
             return;
@@ -542,8 +566,19 @@ impl App {
             return None;
         }
         let m = self.cfg.machines.iter().find(|m| m.id == c.via)?;
-        let slot = self.socks.entry(m.id.clone()).or_insert_with(|| Arc::new(Mutex::new(None))).clone();
-        Some((slot, m.alias()))
+        let (id, alias) = (m.id.clone(), m.alias());
+        Some((self.slot_of(&id), alias))
+    }
+
+    fn slot_of(&mut self, id: &str) -> SocksSlot {
+        self.socks.entry(id.into()).or_insert_with(|| Arc::new(Mutex::new(None))).clone()
+    }
+
+    /// Порт прокси машины, если он работает. Ячейка занята (поднимается) - считаем, что его нет.
+    fn proxy_port(&self, id: &str) -> Option<u16> {
+        let mut g = self.socks.get(id)?.try_lock().ok()?;
+        let s = g.as_mut()?;
+        if s.alive() { Some(s.port) } else { None }
     }
 
     /// Порт прокси для входа в кластер: `Ok(None)` - вход напрямую.
@@ -985,6 +1020,9 @@ impl App {
     fn tunnel(&mut self, i: usize, id: &str) {
         let m = &self.cfg.machines[i];
         let Some(t) = m.tunnels.iter().find(|x| x.id == id) else { return };
+        if t.socks {
+            return self.site(i, id);
+        }
         let key = format!("{}/{}", m.id, t.id);
         if let Some(run) = self.tunnels.remove(&key) {
             kill(&run.child);
@@ -998,9 +1036,9 @@ impl App {
         if !s.online() || s.busy || !model::missing(m, s, t).is_empty() {
             return;
         }
-        let forward = if t.socks { format!("127.0.0.1:{}", t.port) } else { format!("127.0.0.1:{}:{}:{}", t.port, t.remote_host, t.remote_port) };
+        let forward = format!("127.0.0.1:{}:{}:{}", t.port, t.remote_host, t.remote_port);
         let args: Vec<String> = [
-            "-F", &self.ssh_cfg.display().to_string(), "-N", "-T", if t.socks { "-D" } else { "-L" }, &forward,
+            "-F", &self.ssh_cfg.display().to_string(), "-N", "-T", "-L", &forward,
             "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", &m.alias(),
         ]
         .iter()
@@ -1071,12 +1109,86 @@ impl App {
         let label = run.label.clone();
         let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| format!("{}/{}", m.id, t.id) == key).map(|t| (m, t)));
         if let Some((m, t)) = found {
-            match open_page(&self.cfg, m, t) {
-                Ok(()) => notify(&label, if t.socks { crate::lang::t("Прокси открыт, браузер запущен в отдельном профиле. Когда закончите - закройте туннель в меню.", "Proxy open, the browser started in a separate profile. When you are done, close the tunnel in the menu.") } else { crate::lang::t("Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню.", "Tunnel open, the page is in the browser. When you are done, close the tunnel in the menu.") }),
+            match open_page(&self.cfg, m, t, 0) {
+                Ok(()) => notify(&label, crate::lang::t("Туннель открыт, страница в браузере. Когда закончите - закройте туннель в меню.", "Tunnel open, the page is in the browser. When you are done, close the tunnel in the menu.")),
                 Err(e) => notify(&label, &tr!("Туннель открыт, но браузер не запустился: {e}", "The tunnel is open, but the browser did not start: {e}")),
             }
         }
         self.render();
+    }
+
+    /// Пункт «Прокси»: работающий выключается (кластеры поднимут его сами, когда понадобится), выключенный включается.
+    fn proxy_toggle(&mut self, i: usize) {
+        let id = self.cfg.machines[i].id.clone();
+        if self.proxy_starting.contains(&id) {
+            return;
+        }
+        if self.proxy_port(&id).is_some() {
+            if let Ok(mut g) = self.slot_of(&id).try_lock() {
+                g.take();
+            }
+            self.render();
+        } else {
+            self.start_proxy(i, None);
+        }
+    }
+
+    /// Щелчок по сайту: прокси работает - браузер сразу, иначе сначала прокси.
+    fn site(&mut self, i: usize, tid: &str) {
+        let m = &self.cfg.machines[i];
+        let Some(t) = m.tunnels.iter().find(|x| x.id == tid && x.socks) else { return };
+        let s = &self.states[i];
+        if !s.online() || s.busy || !model::missing(m, s, t).is_empty() || self.proxy_starting.contains(&m.id) {
+            return;
+        }
+        match self.proxy_port(&m.id.clone()) {
+            Some(port) => self.open_site(i, tid, port),
+            None => self.start_proxy(i, Some(tid.into())),
+        }
+    }
+
+    /// Поднимает прокси машины в фоне (ssh -D) и присылает `UserEvent::Proxy`.
+    fn start_proxy(&mut self, i: usize, open: Option<String>) {
+        let m = &self.cfg.machines[i];
+        let (machine, alias) = (m.id.clone(), m.alias());
+        self.proxy_starting.insert(machine.clone());
+        let slot = self.slot_of(&machine);
+        let (proxy, gen, ssh_cfg) = (self.proxy.clone(), self.gen, self.ssh_cfg.clone());
+        self.render();
+        std::thread::spawn(move || {
+            let res = kube::ensure(&slot, &ssh_cfg, &alias);
+            let _ = proxy.send_event(UserEvent::Proxy { machine, gen, open, res });
+        });
+    }
+
+    fn on_proxy(&mut self, machine: String, open: Option<String>, res: Result<u16, String>) {
+        self.proxy_starting.remove(&machine);
+        match res {
+            Ok(port) => {
+                if let (Some(tid), Some(i)) = (open, self.cfg.machines.iter().position(|m| m.id == machine)) {
+                    self.open_site(i, &tid, port);
+                }
+            }
+            Err(e) => {
+                let label = self.cfg.machines.iter().find(|m| m.id == machine).map(|m| m.label.clone()).unwrap_or(machine);
+                notify(&tr!("{label}: прокси не поднялся", "{label}: the proxy did not start"), &e);
+            }
+        }
+        self.render();
+    }
+
+    fn open_site(&mut self, i: usize, tid: &str, port: u16) {
+        let m = &self.cfg.machines[i];
+        let Some(t) = m.tunnels.iter().find(|x| x.id == tid) else { return };
+        let label = format!("{} · {}", t.label, m.label);
+        // порт сменился, а окно браузера этой машины уже открыто: оно ещё идёт через старый порт
+        if self.browser_port.insert(m.id.clone(), port).map(|old| old != port).unwrap_or(false) {
+            notify(&label, crate::lang::t("Порт прокси изменился: закройте окно браузера этого сервера и откройте заново.", "The proxy port changed: close this server's browser window and open it again."));
+        }
+        // успех виден по самому браузеру: уведомление только об ошибке
+        if let Err(e) = open_page(&self.cfg, m, t, port) {
+            notify(&label, &tr!("Браузер не запустился: {e}", "The browser did not start: {e}"));
+        }
     }
 
     // -------------------------------------------------------------- меню
@@ -1160,6 +1272,7 @@ impl App {
                     (Some("svc"), Some(svc)) => self.service(i, svc),
                     (Some("cmd"), Some(c)) => self.command(i, c),
                     (Some("tun"), Some(t)) => self.tunnel(i, t),
+                    (Some("proxy"), _) => self.proxy_toggle(i),
                     (Some("ctr"), Some(rest)) => {
                         if let Some((verb, name)) = rest.split_once(':') {
                             self.container(i, verb, name);
@@ -1333,9 +1446,9 @@ fn selftest_local(file: &str) -> i32 {
     }
 }
 
-/// Открывает страницу туннеля: для проброса - обычная ссылка, для прокси - браузер в отдельном
-/// профиле, где все запросы (и имена сайтов) идут через прокси.
-fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
+/// Открывает страницу туннеля: для проброса - обычная ссылка, для сайта через прокси - браузер в
+/// профиле машины (один на все её сайты), где все запросы (и имена сайтов) идут через прокси на `port`.
+fn open_page(c: &Config, m: &Machine, t: &Tunnel, port: u16) -> std::io::Result<()> {
     let preferred = if t.browser.is_empty() { &c.browser } else { &t.browser };
     if !t.socks {
         if t.browser.is_empty() {
@@ -1345,7 +1458,7 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
         return Command::new(b.exe).arg(&t.url).spawn().map(|_| ());
     }
     let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найден подходящий браузер (Chrome, Edge, Brave, Firefox)", "no suitable browser found (Chrome, Edge, Brave, Firefox)")))?;
-    let name = if t.profile.is_empty() { format!("trc-{}-{}", m.id, t.id) } else { t.profile.clone() };
+    let name = if t.profile.is_empty() { format!("trc-{}", m.id) } else { t.profile.clone() };
     let dir = std::env::temp_dir().join(if b.firefox { format!("{name}-firefox") } else { name });
     let mut cmd = Command::new(&b.exe);
     if b.firefox {
@@ -1353,12 +1466,15 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel) -> std::io::Result<()> {
         std::fs::create_dir_all(&dir)?;
         let prefs = format!(
             "user_pref(\"network.proxy.type\", 1);\nuser_pref(\"network.proxy.socks\", \"127.0.0.1\");\nuser_pref(\"network.proxy.socks_port\", {});\nuser_pref(\"network.proxy.socks_version\", 5);\nuser_pref(\"network.proxy.socks_remote_dns\", true);\nuser_pref(\"network.proxy.no_proxies_on\", \"\");\nuser_pref(\"network.trr.mode\", 5);\n",
-            t.port
+            port
         );
         std::fs::write(dir.join("user.js"), prefs)?;
-        cmd.arg("-no-remote").arg("-profile").arg(&dir).arg(&t.url);
+        // без -no-remote: второй запуск с тем же -profile передаёт адрес уже работающему Firefox этого
+        // профиля (новая вкладка), а не падает с «уже запущен». user.js читается только при старте,
+        // поэтому смену порта подхватит лишь перезапущенный браузер (об этом говорит уведомление).
+        cmd.arg("-profile").arg(&dir).arg("-new-tab").arg(&t.url);
     } else {
-        cmd.arg(format!("--user-data-dir={}", dir.display())).arg(format!("--proxy-server=socks5://127.0.0.1:{}", t.port)).arg(&t.url);
+        cmd.arg(format!("--user-data-dir={}", dir.display())).arg(format!("--proxy-server=socks5://127.0.0.1:{port}")).arg(&t.url);
     }
     cmd.spawn().map(|_| ())
 }
@@ -1471,6 +1587,7 @@ fn main() {
             Event::UserEvent(UserEvent::Poll { idx, gen, out }) if gen == app.gen => app.on_poll(idx, out),
             Event::UserEvent(UserEvent::Done(d)) if d.gen == app.gen => app.on_done(d),
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
+            Event::UserEvent(UserEvent::Proxy { machine, gen, open, res }) if gen == app.gen => app.on_proxy(machine, open, res),
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),

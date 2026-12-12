@@ -245,6 +245,30 @@ fn menu_follows_state() {
 }
 
 #[test]
+fn proxy_item_and_socks_without_port() {
+    let c = load(GOOD);
+    let states = vec![MState { answered: true, status: poll::parse(ANSWER, &c.machines[0], None), ..Default::default() }, MState::default(), MState::default()];
+    let dump = |open: &[String], starting: &[String]| {
+        let mut t = String::new();
+        model::dump(&model::build(&c, &states, open, starting, false), 0, &mut t);
+        t
+    };
+    let t = dump(&[], &[]);
+    assert!(t.contains("Прокси: выключен  →  включить") && t.contains("Wiki: открыть в браузере через прокси"), "{t}");
+    let t = dump(&["proxy:dev:41080".into()], &[]);
+    assert!(t.contains("Прокси: включён (порт 41080)  →  выключить"), "{t}");
+    let t = dump(&[], &["proxy:dev".into()]);
+    assert!(t.contains("Прокси: включается…"), "{t}");
+    let c = load(r#"{ "local": false, "machines": { "m": { "host": "h", "user": "u", "tunnels": {
+        "a": { "type": "socks", "url": "https://example.com" },
+        "b": { "type": "socks", "port": 80, "url": "https://example.com" },
+        "c": { "to": "10.0.0.1:80" } } } } }"#);
+    assert_eq!(c.machines[0].tunnels.len(), 1, "{:?}", c.problems);
+    assert!(c.machines[0].tunnels[0].socks && c.machines[0].tunnels[0].port == 0);
+    assert_eq!(c.problems.len(), 2, "{:?}", c.problems);
+}
+
+#[test]
 fn names_from_machines_stay_in_their_folder() {
     use crate::files::{inside, local_name_ok};
     use std::path::Path;
@@ -972,6 +996,24 @@ fn update_release_answer() {
     let only = format!(r#"{{ "name": "{name}", "browser_download_url": "https://example.com/a.zip" }}"#);
     assert!(parse_latest(&rel("v0.4.0", "", &only), "0.3.0").unwrap_err().contains("нет контрольной суммы"));
     assert!(parse_latest("not json", "0.3.0").is_err());
+}
+
+#[test]
+fn update_nightly_answer() {
+    use crate::update::{archive_name, parse_nightly};
+    let name = archive_name("nightly");
+    let assets = format!(r#"{{ "name": "{name}", "browser_download_url": "https://example.com/n.zip" }}, {{ "name": "{name}.sha256", "browser_download_url": "https://example.com/n.sha256" }}"#);
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let rel = |body: &str| format!(r#"{{ "tag_name": "nightly", "prerelease": true, "body": "{body}", "assets": [{assets}] }}"#);
+    let r = parse_nightly(&rel(&format!("Not a release\\n\\ncommit: {sha}\\n")), "").unwrap().unwrap();
+    assert_eq!((r.version.as_str(), r.tag.as_str(), r.archive_url.as_str()), ("nightly 0123456", "nightly", "https://example.com/n.zip"));
+    // тот же коммит, ещё собирается (строки нет), мусор вместо коммита - обновления нет
+    assert_eq!(parse_nightly(&rel(&format!("commit: {sha}")), sha).unwrap(), None);
+    assert_eq!(parse_nightly(&rel("Building..."), "").unwrap(), None);
+    assert_eq!(parse_nightly(&rel("commit: ; rm -rf /"), "").unwrap(), None);
+    let c = crate::config::Config::from_text(r#"{ "updates": "nightly" }"#);
+    assert!(c.nightly && c.updates && c.problems.is_empty());
+    assert!(!crate::config::Config::from_text(r#"{ "updates": "beta" }"#).problems.is_empty());
 }
 
 /// Полный путь обновления в Linux: «выпуск» по file://, скачивание со сверкой суммы, замена файлов.

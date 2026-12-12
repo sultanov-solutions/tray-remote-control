@@ -538,7 +538,28 @@ pub fn contexts(kubeconfig: &str) -> Result<(Vec<String>, String), String> {
 
 // ---------------------------------------------------------------- вход через машину
 
-/// Прокси SOCKS через машину: `ssh -D` на свободном порту этого компьютера. Закрывается вместе с
+/// Последний порт прокси по имени машины в ssh: повторный запуск берёт его же, чтобы открытое окно
+/// браузера продолжало работать. Пока порта не было, там лежит порт из настроек (`prefer_port`).
+static LAST_PORT: std::sync::Mutex<Vec<(String, u16)>> = std::sync::Mutex::new(Vec::new());
+
+/// Запоминает желаемый порт прокси машины `alias` (0 - любой свободный).
+pub fn prefer_port(alias: &str, port: u16) {
+    if let Ok(mut l) = LAST_PORT.lock() {
+        l.retain(|(a, _)| a != alias);
+        if port != 0 {
+            l.push((alias.to_string(), port));
+        }
+    }
+}
+
+/// Желаемый порт, если он свободен, иначе любой свободный.
+fn pick_port(alias: &str) -> std::io::Result<u16> {
+    let want = LAST_PORT.lock().ok().and_then(|l| l.iter().find(|(a, _)| a == alias).map(|(_, p)| *p)).unwrap_or(0);
+    let bind = |p: u16| TcpListener::bind(("127.0.0.1", p)).and_then(|l| l.local_addr()).map(|a| a.port());
+    bind(want).or_else(|_| bind(0))
+}
+
+/// Прокси SOCKS через машину: `ssh -D` на порту этого компьютера. Закрывается вместе с
 /// этим значением.
 pub struct Socks {
     child: Child,
@@ -561,7 +582,7 @@ fn socks_ready(port: u16) -> bool {
 impl Socks {
     /// Поднимает прокси через машину `alias` из файла настроек ssh `ssh_cfg`.
     pub fn start(ssh_cfg: &Path, alias: &str) -> Result<Socks, String> {
-        let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).map_err(|e| tr!("нет свободного порта: {e}", "no free port: {e}"))?;
+        let port = pick_port(alias).map_err(|e| tr!("нет свободного порта: {e}", "no free port: {e}"))?;
         let forward = format!("127.0.0.1:{port}");
         let mut cmd = Command::new(ssh::exe());
         cmd.args(["-F", &ssh_cfg.display().to_string(), "-N", "-T", "-D", &forward])
@@ -587,6 +608,7 @@ impl Socks {
                         let _ = std::io::copy(&mut pipe, &mut std::io::sink());
                     });
                 }
+                prefer_port(alias, port);
                 return Ok(Socks { child, port });
             }
             std::thread::sleep(Duration::from_millis(300));

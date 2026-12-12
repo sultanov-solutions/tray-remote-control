@@ -28,6 +28,17 @@ Pushing and tagging are done only on the owner's explicit request.
 7. Check the published release: four assets; an archive lists the two executables, `kubectl`,
    `LICENSE-kubectl`, READMEs, `AGENTS.md` and `skills/`.
 
+## Nightly builds
+
+`release.yml` also runs after every successful CI run of a push to `main` (`workflow_run`): it
+moves the tag `nightly` to that commit, uploads the four archives with fixed names
+(`tray-remote-control-nightly-<system>`) into the pre-release `nightly`, and only then
+(`nightly-ready` job) writes `commit: <sha>` into its notes. Programs with `"updates": "nightly"`
+compare that line with the commit built into them (`TRC_COMMIT` → `update::commit()`); no line
+means "still building". So a push to `main` is what the owner tests on Windows before a release;
+a push still needs the owner's word. Do not turn on GitHub's release immutability without moving
+nightly elsewhere: it replaces its assets.
+
 ## Archive contents
 
 The `Package` step of `release.yml` copies into each archive: the two executables, `README.md`,

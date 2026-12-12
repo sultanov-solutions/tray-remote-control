@@ -171,6 +171,8 @@ pub struct Config {
     pub clusters: Vec<Cluster>,
     /// Раз в день проверять, нет ли новой версии (запрос к GitHub).
     pub updates: bool,
+    /// `"updates": "nightly"`: брать ночные сборки (выпуск `nightly`) вместо выпусков.
+    pub nightly: bool,
     pub problems: Vec<String>,
     /// Файл не прочитан или не разобран: машин в нём не видно вовсе (а не «их нет»).
     pub unreadable: bool,
@@ -178,7 +180,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), clusters: Vec::new(), updates: true, problems: Vec::new(), unreadable: false }
+        Config { refresh: 30, browser: String::new(), editor: String::new(), machines: Vec::new(), clusters: Vec::new(), updates: true, nightly: false, problems: Vec::new(), unreadable: false }
     }
 }
 
@@ -220,7 +222,7 @@ pub const TEMPLATE: &str = r#"{
   //    },
   //    "tunnels": {
   //      "admin": { "label": "Админка", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
-  //      "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+  //      "wiki":  { "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" }
   //    }
   //  },
   //
@@ -285,7 +287,7 @@ pub const TEMPLATE_EN: &str = r#"{
   //    },
   //    "tunnels": {
   //      "admin": { "label": "Admin panel", "port": 8080, "to": "10.0.5.1:80", "path": "/admin", "requires": ["vpn"] },
-  //      "wiki":  { "label": "Wiki", "type": "socks", "port": 1080, "url": "https://wiki.example.com" }
+  //      "wiki":  { "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" }
   //    }
   //  },
   //
@@ -538,7 +540,11 @@ impl Config {
                 },
                 "machines" | "clusters" => {}
                 "local" => show_local = v.as_bool().unwrap_or(true),
-                "updates" => c.updates = v.as_bool().unwrap_or(true),
+                "updates" => match v {
+                    Value::Bool(b) => c.updates = *b,
+                    Value::String(s) if s == "nightly" => c.nightly = true,
+                    _ => c.problems.push(crate::lang::t("updates: допустимо true, false или \"nightly\"", "updates: use true, false or \"nightly\"").into()),
+                },
                 "language" => {
                     if !matches!(text(v).as_str(), "auto" | "ru" | "en" | "") {
                         c.problems.push(tr!("language: допустимо auto, ru или en", "language: use auto, ru or en"));
@@ -1014,7 +1020,7 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
         browser: String::new(),
         requires: Vec::new(),
     };
-    let (mut kind, mut to, mut path, mut https) = (String::new(), String::new(), String::new(), false);
+    let (mut kind, mut to, mut path, mut https, mut port_given) = (String::new(), String::new(), String::new(), false, false);
     for (k, val) in d {
         let s = text(val);
         match k.as_str() {
@@ -1024,7 +1030,10 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
                 }
             }
             "type" => kind = s,
-            "port" => t.port = port_of(val).unwrap_or(0),
+            "port" => {
+                t.port = port_of(val).unwrap_or(0);
+                port_given = true;
+            }
             "to" => to = s,
             "url" => t.url = s,
             "path" => path = s,
@@ -1051,7 +1060,8 @@ fn parse_tunnel(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> O
         "forward" => false,
         _ => return fail(crate::lang::t("type должен быть forward или socks", "type must be forward or socks")),
     };
-    if t.port < 1024 {
+    // у прокси порт можно не задавать (0 - свободный порт выбирается сам)
+    if t.port < 1024 && !(t.socks && t.port == 0 && !port_given) {
         return fail(crate::lang::t("port (локальный) должен быть от 1024 до 65535", "port (local) must be from 1024 to 65535"));
     }
     if t.requires.iter().any(|r| !safe_name(r)) {

@@ -52,7 +52,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `editor` | full path | Program (no arguments) that opens the settings file and files from the file window; a missing file gives a warning. Empty: Notepad (Windows), TextEdit (macOS), `xdg-open` (Linux). On macOS an `.app` path works. |
 | `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
 | `local` | `false` | Hides the built-in "This computer" entry. |
-| `updates` | `false` | Do not check GitHub for new versions once a day (default: check). |
+| `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
 
@@ -112,8 +112,8 @@ Either `type`, or the explicit keys:
 | `label` | text | Menu title. |
 
 A forward may have `path` or `url`, not both. A socks tunnel may not have `path` or `https`; it
-starts the browser with a separate profile (in the system temp folder) that resolves names through
-the machine (works for internal DNS names and HTTPS).
+uses one proxy per machine (shared with clusters that go through it; menu item "Proxy") and starts the browser with a profile of the machine (in the system temp folder) that resolves names through
+the proxy; `port` is optional for socks (preferred port, otherwise a free one) (works for internal DNS names and HTTPS).
 
 ## Command - `machines.<m>.commands.<name>`
 
@@ -173,7 +173,7 @@ name and HTTPS: a socks tunnel with `url`.
 ```json
 "tunnels": {
   "grafana": { "label": "Grafana", "port": 3001, "to": "127.0.0.1:3000", "path": "/" },
-  "gitlab":  { "label": "GitLab", "type": "socks", "port": 1080, "url": "https://gitlab.internal" }
+  "gitlab":  { "label": "GitLab", "type": "socks", "url": "https://gitlab.internal" }
 }
 ```
 

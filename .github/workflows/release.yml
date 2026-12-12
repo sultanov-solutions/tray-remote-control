@@ -1,9 +1,15 @@
 name: Release
 
 # Pushing a tag like v0.1.0 builds the archives for every system and publishes a release.
+# Every push to main that passes CI is built the same way into the pre-release "nightly", which
+# replaces the previous one; only programs set to "updates": "nightly" take it.
 on:
   push:
     tags: ["v*"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   # the weekly kubectl update starts it by hand: a tag pushed by a workflow starts no other workflow
   workflow_dispatch:
     inputs:
@@ -12,7 +18,13 @@ on:
         required: true
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ github.event_name == 'workflow_run' && 'nightly' || inputs.tag || github.ref_name }}
+  # what to build: the commit CI checked, or the tag
+  REF: ${{ github.event.workflow_run.head_sha || inputs.tag || github.ref_name }}
+
+# two nightly builds never race for the same release
+concurrency:
+  group: release-${{ github.event_name == 'workflow_run' && 'nightly' || github.ref }}
 
 permissions:
   contents: write
@@ -21,11 +33,13 @@ jobs:
   # The release appears first; every system adds its archive as soon as it is built, so a slow
   # or queued runner does not hold back the others.
   release:
+    # nightly: only after CI passed on a push to main (not on pull requests)
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,7 +47,13 @@ jobs:
           # release notes: the section of CHANGELOG.md for this version
           version="${TAG#v}"
           awk -v v="$version" '/^## \[/{p = index($0, "[" v "]") > 0} p' CHANGELOG.md | sed '1d' > notes.md
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "Tray Remote Control $TAG" --notes-file notes.md --verify-tag
+          if [ "$TAG" = nightly ]; then
+            # the tag follows main; the commit in the notes is written only after every archive is in
+            git tag -f nightly && git push -f origin refs/tags/nightly
+            gh release view nightly > /dev/null 2>&1 || gh release create nightly --prerelease --title "Nightly" --notes "Building..." --verify-tag
+          else
+            gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "Tray Remote Control $TAG" --notes-file notes.md --verify-tag
+          fi
 
   build:
     needs: release
@@ -49,14 +69,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libwebkit2gtk-4.1-dev
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        shell: bash
+        # the commit is built in: a nightly program compares it with the newest nightly
+        run: TRC_COMMIT=$(git rev-parse HEAD) cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
@@ -81,7 +103,7 @@ jobs:
           elif [ "${{ runner.os }}" = "macOS" ]; then
             # macOS gets an application bundle instead of two bare executables
             rm "$dir/tray-remote-control" "$dir/tray-remote-control-settings"
-            packaging/macos/bundle.sh "$bin" "${TAG#v}" "$dir"
+            packaging/macos/bundle.sh "$bin" "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" "$dir"
             ditto -c -k --keepParent "$dir" "$dir.zip"
           else
             tar -czf "$dir.tar.gz" "$dir"
@@ -96,3 +118,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" tray-remote-control-"$TAG"-${{ matrix.name }}.* --clobber
+
+  # nightly: the notes name the commit only now, when every archive of it is uploaded; a program
+  # updates only when this commit differs from its own
+  nightly-ready:
+    needs: build
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Mark the nightly build ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          {
+            echo "Not a release: the newest build of main, for checking before a release."
+            echo
+            echo "commit: $sha"
+            echo
+            echo "Changes since $version:"
+            awk '/^## \[Unreleased\]/{p=1; next} /^## \[/{p=0} p' CHANGELOG.md
+          } > notes.md
+          gh release edit nightly --title "Nightly $version+${sha:0:7}" --notes-file notes.md --prerelease
