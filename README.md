@@ -200,7 +200,7 @@ forward closes it. A port that is busy is reported when the tunnel is opened.
 
 All SOCKS sites of a machine (and the Kubernetes clusters that go through it) share one proxy. The
 machine's menu has a "Proxy: on / off" item to turn it on or off; clicking a site starts the proxy
-if needed and opens the browser with a profile of this machine (in the system temp folder) that
+if needed and opens the browser with a profile of this machine (its own folder under `browsers` in the program's service folder, so passwords, logins and extensions survive a reboot; your usual browser is not touched) that
 sends everything, names included, through it. If the proxy restarts on another port, close the
 browser window of that server and open it again.
 

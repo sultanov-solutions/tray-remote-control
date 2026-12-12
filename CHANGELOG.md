@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   share it. The machine's menu has a "Proxy: on / off" item; a site click starts the proxy if needed.
 - `port` is optional for `type: socks` sites; a busy port falls back to a free one. If the proxy
   restarts on another port, the program asks to reopen the server's browser window.
+- Browser profiles moved from the system temp folder (which the system may clean) to `browsers` in
+  the program's service folder; existing ones are moved there on the next launch.
 - One browser profile per machine (`trc-<machine>`) instead of one per site; Firefox opens a new tab
   in the running window.
 

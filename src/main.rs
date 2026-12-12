@@ -1543,11 +1543,28 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel, port: u16) -> std::io::Result<
     }
     let b = platform::browser(preferred).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, crate::lang::t("не найден подходящий браузер (Chrome, Edge, Brave, Firefox)", "no suitable browser found (Chrome, Edge, Brave, Firefox)")))?;
     let name = if t.profile.is_empty() { format!("trc-{}", m.id) } else { t.profile.clone() };
-    let dir = std::env::temp_dir().join(if b.firefox { format!("{name}-firefox") } else { name });
+    let name = if b.firefox { format!("{name}-firefox") } else { name };
+    // свой браузер сервера: пароли, куки и расширения переживают перезагрузку, а временную папку
+    // система может вычистить. Основной браузер пользователя не трогается: это отдельные папки.
+    let dir = ssh::config_path().with_file_name("browsers").join(&name);
+    let old = std::env::temp_dir().join(&name);
+    if !dir.exists() && old.is_dir() {
+        // профиль из прежней временной папки переезжает; не вышло (браузер ещё открыт, другой диск) -
+        // пока работаем со старым, переезд будет при следующем запуске
+        let _ = std::fs::create_dir_all(dir.parent().unwrap_or(&dir));
+        if std::fs::rename(&old, &dir).is_err() {
+            return launch_browser(&b, &old, port, &t.url);
+        }
+    }
+    launch_browser(&b, &dir, port, &t.url)
+}
+
+/// Запускает браузер `b` с профилем `dir`, прокси на `port` и адресом `url`.
+fn launch_browser(b: &platform::Browser, dir: &std::path::Path, port: u16, url: &str) -> std::io::Result<()> {
     let mut cmd = Command::new(&b.exe);
     if b.firefox {
         // Firefox не принимает прокси из командной строки: настройки кладутся в отдельный профиль
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(dir)?;
         let prefs = format!(
             "user_pref(\"network.proxy.type\", 1);\nuser_pref(\"network.proxy.socks\", \"127.0.0.1\");\nuser_pref(\"network.proxy.socks_port\", {});\nuser_pref(\"network.proxy.socks_version\", 5);\nuser_pref(\"network.proxy.socks_remote_dns\", true);\nuser_pref(\"network.proxy.no_proxies_on\", \"\");\nuser_pref(\"network.trr.mode\", 5);\n",
             port
@@ -1556,9 +1573,9 @@ fn open_page(c: &Config, m: &Machine, t: &Tunnel, port: u16) -> std::io::Result<
         // без -no-remote: второй запуск с тем же -profile передаёт адрес уже работающему Firefox этого
         // профиля (новая вкладка), а не падает с «уже запущен». user.js читается только при старте,
         // поэтому смену порта подхватит лишь перезапущенный браузер (об этом говорит уведомление).
-        cmd.arg("-profile").arg(&dir).arg("-new-tab").arg(&t.url);
+        cmd.arg("-profile").arg(dir).arg("-new-tab").arg(url);
     } else {
-        cmd.arg(format!("--user-data-dir={}", dir.display())).arg(format!("--proxy-server=socks5://127.0.0.1:{port}")).arg(&t.url);
+        cmd.arg(format!("--user-data-dir={}", dir.display())).arg(format!("--proxy-server=socks5://127.0.0.1:{port}")).arg(url);
     }
     cmd.spawn().map(|_| ())
 }
