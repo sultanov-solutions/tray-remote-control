@@ -149,7 +149,7 @@ Complete example: [config.example.json](config.example.json).
 | `browser` | Full path to the browser for SOCKS tunnels; empty - Chrome, Edge, Brave or Firefox, whichever is found first. |
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
 | `keys` | Named SSH private keys: `"name": "path"`. |
-| `local` | `false` removes "This computer" from the menu. |
+| `local` | `false` removes "This computer" from the menu (also when it has its own entry). |
 | `updates` | `false` - do not check for new versions once a day; `"nightly"` - take nightly builds instead of releases (see [Updates](#updates)). |
 
 ### Machine (`machines.<name>`)
@@ -229,8 +229,9 @@ Up to 300 characters; not allowed: quotes (`"` `'`), `%`, backticks, `{`, `}`, a
 The first menu entry, without configuration: OS, CPU, memory, disk, uptime and, when `docker` is
 found, local containers. Containers get an *Open folder* submenu with the folders of this computer
 mounted into them. It has no file window, SSH terminal, shutdown or tunnels. To rename or
-configure it, add a machine with `"local": true` (services work there except on Windows); to hide
-it, set `"local": false` at the top level.
+configure it (and to give agents MCP access), use the fixed "This computer" entry in the settings window,
+or write `"machines": { "local": { "local": true, "mcp": "read" } }` (services work there except on Windows); to hide
+it, untick "Show in the menu" there or set `"local": false` at the top level.
 
 ### Kubernetes cluster (`clusters.<name>`)
 

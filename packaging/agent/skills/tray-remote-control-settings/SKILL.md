@@ -51,7 +51,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `browser` | full path | Browser for SOCKS tunnels; default: first of Chrome, Edge, Brave, Firefox. |
 | `editor` | full path | Program (no arguments) that opens the settings file and files from the file window; a missing file gives a warning. Empty: Notepad (Windows), TextEdit (macOS), `xdg-open` (Linux). On macOS an `.app` path works. |
 | `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
-| `local` | `false` | Hides the built-in "This computer" entry. |
+| `local` | `false` | Hides "This computer" completely (also its own entry, with its MCP access). |
 | `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
@@ -72,7 +72,7 @@ one, so keep all names unique.
 | `identity` | key name from `keys`, or a path | Empty: ssh picks keys itself. The key must log in without prompts; a passphrase-protected key must be in `ssh-agent`. Password login is not supported. |
 | `jump` | machine name | Connect through that machine (ProxyCommand `ssh -W`). The jump machine must itself be direct (no `jump`) and not `local`. One level only. |
 | `docker` | `true` | Show Docker containers (start/stop/restart, shell, logs, mounted folders). The user must be allowed to run `docker` (docker group). |
-| `local` | `true` | This computer, no SSH; replaces the built-in entry. `services` work except on Windows; tunnels are skipped; `jump` is ignored; there is no file window, SSH terminal or shutdown. On Windows its `commands` run in `cmd.exe` (no `sudo`). |
+| `local` | `true` | This computer, no SSH; replaces the built-in entry (the settings window shows it as the fixed "This computer" entry); to give agents access: `"machines": { "local": { "local": true, "mcp": "read" } }`. Without `docker` it behaves like the built-in one (containers shown if docker is installed). `services` work except on Windows; tunnels are skipped; `jump` is ignored; there is no file window, SSH terminal or shutdown. On Windows its `commands` run in `cmd.exe` (no `sudo`). |
 | `mcp` | `"read"` or `"act"` | AI agent access through MCP; default none (the agent does not see the machine). `read`: state, logs, any file the SSH user can read; `act`: also commands, file writes, container and service actions. Set it only when the person asks. |
 | `services` | object | See below. |
 | `tunnels` | object | See below. |

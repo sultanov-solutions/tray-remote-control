@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
   `"updates": "nightly"` in the settings makes the program offer them instead of releases.
 
 ### Changed
+- Settings window: "This computer" is a fixed first entry of the machine list (not deletable, same settings as other machines except address and tunnels, including agent access via MCP); "show in the menu" moved there from General. `"local": false` now also removes its own entry; an entry with `"local": true` and no `"docker"` shows containers like the built-in one.
 - One SOCKS proxy per machine: its sites and the Kubernetes clusters that go through the machine
   share it. The machine's menu has a "Proxy: on / off" item; a site click starts the proxy if needed.
 - `port` is optional for `type: socks` sites; a busy port falls back to a free one. If the proxy

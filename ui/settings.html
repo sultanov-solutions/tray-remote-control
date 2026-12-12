@@ -23,6 +23,7 @@
   .item { position: relative; display: flex; align-items: center; height: 32px; margin: 1px 10px; padding: 0 12px 0 14px; border-radius: 7px; cursor: pointer; color: var(--ink); }
   .item.child { padding-left: 32px; color: var(--muted); }
   .item:hover { background: var(--row-hover); }
+  .item.dim { opacity: .5; }
   .item.sel { background: var(--row-sel); color: var(--ink); }
   .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,6 +166,32 @@ const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w
 const obj = (parent, key) => { if (typeof parent[key] !== "object" || parent[key] === null || Array.isArray(parent[key])) parent[key] = {}; return parent[key]; };
 const str = v => v == null || typeof v === "object" ? "" : String(v);
 const titleOf = (name, d) => str(d && d.label) || name;
+// «Этот компьютер»: запись с local: true (первая) или виртуальная, пока в файле её нет
+const LOCAL_V = "*local";
+const localKey = () => Object.keys(obj(root, "machines")).find(k => { const m = root.machines[k]; return m && typeof m === "object" && m.local === true; });
+const isLocalName = name => name === LOCAL_V || name === localKey();
+/** Создаёт запись первой в списке (тот же ключ, что берёт встроенная запись программы). */
+function ensureLocal() {
+  let key = localKey();
+  if (key) return key;
+  const machines = obj(root, "machines"), items = Object.entries(machines);
+  key = Object.keys(machines).some(k => k.toLowerCase() === "local") ? "this-computer" : "local";
+  for (const k of Object.keys(machines)) delete machines[k];
+  machines[key] = { local: true };
+  for (const [k, v] of items) machines[k] = v;
+  if (open.delete(LOCAL_V)) open.add(key);
+  if (sel.name === LOCAL_V) sel = Object.assign({}, sel, { name: key });
+  return key;
+}
+/** Данные записи: пока её нет в файле, чтение пустое, а первая запись значения создаёт её. */
+function localData() {
+  const virt = {};
+  return new Proxy(virt, {
+    get: (t, k) => (localKey() ? root.machines[localKey()] : t)[k],
+    set: (t, k, v) => { root.machines[ensureLocal()][k] = v; return true; },
+    deleteProperty: (t, k) => { if (localKey()) delete root.machines[localKey()][k]; return true; },
+  });
+}
 const safeName = s => /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(s);
 
 function help(text, bad) { $("help").textContent = text || ""; $("help").className = bad ? "bad" : ""; }
@@ -205,10 +232,12 @@ function renderSide() {
   section(tx("Кластеры Kubernetes", "Kubernetes clusters"), addCluster, tx("Добавить кластер", "Add cluster"));
   for (const [name, k] of Object.entries(obj(root, "clusters"))) if (typeof k === "object" && k !== null) item(titleOf(name, k), "", "", { kind: "cluster", name });
   section(tx("Машины", "Machines"), addMachine, tx("Добавить машину", "Add machine"));
-  for (const [name, m] of Object.entries(obj(root, "machines"))) {
+  const lk = localKey(), machines = obj(root, "machines");
+  const list = [[lk || LOCAL_V, lk ? machines[lk] : {}]].concat(Object.entries(machines).filter(([k]) => k !== lk));
+  for (const [name, m] of list) {
     if (typeof m !== "object" || m === null) continue;
-    const isOpen = open.has(name);
-    item(titleOf(name, m), "", "", { kind: "machine", name }, isOpen);
+    const isOpen = open.has(name), mine = name === (lk || LOCAL_V);
+    item(mine ? str(m.label) || tx("Этот компьютер", "This computer") : titleOf(name, m), "", mine && root.local === false ? "dim" : "", { kind: "machine", name }, isOpen);
     if (!isOpen) continue;
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
@@ -221,10 +250,10 @@ function renderSide() {
       item(titleOf(cid, m.commands[cid]), tx("команда", "command"), "child", { kind: "command", name: cid, machine: name });
     }
     const a1 = el("span", { textContent: tx("+ служба", "+ service") }), a2 = el("span", { textContent: tx("+ туннель", "+ tunnel") }), a3 = el("span", { textContent: tx("+ команда", "+ command") });
-    a3.onclick = () => addChild(name, "commands", "command", tx("Новая команда", "New command"));
-    a1.onclick = () => addChild(name, "services", "service", tx("Новая служба", "New service"));
+    a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("Новая команда", "New command"));
+    a1.onclick = () => addChild(mine ? ensureLocal() : name, "services", "service", tx("Новая служба", "New service"));
     a2.onclick = () => addChild(name, "tunnels", "tunnel", tx("Новый туннель", "New tunnel"));
-    side.append(el("div", { className: "adds" }, a1, a2, a3));
+    side.append(el("div", { className: "adds" }, a1, mine ? null : a2, a3));
   }
 }
 function select(target) { sel = target; renderSide(); renderForm(); }
@@ -301,7 +330,7 @@ function rowAccess(d) {
     tx("Что ИИ-агенты могут через MCP: смотреть - состояние, журналы, любые файлы, доступные пользователю SSH, поды; действовать - ещё любые команды этого пользователя (и sudo -n), запись файлов, перезапуски. У «этого компьютера» - его контейнеры Docker. Работает, только пока включён общий выключатель (Общие).", "What AI agents may do through MCP: read - state, logs, any file the SSH user can read, pods; act - also any command of that user (and sudo -n), file writes, restarts. For this computer - its Docker containers. Works only while the master switch (General) is on."));
 }
 function rowLabel(d) {
-  rowText(tx("Название в меню", "Menu title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = titleOf(sel.name, d); renderSide(); },
+  rowText(tx("Название в меню", "Menu title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = sel.kind === "machine" && isLocalName(sel.name) ? tx("Этот компьютер", "This computer") : titleOf(sel.name, d); renderSide(); },
     tx("Как запись называется в меню значка. Пусто - показывается имя.", "How the entry is named in the tray menu. Empty - the name is shown."));
 }
 
@@ -320,8 +349,6 @@ function renderForm() {
       tx("Общий выключатель: ИИ-агенты (Claude Code и другие) получают доступ через MCP только к машинам и кластерам, у которых он разрешён ниже, и только пока включено здесь. Действует сразу, без сохранения; то же - пункт в меню значка.", "Master switch: AI agents (Claude Code and others) get MCP access only to machines and clusters where it is allowed, and only while this is on. Applies at once, without saving; the same as the tray menu item."), true);
     cell(null, check(tx("Проверять обновления раз в день", "Check for updates once a day"), root.updates !== false, v => { if (v) delete root.updates; else root.updates = false; }),
       tx("Значок раз в день спрашивает GitHub о новой версии и показывает её в меню. Устанавливается она только по вашему щелчку. Проверить вручную - пункт меню «Проверить обновления».", "Once a day the tray asks GitHub for a new version and shows it in the menu. It is installed only when you click it. To check by hand - \u201cCheck for updates\u201d in the menu."), true);
-    cell(null, check(tx("Показывать в меню этот компьютер", "Show this computer in the menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; }),
-      tx("Этот компьютер есть в меню и без записи в настройках: сведения о системе и контейнеры Docker, если docker установлен. Чтобы переименовать его или настроить, добавьте машину и отметьте «Это этот компьютер».", "This computer is in the menu even without an entry in the settings: system information and Docker containers, if docker is installed. To rename or configure it, add a machine and tick \u201cThis is this computer\u201d."), true);
   } else if (sel.kind === "cluster") {
     renderCluster();
   } else if (sel.kind === "key") {
@@ -330,14 +357,15 @@ function renderForm() {
     form.append(el("div"));
     rowFile(tx("Файл ключа", "Key file"), () => str(keys[sel.name]), v => { keys[sel.name] = v; }, tx("Файл закрытого ключа (не .pub и не .ppk).", "The private key file (not .pub or .ppk)."), false);
   } else if (sel.kind === "machine") {
-    const d = machines[sel.name];
-    head(titleOf(sel.name, d), tx("Машина", "Machine"), true);
-    rowName(machines, tx("Короткое обозначение латиницей; видно в заголовке окна терминала.", "A short identifier in Latin letters; shown in the terminal window title."));
+    const here = isLocalName(sel.name), d = here ? localData() : machines[sel.name];
+    head(here ? tx("Этот компьютер", "This computer") : titleOf(sel.name, d), here ? tx("Машина · постоянная запись", "Machine · fixed entry") : tx("Машина", "Machine"), !here);
+    if (!here) rowName(machines, tx("Короткое обозначение латиницей; видно в заголовке окна терминала.", "A short identifier in Latin letters; shown in the terminal window title."));
     rowLabel(d);
-    const local = d.local === true;
-    cell(null, check(tx("Это этот компьютер (без SSH)", "This is this computer (no SSH)"), local, v => { set(d, "local", v); renderForm(); }),
-      tx("Команды выполняются прямо здесь: удобно, если контейнеры Docker запущены на этом же компьютере.", "Commands run right here: handy when Docker containers run on this same computer."), true);
-    if (!local) {
+    if (here) {
+      cell(null, check(tx("Показывать в меню", "Show in the menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; renderSide(); }),
+        tx("Этот компьютер в меню по умолчанию: сведения о системе и контейнеры Docker, если docker установлен. Снимите галочку, чтобы убрать его из меню; запись останется в списке слева. Службы на этом компьютере работают только в Linux; адрес и туннели ему не нужны.",
+          "This computer is in the menu by default: system information and Docker containers, if docker is installed. Untick to remove it from the menu; the entry stays in the list on the left. Services on this computer work only on Linux; it needs no address or tunnels."), true);
+    } else {
       rowText(tx("Адрес", "Address"), () => str(d.host), v => set(d, "host", v), tx("Адрес или имя. Если вход идёт через другую машину - то, каким его видит она.", "Address or name. If you log in through another machine - as that machine sees it."));
       rowText(tx("Порт SSH", "SSH port"), () => str(d.port), v => set(d, "port", v, true), tx("Пусто - 22.", "Empty - 22."));
       rowText(tx("Пользователь", "User"), () => str(d.user), v => set(d, "user", v), tx("Под кем входить на машину.", "Which user to log in as."));
@@ -347,7 +375,7 @@ function renderForm() {
       form.append(el("div"));
     }
     rowAccess(d);
-    const c = cell(null, check(tx("Показывать контейнеры Docker", "Show Docker containers"), d.docker === true, v => set(d, "docker", v)), tx("В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", "The machine menu gets a list of containers: start, stop, terminal and log."), true);
+    const c = cell(null, check(tx("Показывать контейнеры Docker", "Show Docker containers"), here ? d.docker !== false : d.docker === true, v => here ? (d.docker = v) : set(d, "docker", v)), tx("В меню машины появится список контейнеров: запуск, остановка, терминал и журнал.", "The machine menu gets a list of containers: start, stop, terminal and log."), true);
     c.style.marginTop = "2px";
   } else if (sel.kind === "service") {
     const d = machines[sel.machine].services[sel.name];
@@ -554,7 +582,7 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
 }
 async function removeSelected() {
   const what = LANG === "en" ? { machine: "machine", service: "service", tunnel: "tunnel", command: "command", key: "key", cluster: "cluster" }[sel.kind] : { machine: "машину", service: "службу", tunnel: "туннель", command: "команду", key: "ключ", cluster: "кластер" }[sel.kind];
-  if (!what || !await ask(tx("Удалить " + what + " «" + sel.name + "»?", "Delete " + what + " \u201c" + sel.name + "\u201d?"), [[tx("Нет", "No"), "outline", false], [tx("Удалить", "Delete"), "primary", true]])) return;
+  if (!what || (sel.kind === "machine" && isLocalName(sel.name)) || !await ask(tx("Удалить " + what + " «" + sel.name + "»?", "Delete " + what + " \u201c" + sel.name + "\u201d?"), [[tx("Нет", "No"), "outline", false], [tx("Удалить", "Delete"), "primary", true]])) return;
   const machines = obj(root, "machines");
   if (sel.kind === "key") delete obj(root, "keys")[sel.name];
   else if (sel.kind === "cluster") { delete obj(root, "clusters")[sel.name]; delete kubeCache[sel.name]; }

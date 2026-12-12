@@ -230,8 +230,9 @@ pub const TEMPLATE: &str = r#"{
   //  "web1": { "host": "10.0.0.21", "user": "root", "jump": "dev" }
   //
   //  Этот компьютер есть в меню и без записи (контейнеры Docker видны, если docker установлен).
-  //  Своя запись нужна, только чтобы его переименовать или настроить:
-  //  "here": { "label": "Мой ноутбук", "local": true, "docker": true }
+  //  Своя запись нужна, только чтобы его переименовать или настроить (в окне настроек это запись
+  //  «Этот компьютер»; службы на нём работают только в Linux):
+  //  "local": { "local": true, "label": "Мой ноутбук", "mcp": "read" }
   //  Убрать его из меню совсем - строка  "local": false  рядом с refresh.
   "machines": {
   }
@@ -295,8 +296,9 @@ pub const TEMPLATE_EN: &str = r#"{
   //  "web1": { "host": "10.0.0.21", "user": "root", "jump": "dev" }
   //
   //  This computer is in the menu even without an entry (Docker containers are shown if docker is installed).
-  //  An entry of its own is only needed to rename or configure it:
-  //  "here": { "label": "My laptop", "local": true, "docker": true }
+  //  An entry of its own is only needed to rename or configure it (in the settings window it is the
+  //  "This computer" entry; services on it work only on Linux):
+  //  "local": { "local": true, "label": "My laptop", "mcp": "read" }
   //  To remove it from the menu completely, add the line  "local": false  next to refresh.
   "machines": {
   }
@@ -596,6 +598,10 @@ impl Config {
             me.user = "local".into();
             c.machines.insert(0, me);
         }
+        // "local": false в корне выключает этот компьютер совсем, в том числе его запись в machines
+        if !show_local {
+            c.machines.retain(|m| !m.local);
+        }
 
         match root.get("clusters") {
             Some(Value::Object(cs)) => {
@@ -882,6 +888,11 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
         }
         m.jump.clear();
         m.host = "localhost".into();
+        // запись этого компьютера без "docker" ведёт себя как встроенная: контейнеры видны, если docker установлен
+        if !d.contains_key("docker") {
+            m.docker = true;
+            m.docker_auto = true;
+        }
         if m.user.is_empty() {
             m.user = "local".into();
         }

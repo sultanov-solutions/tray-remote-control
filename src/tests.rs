@@ -1187,3 +1187,17 @@ fn favicon_finds_links() {
     assert!(one(r#"<link rel="icon" href="http://u@evil.example.com/f.png">"#).is_empty());
     assert!(one("<html>без значка</html>").is_empty());
 }
+
+/// Запись «этого компьютера» из окна настроек: одна, первая, с доступом MCP; "local": false убирает и её.
+#[test]
+fn local_entry_from_settings_window() {
+    let c = Config::from_text(r#"{ "machines": { "local": { "local": true, "mcp": "act", "label": "X" }, "web": { "host": "10.0.0.1", "user": "me" } } }"#);
+    assert_eq!(c.machines.iter().filter(|m| m.local).count(), 1);
+    let m = &c.machines[0];
+    assert!(m.local && m.label == "X" && m.mcp == crate::config::Access::Act && m.docker && m.docker_auto);
+    let c = Config::from_text(r#"{ "machines": { "local": { "local": true, "docker": false } } }"#);
+    assert!(!c.machines[0].docker && !c.machines[0].docker_auto);
+    assert!(!Config::from_text(r#"{ "local": false, "machines": { "local": { "local": true } } }"#).machines.iter().any(|m| m.local));
+    assert!(!Config::from_text(r#"{ "local": false }"#).machines.iter().any(|m| m.local));
+    assert!(Config::from_text("{}").machines[0].local);
+}
