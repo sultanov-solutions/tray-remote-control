@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+Connect a device by QR code, one Settings submenu, editable texts, Scoop and winget.
+
 ### Added
 - *Settings ▸ Connect a device…*: a window with an encrypted QR code and a one-time code that moves the
   saved settings and the trusted host key fingerprints to the Android app (`--pair`); *Save to file*
@@ -203,6 +207,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.6.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.6.0
 [0.5.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.1
 [0.5.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.0
 [0.4.2]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.2
