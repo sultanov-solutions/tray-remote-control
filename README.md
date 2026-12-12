@@ -23,7 +23,7 @@ Windows tray executable is about 1 MB.
 |------|--------------|
 | Tray icon | The number of machines online. Amber when some are unreachable, red when none answer. |
 | Machine menu | OS, CPU, memory, disk, uptime, address; shutdown and reboot with confirmation. |
-| Services | Any systemd unit (VPN clients and the like): its state and the action that makes sense now. With `iface`, "connecting" is told apart from "connected" by the network interface. |
+| Services | Any systemd unit (VPN clients and the like): its state and the action that makes sense now. With `iface`, "connecting" is told apart from "connected" by the network interface. In the settings window, "Get from the machine" lists the machine's services and interfaces as suggestions (a VPN's interface exists only while the VPN is on). |
 | Tunnels | A port forward that opens a page in the browser, or a SOCKS proxy that starts a browser in a separate profile where all traffic goes through the machine. |
 | Docker | Containers of a machine: start, stop, restart, a shell inside, live logs, the container's mounted folders. |
 | This computer | Always in the menu, no SSH: system facts and local Docker containers. |

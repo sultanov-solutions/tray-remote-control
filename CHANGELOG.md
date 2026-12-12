@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Settings window: "Get from the machine" next to a service's systemd unit and network interface fields fetches the machine's services and interfaces (read only) as typing suggestions.
 - Menu items of SOCKS sites show the site's favicon (fetched through the proxy, cached for 3 days), or a globe.
 - Nightly builds: every change on `main` that passes CI is published as the pre-release `nightly`.
   `"updates": "nightly"` in the settings makes the program offer them instead of releases.

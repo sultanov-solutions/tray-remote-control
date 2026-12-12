@@ -1201,3 +1201,23 @@ fn local_entry_from_settings_window() {
     assert!(!Config::from_text(r#"{ "local": false }"#).machines.iter().any(|m| m.local));
     assert!(Config::from_text("{}").machines[0].local);
 }
+
+#[test]
+fn interfaces_for_the_settings_pick_list() {
+    let out = "@@addr\n1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0\n3: wg0    inet 10.8.0.2/32 scope global wg0\n@@links\nlo\neth0\nwg0\ndocker0\nveth1a2b3c\n-bad\nx y\n\n@@end\n";
+    let v = poll::ifaces(out);
+    let pairs: Vec<(&str, &str)> = v.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(pairs, [("eth0", "10.0.0.5"), ("wg0", "10.8.0.2"), ("docker0", "")]);
+    assert!(poll::ifaces("junk").is_empty());
+    let many: String = (0..100).map(|i| format!("e{i}\n")).collect();
+    assert_eq!(poll::ifaces(&format!("@@links\n{many}")).len(), 64);
+}
+
+#[test]
+fn units_for_the_settings_pick_list() {
+    let out = "@@uloaded\n  ssh.service loaded active running OpenBSD Secure Shell server\n● bad.service loaded failed failed Bad\n  wg-quick@wg0.service loaded inactive dead WireGuard\n  we ird.service loaded active running x\n@@ufiles\nssh.service enabled enabled\nnetbird.service disabled enabled\nwg-quick@.service disabled enabled\nfoo.socket enabled enabled\n@@end\n";
+    let v = poll::service_units(out);
+    let pairs: Vec<(&str, &str)> = v.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(pairs, [("ssh", "active, running"), ("bad", "failed, failed"), ("wg-quick@wg0", "inactive, dead"), ("netbird", "disabled"), ("wg-quick@", "disabled")]);
+    assert!(poll::service_units("junk").is_empty());
+}

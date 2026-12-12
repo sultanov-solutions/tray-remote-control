@@ -77,14 +77,75 @@ fn units(m: &Machine) -> Vec<&str> {
     v
 }
 
+/// Часть сценария: адреса IPv4 и список интерфейсов (разбирают `parse` и `ifaces`).
+const NET: &str = "echo @@addr; ip -o -4 addr show 2>/dev/null || /usr/sbin/ip -o -4 addr show; echo @@links; ls /sys/class/net";
+
+/// Сценарий «какие на машине интерфейсы и службы» для окна настроек: постоянный текст, без прав root.
+#[allow(dead_code)] // нужны только окну настроек
+pub fn lists_script() -> String {
+    format!("{NET}; echo @@uloaded; systemctl list-units --type=service --all --no-legend --no-pager 2>/dev/null; echo @@ufiles; systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null; echo @@end")
+}
+
+/// Службы systemd из ответа `lists_script`: (имя без `.service`, состояние). Сначала загруженные, потом
+/// остальные из файлов; недопустимые имена пропускаются, не больше 500.
+#[allow(dead_code)]
+pub fn service_units(output: &str) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = Vec::new();
+    let mut sec = "";
+    for l in output.lines().map(|l| l.trim_end_matches('\r')) {
+        if let Some(n) = l.strip_prefix("@@") {
+            sec = n;
+            continue;
+        }
+        let mut f = l.split_whitespace().filter(|w| *w != "●" && *w != "*");
+        let (Some(name), Some(a), b, c) = (f.next().and_then(|n| n.strip_suffix(".service")), f.next(), f.next(), f.next()) else { continue };
+        // загруженные: «имя loaded active running ...»; файлы: «имя enabled ...»
+        let state = if sec == "uloaded" { b.map(|b| c.map_or(b.to_string(), |c| format!("{b}, {c}"))).unwrap_or_default() } else if sec == "ufiles" { a.to_string() } else { continue };
+        if crate::config::safe_unit(name) && list.len() < 500 && !list.iter().any(|(n, _)| n == name) {
+            list.push((name.to_string(), clean(&state, 30)));
+        }
+    }
+    list
+}
+
+/// Интерфейсы из ответа `lists_script`: (имя, IPv4 или пусто), с адресом - первыми. `lo`, концы
+/// контейнеров `veth*` (на машине с Docker их десятки, за ними терялся бы VPN) и недопустимые имена
+/// пропускаются.
+#[allow(dead_code)]
+pub fn ifaces(output: &str) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = Vec::new();
+    let mut ips: HashMap<&str, &str> = HashMap::new();
+    let mut sec = "";
+    for l in output.lines().map(|l| l.trim_end_matches('\r')) {
+        if let Some(n) = l.strip_prefix("@@") {
+            sec = n;
+        } else if sec == "addr" {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() >= 4 && f[2] == "inet" {
+                ips.entry(f[1]).or_insert(f[3].split('/').next().unwrap_or(""));
+            }
+        } else if sec == "links" && l != "lo" && !l.starts_with("veth") && crate::config::safe_iface(l) && list.len() < 64 {
+            list.push((l.to_string(), String::new()));
+        }
+    }
+    for (n, ip) in list.iter_mut() {
+        if let Some(a) = ips.get(n.as_str()) {
+            *ip = clean(a, 40);
+        }
+    }
+    list.sort_by_key(|(_, ip)| ip.is_empty());
+    list
+}
+
 /// Сценарий опроса. Постоянный текст; из настроек в него попадают только имена служб systemd,
 /// а они проверены при загрузке.
 pub fn script(m: &Machine) -> String {
     let mut s = String::from(
         "echo @@host; hostname; echo @@cpu; nproc; head -1 /proc/stat; cat /proc/loadavg /proc/uptime; \
          echo @@mem; head -3 /proc/meminfo; echo @@disk; df -P -k /; echo @@os; cat /etc/os-release; echo @@conn $SSH_CONNECTION; \
-         echo @@addr; ip -o -4 addr show 2>/dev/null || /usr/sbin/ip -o -4 addr show; echo @@links; ls /sys/class/net",
+         ",
     );
+    s += NET;
     let u = units(m);
     if !u.is_empty() {
         s += &format!("; echo @@units; systemctl is-active {}", u.join(" "));

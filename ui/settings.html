@@ -150,6 +150,7 @@ function mock(cmd, args) {
   if (cmd === "kube_contexts") return { contexts: ["staging-admin@staging", "prod-viewer@prod"], current: "staging-admin@staging" };
   if (cmd === "kube_scan") return { namespaces: ["default", "kube-system", "market", "payments"] };
   if (cmd === "kube_suggest") return { suggest: ["shop-app-*", "shop-queue-*", "shop-toolbox-*"], pods: [] };
+  if (cmd === "ifaces") return { ifaces: [["eth0", "10.0.0.5"], ["wg0", "10.8.0.2"], ["docker0", ""]], units: [["ssh", "active, running"], ["docker", "active, running"], ["netbird", "enabled"], ["wg-quick@wg0", "inactive, dead"]] };
   if (cmd === "pick") return { path: "" };
   return {};
 }
@@ -384,8 +385,17 @@ function renderForm() {
     head(titleOf(sel.name, d), tx("Служба", "Service"), true);
     rowName(machines[sel.machine].services, tx("На это имя ссылаются туннели («нужны службы»).", "Tunnels refer to this name (\u201crequired services\u201d)."));
     rowLabel(d);
-    rowText(tx("Служба systemd", "systemd service"), () => str(d.systemctl), v => set(d, "systemctl", v), tx("Например netbird или wg-quick@wg0. По ней видно, запущена ли служба.", "For example netbird or wg-quick@wg0. It shows whether the service is running."));
-    rowText(tx("Сетевой интерфейс", "Network interface"), () => str(d.iface), v => set(d, "iface", v), tx("Например wt0. Нет интерфейса - выключена; есть без адреса - подключается; с адресом - работает.", "For example wt0. No interface - off; interface without an address - connecting; with an address - working."));
+    const nc = netCache[sel.machine] || (netCache[sel.machine] = {});
+    const dlU = el("datalist", { id: "dl-units" }), dlI = el("datalist", { id: "dl-ifaces" });
+    dlU.replaceChildren(...(nc.units || []).map(([n, st]) => el("option", { value: n, textContent: st })));
+    dlI.replaceChildren(...(nc.ifaces || []).map(([n, ip]) => el("option", { value: n, textContent: ip })));
+    form.append(dlU, dlI);
+    rowText(tx("Служба systemd", "systemd service"), () => str(d.systemctl), v => set(d, "systemctl", v), tx("Например netbird или wg-quick@wg0. По ней видно, запущена ли служба. Начните печатать - список сузится.", "For example netbird or wg-quick@wg0. It shows whether the service is running. Start typing to narrow the list.")).setAttribute("list", "dl-units");
+    rowText(tx("Сетевой интерфейс", "Network interface"), () => str(d.iface), v => set(d, "iface", v), tx("Например wt0. Нет интерфейса - выключена; есть без адреса - подключается; с адресом - работает.", "For example wt0. No interface - off; interface without an address - connecting; with an address - working.")).setAttribute("list", "dl-ifaces");
+    const ires = el("div", { className: "kres" + (nc.bad ? " bad" : nc.text ? " ok" : ""), textContent: nc.text || "" });
+    const ib = el("button", { className: "outline", textContent: tx("Взять с машины", "Get from the machine") });
+    ib.onclick = () => ifaces(sel.machine, ires, ib);
+    cell(null, el("div", { className: "ktest" }, ib, ires), tx("Спросит у машины списки служб и интерфейсов - только чтение. Интерфейс VPN есть, только пока VPN включён: включите его и возьмите список снова. Имя можно вписать и вручную.", "Asks the machine for its services and network interfaces - read only. A VPN's interface exists only while the VPN is on: turn it on, then fetch again. You can also type a name by hand."), true);
     rowText(tx("Команда «включить»", "\u201cTurn on\u201d command"), () => tg("on"), v => ts("on", v), tx("Например netbird up. Пусто - sudo systemctl start <служба>. Кавычки и знак % нельзя.", "For example netbird up. Empty - sudo systemctl start <service>. Quotes and the % sign are not allowed."), true);
     rowText(tx("Команда «выключить»", "\u201cTurn off\u201d command"), () => tg("off"), v => ts("off", v), tx("Пусто - sudo systemctl stop <служба>. Кавычки и знак % нельзя.", "Empty - sudo systemctl stop <service>. Quotes and the % sign are not allowed."), true);
     rowPick(tx("Готовое описание", "Preset"), [["", tx("не задан", "not set")], ["netbird", "netbird"], ["kerio", "kerio"]], () => str(d.type), v => set(d, "type", v), tx("Вместо четырёх полей выше. Выбирайте либо его, либо заполняйте поля.", "Instead of the four fields above. Choose either the preset or fill in the fields."));
@@ -465,6 +475,21 @@ function renderCluster() {
   cell(null, check(tx("Показывать все поды", "Show all pods"), all, v => { if (v) delete d.namespaces; else d.namespaces = {}; renderForm(); }),
     tx("Снимите галочку, чтобы выбрать пространства имён и задать фильтры имён подов.", "Untick to choose namespaces and set pod name filters."), true);
   if (!all) renderNamespaces(d, name);
+}
+
+const netCache = Object.create(null);      // службы и интерфейсы по машинам: чтобы не спрашивать при каждом переключении
+async function ifaces(machine, res, b) {
+  const nc = netCache[machine] || (netCache[machine] = {});
+  b.disabled = true; res.className = "kres"; res.textContent = tx("Спрашиваю машину…", "Asking the machine…");
+  const r = await call("ifaces", { text: write(), machine });
+  b.disabled = false;
+  nc.bad = !!r.error;
+  if (r.error) nc.text = tx("Не удалось: ", "Failed: ") + r.error;
+  else {
+    nc.ifaces = r.ifaces || []; nc.units = r.units || [];
+    nc.text = tx("Интерфейсы: ", "Interfaces: ") + (nc.ifaces.map(([n, ip]) => ip ? n + " (" + ip + ")" : n).join(", ") || "-") + tx(". Служб: ", ". Services: ") + nc.units.length;
+  }
+  if (sel.kind === "service" && sel.machine === machine) renderForm();
 }
 
 async function scan(name, res, b) {

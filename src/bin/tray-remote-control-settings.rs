@@ -206,6 +206,34 @@ fn kube_reply(cmd: &str, args: &Value) -> Value {
                 Err(e) => json!({ "error": e }),
             }
         }
+        "ifaces" => {
+            let c = config_from(&s("text"));
+            let Some(m) = c.machines.iter().find(|m| m.id == s("machine")) else { return json!({ "error": lang::t("машина не описана", "the machine is not described") }) };
+            let script = poll::lists_script();
+            let out = if m.local {
+                if cfg!(windows) {
+                    return json!({ "error": lang::t("службы на этом компьютере поддерживаются только в Linux", "services on this computer are supported only on Linux") });
+                }
+                ssh::run_program(Path::new("sh"), &["-c".into(), format!("export LC_ALL=C; {script}")], std::time::Duration::from_secs(20))
+            } else {
+                // свой файл настроек ssh, под тем же замком, что и в cluster_from
+                let file = ssh::config_path().with_file_name("ssh_config.settings");
+                let _g = SOCKS.lock();
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(e) = std::fs::write(&file, ssh::build_config(&c, &file)) {
+                    return json!({ "error": e.to_string() });
+                }
+                let Some(args) = ssh::script_args(&file, m, &script) else { return json!({}) };
+                ssh::run_program(&ssh::exe(), &args, std::time::Duration::from_secs(20))
+            };
+            if out.code != 0 || !out.out.contains("@@end") {
+                return json!({ "error": ssh::explain(if out.err.is_empty() { &out.out } else { &out.err }) });
+            }
+            let pairs = |v: Vec<(String, String)>| v.into_iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>();
+            json!({ "ifaces": pairs(poll::ifaces(&out.out)), "units": pairs(poll::service_units(&out.out)) })
+        }
         _ => json!({}),
     }
 }
@@ -612,7 +640,7 @@ fn main() {
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let args = &msg["args"];
                 let id = msg["id"].as_u64().unwrap_or(0);
-                if let Some(cmd) = msg["cmd"].as_str().filter(|c| c.starts_with("kube_")) {
+                if let Some(cmd) = msg["cmd"].as_str().filter(|c| c.starts_with("kube_") || *c == "ifaces") {
                     let (cmd, args, proxy) = (cmd.to_string(), args.clone(), reply_proxy.clone());
                     std::thread::spawn(move || {
                         let reply = kube_reply(&cmd, &args);

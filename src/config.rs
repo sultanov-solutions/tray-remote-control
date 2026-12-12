@@ -340,10 +340,10 @@ fn safe_host(s: &str) -> bool {
 fn safe_user(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && (alnum(s.chars().next().unwrap()) || s.starts_with('_')) && s.chars().all(|c| alnum(c) || "._-".contains(c))
 }
-fn safe_unit(s: &str) -> bool {
+pub fn safe_unit(s: &str) -> bool {
     word(s, "@_.-", 64)
 }
-fn safe_iface(s: &str) -> bool {
+pub fn safe_iface(s: &str) -> bool {
     word(s, "_.-", 15)
 }
 /// Имя контейнера приходит от машины и идёт в командную строку - только по этому правилу.
