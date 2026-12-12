@@ -7,6 +7,11 @@
 use serde_json::{Map, Value};
 use std::path::Path;
 
+/// Проверять, что файлы из настроек (ключи, kubeconfig, редактор) есть на этом компьютере. Выключено
+/// только в ядре Android-приложения: там пути - с компьютера, их нет, а ключи у телефона свои. Тогда же
+/// пустой путь ключа и кластер без kubeconfig - не ошибка (так их отдаёт передача настроек на телефон).
+pub const CHECK_FILES: bool = !cfg!(target_os = "android");
+
 #[derive(PartialEq)]
 pub struct Service {
     pub id: String,
@@ -499,7 +504,7 @@ impl Config {
                 "editor" => match local_path(&text(v)) {
                     _ if text(v).is_empty() => {}
                     Some(p) => {
-                        if !Path::new(&p).exists() {
+                        if CHECK_FILES && !Path::new(&p).exists() {
                             c.problems.push(tr!("editor: программа не найдена: {p}", "editor: program not found: {p}"));
                         }
                         c.editor = p;
@@ -511,9 +516,10 @@ impl Config {
                         for (name, pv) in m {
                             match local_path(&text(pv)) {
                                 _ if !safe_name(name) => c.problems.push(tr!("keys: недопустимое имя ключа «{}»", "keys: invalid key name \"{}\"", clean(name, 20))),
+                                None if !CHECK_FILES && text(pv).is_empty() => keys.push((name.clone(), String::new())),
                                 None => c.problems.push(tr!("keys.{name}: недопустимый путь к файлу ключа", "keys.{name}: invalid path to the key file")),
                                 Some(p) => {
-                                    if !Path::new(&p).is_file() {
+                                    if CHECK_FILES && !Path::new(&p).is_file() {
                                         c.problems.push(tr!("keys.{name}: файл ключа не найден: {p}", "keys.{name}: key file not found: {p}"));
                                     }
                                     keys.push((name.clone(), p));
@@ -649,7 +655,7 @@ fn parse_cluster(id: &str, d: &Map<String, Value>, machines: &[Machine], pre: &s
                 // только файл этого компьютера: сетевая папка выдала бы учётные данные Windows чужому
                 // серверу, а чужой kubeconfig мог бы запускать свои программы при каждом опросе
                 Some(p) => {
-                    if !Path::new(&p).is_file() {
+                    if CHECK_FILES && !Path::new(&p).is_file() {
                         problems.push(tr!("{pre}файл kubeconfig не найден: {p}", "{pre}kubeconfig file not found: {p}"));
                     }
                     k.kubeconfig = p;
@@ -713,7 +719,7 @@ fn parse_cluster(id: &str, d: &Map<String, Value>, machines: &[Machine], pre: &s
             other => problems.push(tr!("{pre}неизвестный ключ «{}»", "{pre}unknown key \"{}\"", clean(other, 20))),
         }
     }
-    if k.kubeconfig.is_empty() {
+    if k.kubeconfig.is_empty() && CHECK_FILES {
         problems.push(tr!("{pre}не задан файл kubeconfig - кластер пропущен", "{pre}the kubeconfig file is not set - cluster skipped"));
         return None;
     }
@@ -771,7 +777,7 @@ fn parse_machine(id: &str, d: &Map<String, Value>, keys: &[(String, String)], pr
                 } else {
                     match local_path(&s) {
                         Some(p) => {
-                            if !Path::new(&p).is_file() {
+                            if CHECK_FILES && !Path::new(&p).is_file() {
                                 problems.push(tr!("{pre}identity: файл ключа не найден: {p}", "{pre}identity: key file not found: {p}"));
                             }
                             m.identity = p;
