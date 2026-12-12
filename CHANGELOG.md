@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- Ready-made service descriptions `"type": "netbird"` and `"type": "kerio"` (and the "Preset" field in
+  the settings window): every setup names things its own way. Describe the service with `systemctl`,
+  `iface` and `toggle`; `unit:NAME` stays.
+
 ### Added
 - Settings window: "Get from the machine" next to a service's systemd unit and network interface fields fetches the machine's services and interfaces (read only) as typing suggestions.
 - Menu items of SOCKS sites show the site's favicon (fetched through the proxy, cached for 3 days), or a globe.

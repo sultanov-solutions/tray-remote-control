@@ -415,33 +415,16 @@ fn port_of(v: &Value) -> Option<u16> {
 
 // ---------------------------------------------------------------- готовые описания служб
 
-/// Готовые описания (`"type"`): netbird, kerio и `unit:ИМЯ` / `unit:ИМЯ:ИНТЕРФЕЙС`.
+/// Короткая запись службы (`"type"` или строка вместо объекта): `unit:ИМЯ` / `unit:ИМЯ:ИНТЕРФЕЙС`.
+/// Готовых описаний под конкретные VPN нет: у каждого свои имена и команды, их пишут в полях.
 fn preset(kind: &str) -> Option<(String, String, String, String, bool)> {
-    match kind {
-        "netbird" => Some((
-            "netbird".into(),
-            "wt0".into(),
-            "systemctl is-active --quiet netbird || {SUDO} systemctl start netbird; sleep 1; netbird up".into(),
-            "netbird down".into(),
-            true,
-        )),
-        "kerio" => Some((
-            "kerio-kvc".into(),
-            "kvnet".into(),
-            "{SUDO} systemctl restart kerio-kvc || exit 1; i=0; while [ ! -d /sys/class/net/kvnet ] && [ $i -lt 25 ]; do sleep 1; i=$((i+1)); done; {SUDO} ip link set dev kvnet mtu 1200".into(),
-            "{SUDO} systemctl stop kerio-kvc".into(),
-            false,
-        )),
-        _ => {
-            let mut parts = kind.strip_prefix("unit:")?.splitn(2, ':');
-            let unit = parts.next().unwrap_or("");
-            let iface = parts.next().unwrap_or("");
-            if !safe_unit(unit) || (!iface.is_empty() && !safe_iface(iface)) {
-                return None;
-            }
-            Some((unit.into(), iface.into(), String::new(), String::new(), false))
-        }
+    let mut parts = kind.strip_prefix("unit:")?.splitn(2, ':');
+    let unit = parts.next().unwrap_or("");
+    let iface = parts.next().unwrap_or("");
+    if !safe_unit(unit) || (!iface.is_empty() && !safe_iface(iface)) {
+        return None;
     }
+    Some((unit.into(), iface.into(), String::new(), String::new(), false))
 }
 
 // ---------------------------------------------------------------- разбор
@@ -967,7 +950,7 @@ fn parse_service(id: &str, v: &Value, pre: &str, problems: &mut Vec<String>) -> 
             return fail(crate::lang::t("укажите либо type, либо systemctl / iface / toggle", "specify either type, or systemctl / iface / toggle"));
         }
         let Some((unit, iface, on, off, idle)) = preset(&kind) else {
-            return fail(crate::lang::t("type может быть только netbird, kerio или unit:ИМЯ", "type can only be netbird, kerio or unit:NAME"));
+            return fail(crate::lang::t("type может быть только unit:ИМЯ или unit:ИМЯ:ИНТЕРФЕЙС - службу VPN опишите полями systemctl, iface и toggle", "type can only be unit:NAME or unit:NAME:IFACE - describe a VPN service with the systemctl, iface and toggle keys"));
         };
         s.unit = unit;
         s.iface = iface;

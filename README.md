@@ -175,7 +175,7 @@ The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 | `systemctl` | systemd unit whose state is shown. |
 | `iface` | Network interface the service creates. While the unit runs: interface without an address - connecting, with an address - on, missing - connecting (off for services with `toggle` commands). |
 | `toggle.on`, `toggle.off` | Commands that switch it; default `sudo systemctl start/stop <unit>`. |
-| `type` | Instead of the keys above: `netbird`, `kerio`, `unit:NAME` or `unit:NAME:IFACE`. |
+| `type` | Instead of the keys above: `unit:NAME` or `unit:NAME:IFACE`. |
 
 At least one of `systemctl` and `iface` is required. A unit that does not run means off. Write
 `sudo` where needed, as in a terminal.

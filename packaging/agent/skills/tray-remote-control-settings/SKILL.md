@@ -87,7 +87,7 @@ Either `type`, or the explicit keys:
 | `systemctl` | unit name | e.g. `wg-quick@wg0`, `netbird`. Letters, digits, `@_.-`. |
 | `iface` | interface | e.g. `wg0`; up to 15 characters. A unit that does not run = off. While it runs: interface with an address = on, without an address = connecting, missing = connecting (off when the service has `toggle` or is `type: netbird`). With only `iface`, the unit counts as running. |
 | `toggle` | `{ "on": "...", "off": "..." }` | Commands to switch. Without `toggle`: `sudo systemctl start/stop <unit>`. Without `systemctl`, both `on` and `off` are required. |
-| `type` | `netbird`, `kerio`, `unit:NAME`, `unit:NAME:IFACE` | Ready-made description; do not combine with the keys above. |
+| `type` | `unit:NAME`, `unit:NAME:IFACE` | Short form; do not combine with the keys above. |
 | `label` | text | Menu title. |
 
 - `systemctl` or `iface` is required (or `type`).
