@@ -446,7 +446,7 @@ impl App {
             items.insert(at + 1, model::Item { id: "mcp".into(), text: crate::lang::t("Доступ агентов (MCP)", "Agent access (MCP)").into(), enabled: true, kind: model::Kind::Check(agents::enabled_for(&self.cfg_file)), dot: None });
             items.insert(at + 2, model::Item { id: "mcplog".into(), text: crate::lang::t("Журнал агентов…", "Agent log…").into(), enabled: true, kind: model::Kind::Action, dot: None });
         }
-        // обновление программы - перед «Выход»
+        // «Помощь» перед «Выход»: обновление, GitHub, о программе, журнал изменений
         if let Some(at) = items.iter().position(|it| it.id == "quit") {
             let (id, text, enabled) = if self.updating {
                 ("update-wait", crate::lang::t("Обновление скачивается…", "Downloading the update…").to_string(), false)
@@ -460,7 +460,16 @@ impl App {
             } else {
                 ("update-check", crate::lang::t("Проверить обновления", "Check for updates").to_string(), true)
             };
-            items.insert(at, model::Item { id: id.into(), text, enabled, kind: model::Kind::Action, dot: None });
+            let found = self.update.is_some();
+            let help = vec![
+                model::Item { id: id.into(), text, enabled, kind: model::Kind::Action, dot: if found { Some(icon::Color::GREEN) } else { None } },
+                model::Item { id: "help-changelog".into(), text: crate::lang::t("Журнал изменений", "Changelog").into(), enabled: true, kind: model::Kind::Action, dot: None },
+                model::Item { id: "help-github".into(), text: crate::lang::t("Перейти на GitHub", "Open GitHub").into(), enabled: true, kind: model::Kind::Action, dot: None },
+                model::Item { id: "help-about".into(), text: crate::lang::t("О программе", "About").into(), enabled: true, kind: model::Kind::Action, dot: None },
+            ];
+            // найденное обновление видно, не открывая подменю
+            let title = if found { crate::lang::t("Помощь · есть обновление", "Help · update available") } else { crate::lang::t("Помощь", "Help") };
+            items.insert(at, model::Item { id: "help".into(), text: title.into(), enabled: true, kind: model::Kind::Sub(help), dot: if found { Some(icon::Color::GREEN) } else { None } });
         }
         if !self.start_problem.is_empty() {
             items.insert(1, model::Item { id: "i:start".into(), text: format!("⚠ {}", self.start_problem), enabled: false, kind: model::Kind::Info, dot: None });
@@ -1313,6 +1322,22 @@ impl App {
                 }
             }
             "update-check" => self.check_update(true),
+            "help-github" => {
+                let _ = platform::open(&format!("https://github.com/{}", update::REPO));
+            }
+            "help-changelog" => {
+                // журнал той сборки, что стоит: ночная - по её коммиту, выпуск - по тегу
+                let at = if update::commit().is_empty() { format!("v{}", update::current()) } else { update::commit().to_string() };
+                let _ = platform::open(&format!("https://github.com/{}/blob/{at}/CHANGELOG.md", update::REPO));
+            }
+            "help-about" => platform::info(
+                &tr!("О программе {}", "About {}", config::APP),
+                &tr!(
+                    "{} {}\n\nОдин значок в трее для ваших Linux-машин и кластеров Kubernetes. По цвету видно, всё ли живо; из меню - службы и VPN, туннели и сайты через прокси, контейнеры Docker, поды, файлы и терминалы.\n\nНа машины ничего не ставится: работает обычный SSH и встроенный kubectl. Программа не открывает портов и ничего не отправляет, кроме ваших же команд и раз в день вопроса GitHub о новой версии.\n\nСвободная программа (MIT): github.com/{}",
+                    "{} {}\n\nOne tray icon for your Linux machines and Kubernetes clusters. The colour tells whether everything is alive; from the menu - services and VPNs, tunnels and sites through a proxy, Docker containers, pods, files and terminals.\n\nNothing is installed on the machines: plain SSH and a bundled kubectl. The program opens no ports and sends nothing but your own commands and, once a day, a question to GitHub about a new version.\n\nFree software (MIT): github.com/{}",
+                    config::APP, update::current_full(), update::REPO
+                ),
+            ),
             "update" => self.start_update(),
             "settings" => self.settings(),
             "edit" => {

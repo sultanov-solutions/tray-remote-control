@@ -43,6 +43,30 @@ pub fn confirm(title: &str, text: &str, danger: bool) -> bool {
     false // спросить нечем - действие не выполняется
 }
 
+/// Сообщение с одной кнопкой «ОК».
+#[cfg(windows)]
+pub fn info(title: &str, text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) };
+}
+
+#[cfg(target_os = "macos")]
+pub fn info(title: &str, text: &str) {
+    let script = "on run argv\ndisplay dialog (item 2 of argv) with title (item 1 of argv) buttons {\"OK\"} default button \"OK\" with icon 1\nend run";
+    let _ = Command::new("osascript").args(["-e", script, title, text]).output();
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn info(title: &str, text: &str) {
+    let tries: [(&str, Vec<&str>); 2] = [("zenity", vec!["--info", "--no-markup", "--title", title, "--text", text]), ("kdialog", vec!["--title", title, "--msgbox", text])];
+    for (exe, args) in tries {
+        if Command::new(exe).args(&args).status().is_ok() {
+            return;
+        }
+    }
+}
+
 // ---------------------------------------------------------------- терминал
 
 /// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.

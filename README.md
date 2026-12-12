@@ -279,7 +279,7 @@ available. A cluster answer with more than 3000 pods is cut, with a warning in t
 
 Once a day the tray asks GitHub for the latest release (one small request through the system
 `curl`; turn it off with `"updates": false` or in *Settings → General*). A newer version
-appears in the menu as *Update to X.Y.Z…*; *Check for updates* asks right away. Nothing is
+appears in the menu as *Help → Update to X.Y.Z…* (the *Help* item says so too); *Help → Check for updates* asks right away. Nothing is
 downloaded until you confirm.
 
 **Nightly builds.** Every change on `main` that passes CI is built into the pre-release
