@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+Copy names and ssh connections from the menu.
+
 ### Added
 - The first item of a machine, container or pod submenu is its name (📋): a click copies it. For a
   machine it is the host name the machine reports (the label until the first poll).
@@ -214,6 +218,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.7.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.6.0
 [0.5.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.1
 [0.5.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.0
