@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.7.0] - 2026-12-13
 
-Copy names and ssh connections from the menu.
+Copy names and ssh connections from the menu; one ssh login per machine instead of one per poll.
 
 ### Added
 - The first item of a machine, container or pod submenu is its name (📋): a click copies it. For a
@@ -16,6 +16,12 @@ Copy names and ssh connections from the menu.
 - *Copy connection (ssh)* in a machine's submenu: copies a plain `ssh` command for your own terminal
   or tools - port, key (`-i`) and the jump machine included (`-J`, or `-o ProxyCommand=...` when the
   jump machine has its own key).
+
+### Changed
+- Polls of a machine go through one ssh connection that stays open, instead of a new login every
+  `refresh` seconds: the machine (and a jump machine) sees one login per start of the program and
+  after a lost connection, not ~120 an hour. A machine that does not answer is still tried every
+  `refresh` seconds. Terminals, files and actions keep their own connections.
 
 ## [0.6.0] - 2026-12-12
 

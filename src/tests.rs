@@ -1446,3 +1446,32 @@ fn ssh_command_for_copy() {
     assert_eq!(crate::model::ssh_command(edge, &c.machines), "ssh -p 2200 u@10.0.0.1");
     let _ = std::fs::remove_file(key);
 }
+
+/// Постоянное соединение опросов: вместо ssh - местный sh с тем же вводом.
+#[cfg(unix)]
+#[test]
+fn poll_session_is_reused_and_reopened() {
+    use crate::session;
+    let slot = session::Slot::default();
+    let sh = std::path::Path::new("/bin/sh");
+    let run = |script: &str| session::poll(&slot, sh, &[], script, std::time::Duration::from_secs(5));
+    // exit в опросе не закрывает сеанс, код доходит; ввод закрыт - cat не съедает следующий опрос
+    let a = run("echo $$; cat; echo two; exit 3");
+    assert_eq!(a.code, 3);
+    let mut l = a.out.lines();
+    let pid = l.next().unwrap().to_string();
+    assert_eq!(l.next(), Some("two"));
+    let b = run("echo $$; printf no-newline");
+    assert_eq!(b.code, 0);
+    assert_eq!(b.out, format!("{pid}\nno-newline"));
+    // сеанс умер сам (как после сна компьютера) - следующий опрос открывает новый сразу
+    let _ = std::process::Command::new("kill").arg(&pid).status();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let c = run("echo $$");
+    assert_eq!(c.code, 0);
+    assert_ne!(c.out.trim(), pid);
+    // не ответил вовремя - ошибка, соединение закрыто
+    let d = session::poll(&slot, sh, &[], "sleep 3", std::time::Duration::from_millis(300));
+    assert_eq!(d.code, -1);
+    assert!(slot.lock().unwrap().is_none());
+}

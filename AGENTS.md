@@ -41,6 +41,7 @@ used only while a window is open.
 | `src/menu.rs` | Applies `Item`s to the native menu; rebuilds only when the shape changes. |
 | `src/poll.rs` | The one shell script run on each machine per poll and the parser of its answer (system facts, units, interfaces, Docker). |
 | `src/ssh.rs` | ssh executable, generated ssh config (`trc-<name>` entries, jump via ProxyCommand), running a command with timeout and output cap, error explanations. |
+| `src/session.rs` | Tray only: one long-lived `ssh <machine> sh` per machine for polls (each poll is written to its input, the answer ends with a marker line); reopened when it breaks or does not answer. Actions still use their own ssh calls. |
 | `src/kube.rs` | kubectl path, argument building, proxy environment, pod JSON parsing and status, name checks, glob filters, `Socks` (`ssh -D`), pod console script. |
 | `src/files.rs` | File operations on a machine or a pod (constant `sh -c` scripts, paths on stdin), tar streams with guards, progress. `Remote` + `PodTarget` choose ssh or `kubectl exec`. |
 | `src/files_window.rs` | File window process: IPC with `ui/files.html`, open/push, drag and drop, the console (`term`). |

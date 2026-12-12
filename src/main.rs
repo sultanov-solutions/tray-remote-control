@@ -29,6 +29,7 @@ mod poll;
 mod pair;
 #[cfg(test)]
 mod pair_payload;
+mod session;
 mod ssh;
 #[cfg(test)]
 mod tests;
@@ -126,6 +127,8 @@ struct App {
     kube_last: Vec<Instant>,
     /// Прокси SOCKS по машинам (ключ - имя машины).
     socks: HashMap<String, SocksSlot>,
+    /// постоянные соединения опросов по `session::key` машины
+    sessions: HashMap<String, session::Slot>,
     /// Машины, прокси которых сейчас поднимается по просьбе из меню.
     proxy_starting: std::collections::HashSet<String>,
     /// Порт прокси, с которым для машины последний раз запускали браузер: сменился - окно надо открыть заново.
@@ -220,6 +223,7 @@ impl App {
             kube: Vec::new(),
             kube_last: Vec::new(),
             socks: HashMap::new(),
+            sessions: HashMap::new(),
             proxy_starting: Default::default(),
             browser_port: HashMap::new(),
             favicons: HashMap::new(),
@@ -332,6 +336,9 @@ impl App {
             }
             Err(e) => tr!("app.could_not_write_the_ssh", e = e),
         };
+        // соединения машин, у которых поменялся вход или которых больше нет, закрываются
+        let keys: Vec<String> = self.cfg.machines.iter().map(session::key).collect();
+        self.sessions.retain(|k, _| keys.contains(k));
         let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
         self.states = kept
             .iter()
@@ -789,15 +796,19 @@ impl App {
                 }
             }
         } else {
-            let Some(args) = ssh::script_args(&self.ssh_cfg, m, &poll::script(m)) else { return };
-            (ssh::exe(), args)
+            (ssh::exe(), ssh::command_args(&self.ssh_cfg, m, "sh"))
         };
+        // машина: опрос идёт через её постоянное соединение
+        let remote = (!m.local).then(|| (self.sessions.entry(session::key(m)).or_default().clone(), poll::script(m)));
         self.states[i].refreshing = true;
         self.timing[i].last_refresh = Instant::now();
         let (proxy, gen) = (self.proxy.clone(), self.gen);
         let folders = m.local && m.docker;
         std::thread::spawn(move || {
-            let mut out = ssh::run_program(&program, &args, Duration::from_secs(25));
+            let mut out = match remote {
+                Some((slot, script)) => session::poll(&slot, &program, &args, &script, Duration::from_secs(25)),
+                None => ssh::run_program(&program, &args, Duration::from_secs(25)),
+            };
             if folders {
                 ask_folders(&mut out);
             }
@@ -1441,6 +1452,7 @@ impl App {
             }
         }
         self.socks.clear();
+        self.sessions.clear();
         self.tray.take();
     }
 }
