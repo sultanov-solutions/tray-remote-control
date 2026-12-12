@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-12
+
+Site icons appear in the menu.
+
 ### Fixed
 - Site icons never appeared: the icons folder was not created before the first download, so every
   download failed.
@@ -183,6 +187,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.5.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.1
 [0.5.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.0
 [0.4.2]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.2
 [0.4.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.4.1
