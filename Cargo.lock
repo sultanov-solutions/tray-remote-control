@@ -2855,6 +2855,7 @@ dependencies = [
  "base64",
  "drag",
  "getrandom",
+ "gtk",
  "libc",
  "miniz_oxide 0.9.1",
  "notify-rust",
