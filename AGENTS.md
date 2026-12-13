@@ -118,6 +118,8 @@ used only while a window is open.
   `dist/` runs: stop only those processes (by path) first, start the tray again after the build.
 - Tests run on Linux: `C:/...` is not an absolute path there; build test paths from
   `std::env::temp_dir()`. Shell-level tests are `#[cfg(unix)]`.
+- A temp path put into settings JSON in a test must use `/` (`.replace('\\', "/")`): on the
+  Windows CI runner `\` inside a JSON string is an escape and the test fails only there.
 - ConPTY asks the terminal for the cursor position (`ESC[6n`) at start; a test that reads a pty
   must answer `ESC[1;1R` or it hangs.
 - On Windows a terminal window is `cmd.exe /k "..."`: arguments are wrapped in `"`, so they must
