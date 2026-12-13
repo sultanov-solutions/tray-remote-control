@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While a machine's proxy is on, the top of its menu offers *📋 Proxy: socks5://127.0.0.1:port* to copy the address into other programs.
+
 ## [0.9.0] - 2026-12-13
 
 Settings apply the moment you save them; the Settings menu opens the program folder and the settings file.

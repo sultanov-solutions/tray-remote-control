@@ -1450,3 +1450,15 @@ fn quick_links_copy_proxy_sites() {
     let none = Config::from_text(r#"{ "local": false, "machines": { "a": { "host": "10.0.0.1", "user": "u" } } }"#);
     assert!(!model::build(&none, &[MState::default()], &[], &[], false).iter().any(|i| i.id.starts_with("q:") || i.id == "s:quick"));
 }
+
+#[test]
+fn proxy_address_is_copied_while_on() {
+    let c = load(GOOD);
+    let states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
+    let mut t = String::new();
+    model::dump(&model::build(&c, &states, &["proxy:dev:1080".to_string()], &[], false), 0, &mut t);
+    assert!(t.contains("📋 Прокси: socks5://127.0.0.1:1080   <copy:0.proxy#socks5://127.0.0.1:1080>"), "{t}");
+    let mut off = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut off);
+    assert!(!off.contains("Прокси: socks5"), "{off}");
+}

@@ -87,6 +87,7 @@
   "menu.context_context": "Context: {context}",
   "menu.copy_connection": "Copy connection (ssh)",
   "menu.copy_name": "📋 {name}",
+  "menu.copy_proxy": "📋 Proxy: {proxy}",
   "menu.core_few": "cores",
   "menu.core_many": "cores",
   "menu.core_one": "core",

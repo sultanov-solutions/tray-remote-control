@@ -87,6 +87,7 @@
   "menu.context_context": "Контекст: {context}",
   "menu.copy_connection": "Копировать соединение (ssh)",
   "menu.copy_name": "📋 {name}",
+  "menu.copy_proxy": "📋 Прокси: {proxy}",
   "menu.core_few": "ядра",
   "menu.core_many": "ядер",
   "menu.core_one": "ядро",

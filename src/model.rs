@@ -322,6 +322,11 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
     // имя машины в её системе, пока оно неизвестно - подпись из настроек
     let name = s.status.as_ref().map(|st| st.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&m.label);
     let mut items = vec![copy_item(&i.to_string(), name, tr!("menu.copy_name", name = name))];
+    // включённый прокси машины - адресом для других программ (у них свои настройки прокси)
+    if let Some(port) = open_tunnels.iter().find_map(|k| k.strip_prefix(&format!("proxy:{}:", m.id))) {
+        let proxy = format!("socks5://127.0.0.1:{port}");
+        items.push(copy_item(&format!("{i}.proxy"), &proxy, tr!("menu.copy_proxy", proxy = proxy)));
+    }
     if !s.error.is_empty() {
         items.push(Item::info(format!("i:{i}:err"), format!("⚠ {}", s.error)));
         if s.status.is_some() {
