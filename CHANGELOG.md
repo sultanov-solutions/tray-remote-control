@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+Quick links start programs of this computer with their icons, in one order with the sites and in groups; each proxy keeps its port and its address is one click away.
+
 ### Added
 
 - While a machine's proxy is on, the top of its menu offers *📋 Proxy: socks5://127.0.0.1:port* to copy the address into other programs.
@@ -256,6 +260,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.10.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.7.0
