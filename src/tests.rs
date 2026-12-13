@@ -1234,7 +1234,7 @@ fn pair_fingerprints_parse() {
 
 #[test]
 fn pair_settings_are_sanitized() {
-    let text = "// комментарий\n{ \"editor\": \"/usr/bin/vi\", \"programs\": [{ \"path\": \"/opt/heidi\" }], \"browser\": \"/usr/bin/x\", \"keys\": { \"work\": \"/home/me/.ssh/k\" },\n \"machines\": { \"web1\": { \"host\": \"10.0.0.5\", \"user\": \"admin\", \"identity\": \"work\", \"mcp\": \"act\" },\n  \"web2\": { \"host\": \"10.0.0.6\", \"user\": \"admin\", \"identity\": \"/home/me/.ssh/k2\" } },\n \"clusters\": { \"shop\": { \"kubeconfig\": \"/home/me/.kube/c\", \"mcp\": \"read\" } } }";
+    let text = "// комментарий\n{ \"editor\": \"/usr/bin/vi\", \"programs\": [{ \"path\": \"/opt/heidi\" }], \"quick\": [{ \"path\": \"/opt/heidi2\" }], \"browser\": \"/usr/bin/x\", \"keys\": { \"work\": \"/home/me/.ssh/k\" },\n \"machines\": { \"web1\": { \"host\": \"10.0.0.5\", \"user\": \"admin\", \"identity\": \"work\", \"mcp\": \"act\" },\n  \"web2\": { \"host\": \"10.0.0.6\", \"user\": \"admin\", \"identity\": \"/home/me/.ssh/k2\" } },\n \"clusters\": { \"shop\": { \"kubeconfig\": \"/home/me/.kube/c\", \"mcp\": \"read\" } } }";
     let out = crate::pair_payload::sanitize(text).unwrap();
     for gone in ["editor", "browser", "programs", "/opt/heidi", "mcp", "kubeconfig", "/home/me", "/usr/bin"] {
         assert!(!out.contains(gone), "{gone}: {out}");
@@ -1471,11 +1471,16 @@ fn local_programs_in_the_menu() {
     std::fs::write(&exe, b"").unwrap();
     // в JSON обратные косые черты пути Windows - экранирование, поэтому прямые
     let exe = exe.display().to_string().replace('\\', "/");
-    let c = Config::from_text(&format!(r#"{{ "programs": [ {{ "path": "{exe}" }}, {{ "label": "DB", "path": "{exe}" }} ] }}"#));
+    let c = Config::from_text(&format!(
+        r#"{{ "local": false, "machines": {{ "work": {{ "label": "Work", "host": "10.0.0.1", "user": "u", "tunnels": {{ "wiki": {{ "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" }} }} }} }},
+            "quick": [ {{ "path": "{exe}" }}, "work/wiki", {{ "label": "DB", "path": "{exe}" }} ] }}"#
+    ));
     let states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
-    let mut t = String::new();
-    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
-    assert!(t.contains("heidisql   <p:0>") && t.contains("DB   <p:1>"), "{t}");
+    let items = model::build(&c, &states, &[], &[], false);
+    // сайты и программы - в порядке списка
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).filter(|i| i.starts_with("p:") || i.starts_with("q:")).collect();
+    assert_eq!(ids, ["p:0", "q:m:0:tun:wiki", "p:2"], "{:?}", c.problems);
+    assert_eq!((items[2].text.as_str(), items[4].text.as_str()), ("heidisql", "DB"));
 }
 
 #[test]

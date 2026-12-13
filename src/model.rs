@@ -1,7 +1,7 @@
 //! Что показать в меню: чистая функция от настроек и состояния машин. Отдельно от самого меню,
 //! чтобы тексты и доступность пунктов можно было проверить без окна (режим `--selftest`).
 
-use crate::config::{Cluster, Config, Machine, Service, Tunnel};
+use crate::config::{Cluster, Config, Machine, Quick, Service, Tunnel};
 use crate::kube::{self, Health, Pod};
 use crate::icon::Color;
 use crate::poll::{Container, Status, SvcState};
@@ -556,18 +556,21 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
         items.push(Item::info("i:empty".into(), crate::lang::t("menu.no_machines_defined_open_settings").into()));
     }
     items.push(Item::sep("s:top".into()));
-    // «Быстрые ссылки» в порядке списка "quick": тот же пункт, что у машины, с приставкой q:
-    let mut quick: Vec<Item> = c
+    // «Быстрые ссылки» в порядке списка "quick": сайт - тот же пункт, что у машины, с приставкой q:;
+    // программа этого компьютера - p:<номер в списке>
+    let quick: Vec<Item> = c
         .quick
         .iter()
-        .map(|&(i, k)| {
-            let (m, s) = (&c.machines[i], &states[i]);
-            let t = &m.tunnels[k];
-            Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
+        .enumerate()
+        .map(|(n, q)| match q {
+            &Quick::Site(i, k) => {
+                let (m, s) = (&c.machines[i], &states[i]);
+                let t = &m.tunnels[k];
+                Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
+            }
+            Quick::Program(p) => Item::action(format!("p:{n}"), p.label.clone(), true),
         })
         .collect();
-    // программы этого компьютера - следом за сайтами
-    quick.extend(c.programs.iter().enumerate().map(|(n, p)| Item::action(format!("p:{n}"), p.label.clone(), true)));
     // прямо в меню, без подменю: потому они и быстрые
     if !quick.is_empty() {
         items.extend(quick);

@@ -143,7 +143,7 @@ function mock(cmd, args) {
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } },
-    programs: [{ label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe" }],
+    quick: ["dev/wiki", { label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe" }],
     clusters: { staging: { label: "Staging", kubeconfig: "C:/Users/me/staging.yaml", via: "dev", namespaces: { market: ["shop-*"], payments: [] } } } }) };
   if (cmd === "check") return { problems: [] };
   if (cmd === "mcp_get" || cmd === "mcp_set") return { enabled: cmd === "mcp_set" ? !!(arguments[1] || {}).on : false };
@@ -162,12 +162,15 @@ let sel = { kind: "general" };          // что выбрано: kind, name, ma
 const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
-let draggingQuick = null;               // быстрая ссылка "машина/сайт", которую тащат
+let draggingQuick = null;               // быстрая ссылка (сайт "машина/сайт" или программа), которую тащат
 /** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
-const quickList = () => Array.isArray(root.quick) ? root.quick.map(str) : [];
+/** Весь список по порядку: сайты строками "машина/сайт" и программы {label, path, icon} вперемешку. */
+const quickAll = () => Array.isArray(root.quick) ? root.quick : [];
+/** Только сайты. */
+const quickList = () => quickAll().filter(r => typeof r === "string");
 function setQuick(list) { if (list.length) root.quick = list; else delete root.quick; }
-/** Программы этого компьютера в «Быстрых ссылках»: [{label, path, icon}]. */
-const programs = () => Array.isArray(root.programs) ? root.programs.filter(p => p && typeof p === "object") : [];
+/** Правка ссылок на сайты: f(ref) -> новая ссылка или null (убрать); программы остаются на местах. */
+function mapQuick(f) { setQuick(quickAll().flatMap(r => { if (typeof r !== "string") return [r]; const n = f(r); return n == null ? [] : [n]; })); }
 const stemOf = path => str(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "");
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -253,25 +256,33 @@ function renderSide() {
   item(tx("page.settings.general"), "", "", { kind: "general" });
   section(tx("page.settings.quick_links"), addProgram, tx("page.settings.add_program"));
   {
-    for (const ref of quickList()) {
-      const [mid, tid] = ref.split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
-      const row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : ref, "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
-      if (!t) row.onclick = null;
+    quickAll().forEach((ref, n) => {
+      let row;
+      if (typeof ref === "string") {
+        const [mid, tid] = ref.split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
+        row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : ref, "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
+        if (!t) row.onclick = null;
+      } else if (ref && typeof ref === "object") {
+        row = item(str(ref.label) || stemOf(ref.path), tx("page.settings.program"), "", { kind: "program", name: String(n) });
+      } else return;
       row.draggable = true;
-      row.ondragstart = e => { draggingQuick = ref; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ref); };
+      row.ondragstart = e => { draggingQuick = ref; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(n)); };
       row.ondragend = () => { draggingQuick = null; };
       const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
       const clear = () => row.classList.remove("drop-before", "drop-after");
-      row.ondragover = e => { if (!draggingQuick) return; e.preventDefault(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
+      row.ondragover = e => { if (draggingQuick == null) return; e.preventDefault(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
       row.ondragleave = clear;
       row.ondrop = e => {
-        e.preventDefault(); clear(); if (!draggingQuick || draggingQuick === ref) return;
-        const list = quickList().filter(r => r !== draggingQuick);
-        list.splice(list.indexOf(ref) + (half(e) ? 1 : 0), 0, draggingQuick);
-        setQuick(list); draggingQuick = null; renderSide();
+        e.preventDefault(); clear(); if (draggingQuick == null || draggingQuick === ref) return;
+        // выбранная программа - по номеру в списке: после переноса номер другой
+        const cur = sel.kind === "program" ? quickAll()[+sel.name] : null;
+        const moved = draggingQuick, list = quickAll().filter(r => r !== moved);
+        list.splice(list.indexOf(ref) + (half(e) ? 1 : 0), 0, moved);
+        setQuick(list); draggingQuick = null;
+        if (cur) sel = { kind: "program", name: String(list.indexOf(cur)) };
+        renderSide();
       };
-    }
-    programs().forEach((p, n) => item(str(p.label) || stemOf(p.path), tx("page.settings.program"), "", { kind: "program", name: String(n) }));
+    });
   }
   section(tx("page.settings.ssh_keys"), addKey, tx("page.settings.add_key"));
   for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
@@ -406,8 +417,8 @@ function rowName(map, text) {
     if (Object.keys(map).some(k => k.toLowerCase() === n.toLowerCase())) { i.value = old; return help(tf("page.settings.the_name_name_is_already", { name: n }), true); }
     renameKey(map, old, n);
     // ссылки "машина/сайт" идут за переименованием
-    if (sel.kind === "machine") setQuick(quickList().map(r => r.split("/")[0] === old ? n + "/" + r.split("/")[1] : r));
-    if (sel.kind === "tunnel") setQuick(quickList().map(r => r === sel.machine + "/" + old ? sel.machine + "/" + n : r));
+    if (sel.kind === "machine") mapQuick(r => r.split("/")[0] === old ? n + "/" + r.split("/")[1] : r);
+    if (sel.kind === "tunnel") mapQuick(r => r === sel.machine + "/" + old ? sel.machine + "/" + n : r);
     const machines = obj(root, "machines");
     for (const m of Object.values(machines)) {
       if (typeof m !== "object" || m === null) continue;
@@ -452,8 +463,8 @@ function renderForm() {
   } else if (sel.kind === "cluster") {
     renderCluster();
   } else if (sel.kind === "program") {
-    const d = programs()[+sel.name];
-    if (!d) { select({ kind: "general" }); return; }
+    const d = quickAll()[+sel.name];
+    if (!d || typeof d !== "object") { select({ kind: "general" }); return; }
     head(str(d.label) || stemOf(d.path), tx("page.settings.program_on_this_computer"), true);
     rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
     form.append(el("div"));
@@ -524,7 +535,7 @@ function renderForm() {
     rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
     rowLabel(d);
     rowPick(tx("page.settings.type"), [["", tx("page.settings.port_forwarding_a_single_page")], ["socks", tx("page.settings.proxy_the_whole_site_in")]], () => socks ? "socks" : "",
-      v => { set(d, "type", v); if (v !== "socks") setQuick(quickList().filter(r => r !== sel.machine + "/" + sel.name)); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
+      v => { set(d, "type", v); if (v !== "socks") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
     // у прокси порт свой у сервера и выбирается сам: поле только у проброса
     if (!socks) {
       rowText(tx("page.settings.port_on_this_computer"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.any_free_port_from_1024"));
@@ -536,7 +547,7 @@ function renderForm() {
       rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"));
       rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true);
       const ref = sel.machine + "/" + sel.name;
-      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { setQuick(quickList().filter(r => r !== ref).concat(v ? [ref] : [])); renderSide(); }), tx("page.settings.quick_links_hint"), true);
+      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { mapQuick(r => r === ref ? null : r); if (v) setQuick(quickAll().concat([ref])); renderSide(); }), tx("page.settings.quick_links_hint"), true);
     }
     const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
     const box = el("div");
@@ -707,8 +718,8 @@ function addChild(machine, mapKey, kind, label) {
 async function addProgram() {
   const r = await call("pick", { exe: true, current: "" });
   if (!r || !r.path) return;
-  root.programs = programs().concat([{ label: stemOf(r.path), path: r.path }]);
-  select({ kind: "program", name: String(root.programs.length - 1) });
+  setQuick(quickAll().concat([{ label: stemOf(r.path), path: r.path }]));
+  select({ kind: "program", name: String(quickAll().length - 1) });
 }
 async function addKey() {
   const r = await call("pick", { exe: false, keys: true });
@@ -728,10 +739,9 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
 }
 async function removeSelected() {
   if (sel.kind === "program") {
-    const d = programs()[+sel.name];
-    if (!d || !await ask(tf("page.settings.delete_what_name", { what: tx("page.settings.program_2"), name: str(d.label) || stemOf(d.path) }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
-    root.programs = programs().filter(p => p !== d);
-    if (!root.programs.length) delete root.programs;
+    const d = quickAll()[+sel.name];
+    if (!d || typeof d !== "object" || !await ask(tf("page.settings.delete_what_name", { what: tx("page.settings.program_2"), name: str(d.label) || stemOf(d.path) }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
+    setQuick(quickAll().filter(p => p !== d));
     select({ kind: "general" }); return;
   }
   const what = { machine: tx("page.settings.machine_2"), service: tx("page.settings.service_4"), tunnel: tx("page.settings.tunnel"), command: tx("page.settings.command_4"), key: tx("page.settings.key"), cluster: tx("page.settings.cluster") }[sel.kind];
@@ -741,8 +751,8 @@ async function removeSelected() {
   else if (sel.kind === "cluster") { delete obj(root, "clusters")[sel.name]; delete kubeCache[sel.name]; }
   else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === sel.name) delete k.via; }
   else delete machines[sel.machine][sel.kind + "s"][sel.name];
-  if (sel.kind === "machine") setQuick(quickList().filter(r => r.split("/")[0] !== sel.name));
-  if (sel.kind === "tunnel") setQuick(quickList().filter(r => r !== sel.machine + "/" + sel.name));
+  if (sel.kind === "machine") mapQuick(r => r.split("/")[0] === sel.name ? null : r);
+  if (sel.kind === "tunnel") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r);
   select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
 }
 
@@ -752,7 +762,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
-const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "programs", "keys", "machines", "clusters"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
 const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
@@ -763,6 +773,8 @@ function members(items, depth, mode) {
   return items.map(([k, v]) => pad + JSON.stringify(k) + ": " + value(k, v, depth, mode)).join(",\n") + "\n";
 }
 function value(key, v, depth, parentMode) {
+  // список с записями (программы в «Быстрых ссылках») - по строке на элемент
+  if (Array.isArray(v) && v.some(x => x && typeof x === "object")) return "[\n" + v.map(x => "  ".repeat(depth + 1) + JSON.stringify(x)).join(",\n") + "\n" + "  ".repeat(depth) + "]";
   if (Array.isArray(v)) return "[" + v.map(x => JSON.stringify(x)).join(", ") + "]";
   if (v && typeof v === "object") {
     if (!Object.keys(v).length) return "{}";
@@ -839,6 +851,8 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   if (prefs.noside) document.body.classList.add("noside");
   try { root = JSON.parse(r.text); } catch (e) { help(tf("page.settings.the_settings_file_cannot_be", { err: e.message }), true); return; }
   if (typeof root !== "object" || root === null || Array.isArray(root)) root = {};
+  // прежняя запись: программы отдельным списком - в общий список «Быстрых ссылок», в конец
+  if (Array.isArray(root.programs)) { setQuick(quickAll().concat(root.programs.filter(p => p && typeof p === "object"))); delete root.programs; }
   delete root.title;      // названия программы в настройках больше нет
   const first = Object.keys(obj(root, "machines"))[0]; if (first) open.add(first);
   const want = new URLSearchParams(location.search).get("show");     // для снимков при проверке: ?show=machine|tunnel|service|key

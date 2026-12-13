@@ -181,6 +181,11 @@ fn register_app_id() {
     }
 }
 
+/// Откуда значок программы: свой или из самой программы.
+fn program_icon(p: &config::Program) -> &str {
+    if p.icon.is_empty() { &p.path } else { &p.icon }
+}
+
 fn notify(title: &str, text: &str) {
     let mut n = notify_rust::Notification::new();
     n.appname(config::APP).summary(title).body(text);
@@ -369,7 +374,7 @@ impl App {
     /// его делает процесс окна настроек (`--app-icon`), а пока пункт без значка.
     fn app_icons(&mut self) {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
-        let srcs: Vec<String> = self.cfg.programs.iter().map(|p| if p.icon.is_empty() { p.path.clone() } else { p.icon.clone() }).collect();
+        let srcs: Vec<String> = self.cfg.quick.iter().filter_map(|q| match q { config::Quick::Program(p) => Some(program_icon(p).to_string()), _ => None }).collect();
         for src in srcs {
             let (key, file) = (format!("p:{src}"), ssh::app_icon_file(&src));
             let made = std::fs::metadata(&file).and_then(|f| f.modified()).ok();
@@ -546,16 +551,17 @@ impl App {
                 pics.insert(format!("m:{i}:tun:{}", t.id), self.favicons.get(&format!("{}-{}", m.id, t.id)).cloned().unwrap_or_else(|| icon::globe_rgba().to_vec()));
             }
         }
-        for &(i, k) in &self.cfg.quick {
-            let id = format!("m:{i}:tun:{}", self.cfg.machines[i].tunnels[k].id);
-            if let Some(p) = pics.get(&id).cloned() {
-                pics.insert(format!("q:{id}"), p);
-            }
-        }
-        for (n, p) in self.cfg.programs.iter().enumerate() {
-            let src = if p.icon.is_empty() { &p.path } else { &p.icon };
-            if let Some(px) = self.favicons.get(&format!("p:{src}")) {
-                pics.insert(format!("p:{n}"), px.clone());
+        for (n, q) in self.cfg.quick.iter().enumerate() {
+            let (id, px) = match q {
+                &config::Quick::Site(i, k) => {
+                    let id = format!("m:{i}:tun:{}", self.cfg.machines[i].tunnels[k].id);
+                    let px = pics.get(&id).cloned();
+                    (format!("q:{id}"), px)
+                }
+                config::Quick::Program(p) => (format!("p:{n}"), self.favicons.get(&format!("p:{}", program_icon(p))).cloned()),
+            };
+            if let Some(px) = px {
+                pics.insert(id, px);
             }
         }
         let rebuilt = self.view.apply(&items, pics);
@@ -1435,7 +1441,7 @@ impl App {
                 }
             }
             _ if id.starts_with("p:") => {
-                if let Some(p) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.programs.get(n)) {
+                if let Some(config::Quick::Program(p)) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.quick.get(n)) {
                     if let Err(e) = platform::launch(&p.path) {
                         notify(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
                     }
