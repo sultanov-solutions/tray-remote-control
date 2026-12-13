@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+Quick links: favourite proxy sites right in the tray menu, in your order.
+
 ### Added
 - *Quick links* right in the tray menu (not in a submenu), under the summary line: sites through a proxy listed in `"quick": ["machine/site",
   ...]` get a copy there, in that order, named *Site · Machine*, with their icon. They open the same way
@@ -234,6 +238,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.8.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.6.0
 [0.5.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.5.1
