@@ -16,6 +16,8 @@ mod agents;
 mod icon;
 #[cfg(test)]
 mod favicon;
+#[cfg(test)]
+mod app_icon;
 #[allow(dead_code)] // подсказки фильтров и список контекстов нужны только окну настроек
 mod kube;
 #[cfg(test)]
@@ -360,6 +362,46 @@ impl App {
         for (m, t) in keys {
             self.load_favicon(&m, &t);
         }
+        self.app_icons();
+    }
+
+    /// Значки программ из «Быстрых ссылок»: готовый файл читается, нет его или источник новее -
+    /// его делает процесс окна настроек (`--app-icon`), а пока пункт без значка.
+    fn app_icons(&mut self) {
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
+        let srcs: Vec<String> = self.cfg.programs.iter().map(|p| if p.icon.is_empty() { p.path.clone() } else { p.icon.clone() }).collect();
+        for src in srcs {
+            let (key, file) = (format!("p:{src}"), ssh::app_icon_file(&src));
+            let made = std::fs::metadata(&file).and_then(|f| f.modified()).ok();
+            let changed = std::fs::metadata(&src).and_then(|f| f.modified()).ok();
+            if made.is_some() && (changed.is_none() || changed <= made) {
+                self.load_app_icon(&src);
+            } else if self.favicon_busy.insert(key.clone()) {
+                let (exe, proxy, gen) = (exe.clone(), self.proxy.clone(), self.gen);
+                std::thread::spawn(move || {
+                    let mut cmd = Command::new(exe);
+                    cmd.arg("--app-icon").arg(&src).arg(file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+                    // недоступный сетевой путь может держать оболочку Windows долго: не дольше 30 с
+                    if let Ok(mut child) = ssh::quiet(&mut cmd).spawn() {
+                        let end = Instant::now() + Duration::from_secs(30);
+                        while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
+                            std::thread::sleep(Duration::from_millis(200));
+                        }
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                    let _ = proxy.send_event(UserEvent::Favicon { key, gen });
+                });
+            }
+        }
+    }
+
+    fn load_app_icon(&mut self, src: &str) {
+        let key = format!("p:{src}");
+        match std::fs::read(ssh::app_icon_file(src)) {
+            Ok(px) if px.len() == 16 * 16 * 4 => self.favicons.insert(key, px),
+            _ => self.favicons.remove(&key),
+        };
     }
 
     /// Читает файл значка сайта: годится только ровно 16x16 RGBA (1024 байта), картинок значок не разбирает.
@@ -410,6 +452,11 @@ impl App {
 
     fn on_favicon(&mut self, key: String) {
         self.favicon_busy.remove(&key);
+        if let Some(src) = key.strip_prefix("p:") {
+            self.load_app_icon(src);
+            self.render();
+            return;
+        }
         let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| t.socks && format!("{}-{}", m.id, t.id) == key).map(|t| (m.id.clone(), t.id.clone())));
         if let Some((m, t)) = found {
             self.load_favicon(&m, &t);
@@ -503,6 +550,12 @@ impl App {
             let id = format!("m:{i}:tun:{}", self.cfg.machines[i].tunnels[k].id);
             if let Some(p) = pics.get(&id).cloned() {
                 pics.insert(format!("q:{id}"), p);
+            }
+        }
+        for (n, p) in self.cfg.programs.iter().enumerate() {
+            let src = if p.icon.is_empty() { &p.path } else { &p.icon };
+            if let Some(px) = self.favicons.get(&format!("p:{src}")) {
+                pics.insert(format!("p:{n}"), px.clone());
             }
         }
         let rebuilt = self.view.apply(&items, pics);
@@ -1379,6 +1432,13 @@ impl App {
             "folder" => {
                 if let Err(e) = platform::open(&platform::program_dir().to_string_lossy()) {
                     notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
+                }
+            }
+            _ if id.starts_with("p:") => {
+                if let Some(p) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.programs.get(n)) {
+                    if let Err(e) = platform::launch(&p.path) {
+                        notify(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
+                    }
                 }
             }
             _ if id.starts_with("copy:") => {

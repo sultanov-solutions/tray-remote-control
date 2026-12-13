@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - While a machine's proxy is on, the top of its menu offers *📋 Proxy: socks5://127.0.0.1:port* to copy the address into other programs.
 - Each machine's proxy keeps its port: the one it got on first use (10800-10999) is remembered, so that address keeps working in other programs after a restart. If the port is busy, the proxy moves to another one and a notification says so.
+- *Quick links* can start programs of this computer (HeidiSQL, a client, a shortcut): `"programs": [{"label": "...", "path": "...", "icon": "..."}]`, in the settings window with *+* in the *Quick links* section. The menu shows the program's own icon (Windows: .exe and shortcuts, macOS: .app); a picture of your own (.ico, .png, .svg) replaces it. Programs are not sent to the phone.
 
 ## [0.9.0] - 2026-12-13
 

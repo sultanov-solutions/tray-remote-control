@@ -47,6 +47,8 @@ pub fn sanitize(text: &str) -> Result<String, String> {
     let Some(root) = v.as_object_mut() else { return Err(tr!("pair.the_settings_file_curly_braces")) };
     root.remove("editor");
     root.remove("browser");
+    // программы этого компьютера телефону не нужны
+    root.remove("programs");
     if let Some(keys) = root.get_mut("keys").and_then(Value::as_object_mut) {
         keys.values_mut().for_each(|p| *p = json!(""));
     }

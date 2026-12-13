@@ -1234,9 +1234,9 @@ fn pair_fingerprints_parse() {
 
 #[test]
 fn pair_settings_are_sanitized() {
-    let text = "// комментарий\n{ \"editor\": \"/usr/bin/vi\", \"browser\": \"/usr/bin/x\", \"keys\": { \"work\": \"/home/me/.ssh/k\" },\n \"machines\": { \"web1\": { \"host\": \"10.0.0.5\", \"user\": \"admin\", \"identity\": \"work\", \"mcp\": \"act\" },\n  \"web2\": { \"host\": \"10.0.0.6\", \"user\": \"admin\", \"identity\": \"/home/me/.ssh/k2\" } },\n \"clusters\": { \"shop\": { \"kubeconfig\": \"/home/me/.kube/c\", \"mcp\": \"read\" } } }";
+    let text = "// комментарий\n{ \"editor\": \"/usr/bin/vi\", \"programs\": [{ \"path\": \"/opt/heidi\" }], \"browser\": \"/usr/bin/x\", \"keys\": { \"work\": \"/home/me/.ssh/k\" },\n \"machines\": { \"web1\": { \"host\": \"10.0.0.5\", \"user\": \"admin\", \"identity\": \"work\", \"mcp\": \"act\" },\n  \"web2\": { \"host\": \"10.0.0.6\", \"user\": \"admin\", \"identity\": \"/home/me/.ssh/k2\" } },\n \"clusters\": { \"shop\": { \"kubeconfig\": \"/home/me/.kube/c\", \"mcp\": \"read\" } } }";
     let out = crate::pair_payload::sanitize(text).unwrap();
-    for gone in ["editor", "browser", "mcp", "kubeconfig", "/home/me", "/usr/bin"] {
+    for gone in ["editor", "browser", "programs", "/opt/heidi", "mcp", "kubeconfig", "/home/me", "/usr/bin"] {
         assert!(!out.contains(gone), "{gone}: {out}");
     }
     assert!(out.contains("\"work\":\"\""), "{out}");
@@ -1461,4 +1461,40 @@ fn proxy_address_is_copied_while_on() {
     let mut off = String::new();
     model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut off);
     assert!(!off.contains("Прокси: socks5"), "{off}");
+}
+
+#[test]
+fn local_programs_in_the_menu() {
+    let dir = std::env::temp_dir().join("trc-programs-menu");
+    let _ = std::fs::create_dir_all(&dir);
+    let exe = dir.join("heidisql");
+    std::fs::write(&exe, b"").unwrap();
+    let c = Config::from_text(&format!(r#"{{ "programs": [ {{ "path": "{}" }}, {{ "label": "DB", "path": "{}" }} ] }}"#, exe.display(), exe.display()));
+    let states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
+    let mut t = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
+    assert!(t.contains("heidisql   <p:0>") && t.contains("DB   <p:1>"), "{t}");
+}
+
+#[test]
+fn program_icons_from_pictures() {
+    let dir = std::env::temp_dir().join("trc-app-icon");
+    let _ = std::fs::create_dir_all(&dir);
+    let (svg, png_file, bad, out) = (dir.join("a.svg"), dir.join("a.png"), dir.join("bad.svg"), dir.join("out.rgba"));
+    std::fs::write(&svg, r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 16"><rect width="32" height="16" fill="#ff0000"/></svg>"##).unwrap();
+    std::fs::write(&png_file, test_png(8, 8, png::ColorType::Rgba, &[0, 0, 255, 255].repeat(64))).unwrap();
+    std::fs::write(&bad, "not svg").unwrap();
+    let run = |src: &std::path::Path| {
+        assert_eq!(crate::app_icon::run(&src.display().to_string(), &out.display().to_string()), 0);
+        std::fs::read(&out).unwrap()
+    };
+    // широкая картинка - по центру: верх и низ прозрачные, середина красная
+    let px = run(&svg);
+    assert_eq!(px.len(), 1024);
+    assert_eq!(&px[(8 * 16 + 8) * 4..][..4], &[255, 0, 0, 255]);
+    assert_eq!(px[3], 0);
+    assert_eq!(&run(&png_file)[..4], &[0, 0, 255, 255]);
+    // не разобрать - пустой файл: значок не пытается снова до правки источника
+    assert!(run(&bad).is_empty());
+    assert!(run(&dir.join("missing.png")).is_empty());
 }

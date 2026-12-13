@@ -78,7 +78,7 @@ pub fn run(port: &str, url: &str, out: &str) -> i32 {
     }
 }
 
-fn write_atomic(out: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_atomic(out: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -355,7 +355,7 @@ fn bmp(d: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
 }
 
 /// Приводит картинку к 16x16: усреднение по площади с учётом прозрачности, мелкие - ближайшим.
-fn scale(px: &[u8], w: usize, h: usize) -> Vec<u8> {
+pub fn scale(px: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![0u8; N * N * 4];
     for dy in 0..N {
         for dx in 0..N {

@@ -51,6 +51,7 @@ used only while a window is open.
 | `src/agents.rs` | Agent access: master switch file bound to one settings file, agent log with rotation. |
 | `src/update.rs` | Updates: release check through system curl, SHA-256, download, the `--update` process that replaces files with rollback. |
 | `src/favicon.rs` | `--favicon` mode of the settings binary: fetches a site's icon through the proxy with curl, finds it in the page, decodes PNG/ICO to 16x16 RGBA. The tray only reads the result file. |
+| `src/app_icon.rs` | `--app-icon` mode of the settings binary: a quick-links program's icon from the program (Windows shell icon, macOS .icns via `sips`) or from a picture (ico/png via `favicon`, svg via resvg) to 16x16 RGBA; empty file when it fails. |
 | `src/pair.rs` | QR transfer of settings to the phone (Argon2id + AES-256-GCM seal/open): re-export of `trc_core::pair`. |
 | `src/pair_payload.rs` | Settings binary only: the plaintext for `pair::seal` - settings text plus host key fingerprints from `ssh-keygen -l -F` (never connects). The `--pair` window itself is `pair_window` in the settings binary. |
 | `src/lang.rs` | Language: mechanism in `trc_core::lang` (`set`, `pin`, `load_dir`, `extend`, `texts`); here `t` and `tr!` that first add the tray's own texts (`init`). |
@@ -111,7 +112,7 @@ used only while a window is open.
   `tray-remote-control-settings` treats its first argument as a settings path and creates a
   template file with that name (`--help`, or `--kube-check a b` with a missing argument), and
   `tray-remote-control` starts the tray. Counts: settings binary `--files` 5 values, `--pod` 5,
-  `--files-check` 4, `--term-check` 3, `--kube-check` 3, `--mcp` 0 or 1, `--update` 5, `--favicon` 3, `--pair` 1; tray `--selftest` 2, `--selftest-remote` 2,
+  `--files-check` 4, `--term-check` 3, `--kube-check` 3, `--mcp` 0 or 1, `--update` 5, `--favicon` 3, `--app-icon` 2, `--pair` 1; tray `--selftest` 2, `--selftest-remote` 2,
   `--selftest-local` 1.
 - Windows builds into `dist/` fail with "Device or resource busy" while the tray started from
   `dist/` runs: stop only those processes (by path) first, start the tray again after the build.

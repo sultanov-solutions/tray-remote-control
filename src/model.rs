@@ -557,7 +557,7 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
     }
     items.push(Item::sep("s:top".into()));
     // «Быстрые ссылки» в порядке списка "quick": тот же пункт, что у машины, с приставкой q:
-    let quick: Vec<Item> = c
+    let mut quick: Vec<Item> = c
         .quick
         .iter()
         .map(|&(i, k)| {
@@ -566,6 +566,8 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
             Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
         })
         .collect();
+    // программы этого компьютера - следом за сайтами
+    quick.extend(c.programs.iter().enumerate().map(|(n, p)| Item::action(format!("p:{n}"), p.label.clone(), true)));
     // прямо в меню, без подменю: потому они и быстрые
     if !quick.is_empty() {
         items.extend(quick);

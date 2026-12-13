@@ -1,6 +1,6 @@
 {
   // Tray Remote Control settings. Lines starting with // are comments.
-  // After editing choose "Reload settings" in the tray menu.
+  // The tray reads the file again after it is saved.
 
   // Poll period in seconds (10-600)
   "refresh": 30,
@@ -9,7 +9,11 @@
   // Without it the first one found is used (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox).
   // "browser": "C:/Program Files/Mozilla Firefox/firefox.exe",
 
-  // Optional: the editor that opens this file from the tray menu ("Open the settings file in an editor").
+  // Optional: programs of this computer in Quick links (after the sites). "icon" (.ico, .png, .svg)
+  // replaces the program's own icon.
+  // "programs": [ { "label": "HeidiSQL", "path": "C:/Program Files/HeidiSQL/heidisql.exe" } ],
+
+  // Optional: the editor that opens this file from the tray menu ("Open the settings file").
   // Without it the system default is used.
   // "editor": "C:/Program Files/Sublime Text/sublime_text.exe",
 

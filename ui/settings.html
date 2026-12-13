@@ -143,6 +143,7 @@ function mock(cmd, args) {
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } },
+    programs: [{ label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe" }],
     clusters: { staging: { label: "Staging", kubeconfig: "C:/Users/me/staging.yaml", via: "dev", namespaces: { market: ["shop-*"], payments: [] } } } }) };
   if (cmd === "check") return { problems: [] };
   if (cmd === "mcp_get" || cmd === "mcp_set") return { enabled: cmd === "mcp_set" ? !!(arguments[1] || {}).on : false };
@@ -165,6 +166,9 @@ let draggingQuick = null;               // быстрая ссылка "маши
 /** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
 const quickList = () => Array.isArray(root.quick) ? root.quick.map(str) : [];
 function setQuick(list) { if (list.length) root.quick = list; else delete root.quick; }
+/** Программы этого компьютера в «Быстрых ссылках»: [{label, path, icon}]. */
+const programs = () => Array.isArray(root.programs) ? root.programs.filter(p => p && typeof p === "object") : [];
+const stemOf = path => str(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "");
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
 const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
@@ -247,8 +251,8 @@ function renderSide() {
     side.append(el("div", { className: "section" }, el("span", { textContent: text.toUpperCase() }), b));
   };
   item(tx("page.settings.general"), "", "", { kind: "general" });
-  if (quickList().length) {
-    side.append(el("div", { className: "section" }, el("span", { textContent: tx("page.settings.quick_links").toUpperCase() })));
+  section(tx("page.settings.quick_links"), addProgram, tx("page.settings.add_program"));
+  {
     for (const ref of quickList()) {
       const [mid, tid] = ref.split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
       const row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : ref, "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
@@ -267,6 +271,7 @@ function renderSide() {
         setQuick(list); draggingQuick = null; renderSide();
       };
     }
+    programs().forEach((p, n) => item(str(p.label) || stemOf(p.path), tx("page.settings.program"), "", { kind: "program", name: String(n) }));
   }
   section(tx("page.settings.ssh_keys"), addKey, tx("page.settings.add_key"));
   for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
@@ -379,7 +384,7 @@ function rowFile(label, get, put, text, exe) {
   const i = el("input", { type: "text", value: get(), spellcheck: false });
   i.oninput = () => put(i.value.trim());
   const b = el("button", { className: "outline", textContent: tx("page.settings.browse") });
-  b.onclick = async () => { const r = await call("pick", { exe: !!exe, current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
+  b.onclick = async () => { const r = await call("pick", { exe: exe === true, images: exe === "images", current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
   cell(label, el("div", { className: "file" }, i, b), text, true);
 }
 function head(title, sub, deletable) {
@@ -446,6 +451,14 @@ function renderForm() {
       tx("page.settings.once_a_day_the_tray"), true);
   } else if (sel.kind === "cluster") {
     renderCluster();
+  } else if (sel.kind === "program") {
+    const d = programs()[+sel.name];
+    if (!d) { select({ kind: "general" }); return; }
+    head(str(d.label) || stemOf(d.path), tx("page.settings.program_on_this_computer"), true);
+    rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
+    form.append(el("div"));
+    rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
+    rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
   } else if (sel.kind === "key") {
     head(sel.name, tx("page.settings.ssh_key"), true);
     rowName(keys, tx("page.settings.machines_refer_to_the_key"));
@@ -691,6 +704,12 @@ function addChild(machine, mapKey, kind, label) {
   map[name] = kind === "tunnel" ? { label, port: 8080 } : { label };
   open.add(machine); select({ kind, name, machine });
 }
+async function addProgram() {
+  const r = await call("pick", { exe: true, current: "" });
+  if (!r || !r.path) return;
+  root.programs = programs().concat([{ label: stemOf(r.path), path: r.path }]);
+  select({ kind: "program", name: String(root.programs.length - 1) });
+}
 async function addKey() {
   const r = await call("pick", { exe: false, keys: true });
   if (!r || !r.path) return;
@@ -708,6 +727,13 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
   });
 }
 async function removeSelected() {
+  if (sel.kind === "program") {
+    const d = programs()[+sel.name];
+    if (!d || !await ask(tf("page.settings.delete_what_name", { what: tx("page.settings.program_2"), name: str(d.label) || stemOf(d.path) }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
+    root.programs = programs().filter(p => p !== d);
+    if (!root.programs.length) delete root.programs;
+    select({ kind: "general" }); return;
+  }
   const what = { machine: tx("page.settings.machine_2"), service: tx("page.settings.service_4"), tunnel: tx("page.settings.tunnel"), command: tx("page.settings.command_4"), key: tx("page.settings.key"), cluster: tx("page.settings.cluster") }[sel.kind];
   if (!what || (sel.kind === "machine" && isLocalName(sel.name)) || !await ask(tf("page.settings.delete_what_name", { what, name: sel.name }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
   const machines = obj(root, "machines");
@@ -726,7 +752,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
-const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "programs", "keys", "machines", "clusters"];
 const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }

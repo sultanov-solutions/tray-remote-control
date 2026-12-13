@@ -218,6 +218,32 @@ pub fn open(target: &str) -> std::io::Result<()> {
     cmd.spawn().map(|_| ())
 }
 
+/// Запускает программу этого компьютера из «Быстрых ссылок»; рабочая папка - папка программы.
+pub fn launch(path: &str) -> std::io::Result<()> {
+    let dir = Path::new(path).parent().filter(|d| d.is_dir()).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
+    let mut cmd = if cfg!(windows) {
+        // через оболочку: так запускаются и .exe, и ярлыки .lnk
+        let mut c = Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", path]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(path);
+        c
+    } else if path.ends_with(".desktop") {
+        let mut c = Command::new("gio");
+        c.arg("launch").arg(path);
+        c
+    } else {
+        // xdg-open программы не запускает, а открывает как файлы
+        Command::new(path)
+    };
+    let mut child = cmd.current_dir(dir).stdin(std::process::Stdio::null()).spawn()?;
+    // на Linux программа - прямой потомок значка: дождаться, чтобы после неё не висел зомби
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Открывает текстовый файл для правки.
 pub fn edit(file: &Path, editor: &str) -> std::io::Result<()> {
     if !editor.is_empty() {

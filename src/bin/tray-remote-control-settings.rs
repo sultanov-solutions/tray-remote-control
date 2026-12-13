@@ -38,6 +38,8 @@ mod pair_payload;
 mod ssh;
 #[path = "../favicon.rs"]
 mod favicon;
+#[path = "../app_icon.rs"]
+mod app_icon;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -334,7 +336,10 @@ fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &st
 fn pick(args: &Value) -> Value {
     let mut dlg = rfd::FileDialog::new();
     if args["exe"].as_bool() == Some(true) && cfg!(windows) {
-        dlg = dlg.add_filter(lang::t("settings.programs"), &["exe"]);
+        dlg = dlg.add_filter(lang::t("settings.programs"), &["exe", "lnk"]);
+    }
+    if args["images"].as_bool() == Some(true) {
+        dlg = dlg.add_filter(lang::t("settings.pictures"), &["ico", "png", "svg"]);
     }
     let current = PathBuf::from(args["current"].as_str().unwrap_or(""));
     if let Some(dir) = current.parent().filter(|d| d.is_dir()) {
@@ -655,6 +660,10 @@ fn main() {
     // значок сайта: порт прокси, адрес страницы, файл результата
     if args.len() == 5 && args[1] == "--favicon" {
         std::process::exit(favicon::run(&args[2], &args[3], &args[4]));
+    }
+    // значок программы из «Быстрых ссылок»: источник (программа или картинка), файл результата
+    if args.len() == 4 && args[1] == "--app-icon" {
+        std::process::exit(app_icon::run(&args[2], &args[3]));
     }
     if args.len() == 3 && args[1] == "--pair" {
         return pair_window(&args[2]);

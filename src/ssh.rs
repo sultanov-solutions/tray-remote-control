@@ -49,6 +49,13 @@ pub fn favicon_file(machine: &str, tunnel: &str) -> PathBuf {
     config_path().with_file_name("favicons").join(format!("{machine}-{tunnel}.rgba"))
 }
 
+/// Значок программы из «Быстрых ссылок»: имя - по пути источника, рядом со значками сайтов.
+pub fn app_icon_file(src: &str) -> PathBuf {
+    // FNV-1a: имя файла не должно зависеть от версии Rust, как у DefaultHasher
+    let h = src.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    config_path().with_file_name("favicons").join(format!("app-{h:016x}.rgba"))
+}
+
 /// Файл настроек ssh со всеми машинами: запись `trc-ИМЯ` на каждую. Адрес, порт, пользователь и
 /// ключ живут только здесь, поэтому в командных строках нет ничего, кроме имени записи.
 pub fn build_config(c: &Config, file: &std::path::Path) -> String {
