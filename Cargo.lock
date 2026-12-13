@@ -2850,27 +2850,37 @@ dependencies = [
 name = "tray-remote-control"
 version = "0.8.0"
 dependencies = [
- "aes-gcm",
- "argon2",
- "base64",
  "drag",
- "getrandom",
  "gtk",
  "libc",
- "miniz_oxide 0.9.1",
  "notify-rust",
  "png",
  "portable-pty",
  "qrcode",
  "rfd",
  "serde_json",
- "sys-locale",
  "tao",
  "tar",
  "tray-icon",
+ "trc-core",
  "windows-sys 0.101.0",
  "winresource",
  "wry",
+]
+
+[[package]]
+name = "trc-core"
+version = "0.1.0"
+source = "git+https://github.com/sultanov-solutions/trc-core?rev=63cd457317af66437ee22f73eb851e43ec7b09c7#63cd457317af66437ee22f73eb851e43ec7b09c7"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64",
+ "getrandom",
+ "miniz_oxide 0.9.1",
+ "serde_json",
+ "sys-locale",
+ "tar",
  "zeroize",
 ]
 

@@ -76,7 +76,7 @@ fn check(text: &str) -> Value {
     // проверка читает правленый текст, а язык окна остаётся тем, с которым оно открылось
     let was = lang::code();
     let problems = match std::fs::write(&tmp, text) {
-        Ok(()) => config::Config::load(&tmp, false).problems,
+        Ok(()) => config::load(&tmp, false).problems,
         Err(e) => vec![tr!("settings.could_not_check_the_settings", e = e)],
     };
     let _ = std::fs::remove_file(&tmp);
@@ -304,7 +304,7 @@ fn kube_check(cfg_file: &str, id: &str, report: &str) -> i32 {
 /// Окно файлов контейнера пода. Кластер берётся из настроек значка по имени; имена
 /// пространства имён, пода и контейнера пришли из меню значка и проверяются заново.
 fn pod_window(cfg_file: &str, cluster: &str, ns: &str, pod: &str, container: &str) -> i32 {
-    let c = config::Config::load(Path::new(cfg_file), false);
+    let c = config::load(Path::new(cfg_file), false);
     let Some(k) = c.clusters.iter().find(|k| k.id == cluster).cloned() else { return 1 };
     if !kube::label_ok(ns) || !kube::name_ok(pod) || !kube::label_ok(container) {
         return 1;
@@ -563,7 +563,7 @@ fn pair_make(file: &Path, qr: &mut String) -> Value {
     let info: Value = serde_json::from_str(&plain).unwrap_or(json!({}));
     let hosts = info["hosts"].as_object().map(|h| h.len()).unwrap_or(0);
     let keys: usize = info["hosts"].as_object().map(|h| h.values().map(|v| v.as_array().map(|a| a.len()).unwrap_or(0)).sum()).unwrap_or(0);
-    let machines = config::Config::load(file, false).machines.iter().filter(|m| !m.local).count();
+    let machines = config::load(file, false).machines.iter().filter(|m| !m.local).count();
     let code = pair::new_code();
     let text = match pair::seal(plain.as_bytes(), &code) {
         Ok(t) => t,
@@ -585,7 +585,7 @@ fn pair_make(file: &Path, qr: &mut String) -> Value {
 /// Окно «Подключить устройство»: QR с зашифрованными настройками и код. Закрытие забывает всё.
 fn pair_window(file: &str) {
     let file = PathBuf::from(file);
-    config::Config::load(&file, false); // язык окна - из настроек
+    config::load(&file, false); // язык окна - из настроек
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title(lang::t("settings.tray_remote_control_phone"))
@@ -681,7 +681,7 @@ fn main() {
         std::process::exit(files_check(&args[2], &args[3], &args[4], &args[5]));
     }
     let file = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(platform::config_file);
-    config::Config::load(&file, true); // создаст файл с образцом, если его нет
+    config::load(&file, true); // создаст файл с образцом, если его нет
 
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<String>::with_user_event().build();

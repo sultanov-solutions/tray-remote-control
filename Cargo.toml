@@ -8,6 +8,8 @@ repository = "https://github.com/sultanov-solutions/tray-remote-control"
 readme = "README.md"
 
 [dependencies]
+# Общее ядро с приложением для Android: настройки, опрос, тексты, файлы, кластеры, перенос на телефон
+trc-core = { git = "https://github.com/sultanov-solutions/trc-core", rev = "63cd457317af66437ee22f73eb851e43ec7b09c7" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tao = "0.38"
 tray-icon = "0.28"
@@ -15,17 +17,9 @@ notify-rust = "4"
 rfd = "0.18"
 drag = { path = "vendor/drag" }
 tar = { version = "0.4", default-features = false }
-sys-locale = "0.3"
 portable-pty = "0.9"
 wry = "0.58"
 png = "0.18"
-# pair.rs: перенос настроек на телефон (общий с ядром Android)
-argon2 = { version = "0.6", features = ["zeroize"] }
-aes-gcm = { version = "0.11", features = ["zeroize"] }
-miniz_oxide = "0.9"
-base64 = "0.23"
-getrandom = "0.4"
-zeroize = "1"
 qrcode = { version = "0.15", default-features = false }
 
 [build-dependencies]

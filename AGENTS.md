@@ -36,10 +36,10 @@ used only while a window is open.
 | File | Role |
 |------|------|
 | `src/main.rs` | `App`: event loop (tao), `UserEvent`s from worker threads, settings reload, polling schedule, actions, tunnels, clusters (`refresh_kube`, `pod_*`), developer modes `--selftest*`. |
-| `src/config.rs` | Settings file → `Config` (`Machine`, `Service`, `Tunnel`, `Cmd`, `Cluster`). Every value is validated here; problems go to `Config::problems` (shown at the top of the menu), bad entries are skipped. `Config::from_text` parses text without a file. Templates `TEMPLATE` / `TEMPLATE_EN`. |
+| `src/config.rs` | Settings file → `Config` (`Machine`, `Service`, `Tunnel`, `Cmd`, `Cluster`). Every value is validated here; problems go to `Config::problems` (shown at the top of the menu), bad entries are skipped. `Config::from_text` parses text without a file. Parsing is in trc-core; here `load` (file) and templates `TEMPLATE` / `TEMPLATE_EN`. |
 | `src/model.rs` | Pure function settings + state → menu `Item`s (ids, texts, dots). Testable without a window (`dump`). |
 | `src/menu.rs` | Applies `Item`s to the native menu; rebuilds only when the shape changes. |
-| `src/poll.rs` | The one shell script run on each machine per poll and the parser of its answer (system facts, units, interfaces, Docker). |
+| `src/poll.rs` | The one shell script run on each machine per poll and the parser of its answer (system facts, units, interfaces, Docker) - in trc-core; here only this computer (macOS script, Windows, local Docker mounts). |
 | `src/ssh.rs` | ssh executable, generated ssh config (`trc-<name>` entries, jump via ProxyCommand), running a command with timeout and output cap, error explanations. |
 | `src/session.rs` | Tray only: one long-lived `ssh <machine> sh` per machine for polls (each poll is written to its input, the answer ends with a marker line); reopened when it breaks or does not answer. Actions still use their own ssh calls. |
 | `src/kube.rs` | kubectl path, argument building, proxy environment, pod JSON parsing and status, name checks, glob filters, `Socks` (`ssh -D`), pod console script. |
@@ -51,10 +51,10 @@ used only while a window is open.
 | `src/agents.rs` | Agent access: master switch file bound to one settings file, agent log with rotation. |
 | `src/update.rs` | Updates: release check through system curl, SHA-256, download, the `--update` process that replaces files with rollback. |
 | `src/favicon.rs` | `--favicon` mode of the settings binary: fetches a site's icon through the proxy with curl, finds it in the page, decodes PNG/ICO to 16x16 RGBA. The tray only reads the result file. |
-| `src/pair.rs` | QR transfer of settings to the phone: code, Argon2id + AES-256-GCM seal/open, test vector. **Shared with the Android core (synced as is): keep it pure - std and its crates only, no `ssh`, `platform`, `lang`.** |
+| `src/pair.rs` | QR transfer of settings to the phone (Argon2id + AES-256-GCM seal/open): re-export of `trc_core::pair`. |
 | `src/pair_payload.rs` | Settings binary only: the plaintext for `pair::seal` - settings text plus host key fingerprints from `ssh-keygen -l -F` (never connects). The `--pair` window itself is `pair_window` in the settings binary. |
-| `src/lang.rs` | Language: `t("key")`, `tr!("key", name = value)`, `set`, `pin` (tests), `load_dir` / `extend` (user text files), `texts` (for the pages). Shared with the Android core. |
-| `lang/ru.json`, `lang/en.json` | All UI texts: flat `"area.key": "text with {name}"`, keys sorted, same keys and placeholders in both. Built in with `include_str!`, shipped as the `lang` folder. |
+| `src/lang.rs` | Language: mechanism in `trc_core::lang` (`set`, `pin`, `load_dir`, `extend`, `texts`); here `t` and `tr!` that first add the tray's own texts (`init`). |
+| `lang/ru.json`, `lang/en.json` | The tray's own UI texts: flat `"area.key": "text with {name}"`, keys sorted, same keys and placeholders in both. Shared texts (`config.*`, `files.*`, `kube.*`, `ssh.*`, `poll.*`, `pair.*`, `term.*`, `lang.*`, a few `app.*`) are in trc-core's `lang/`. Built in; the release merges both into the shipped `lang` folder. |
 | `src/icon.rs` | Tray icon badge, menu dots, the globe. |
 | `src/tests.rs` | Unit and end-to-end tests (run on Linux in the build container). |
 | `ui/settings.html`, `ui/files.html`, `ui/pair.html` | The pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
@@ -82,7 +82,7 @@ used only while a window is open.
 
 **Code**
 - Comments and doc comments in the code are in Russian; keep that style in existing files.
-- Every UI text is a key in `lang/ru.json` and `lang/en.json`; never write texts in code. Rust:
+- Every UI text is a key in `lang/ru.json` and `lang/en.json` (shared ones in trc-core); never write texts in code. Rust:
   `crate::lang::t("area.key")` or `tr!("area.key", name = value)` (named `{name}` only; format a
   number or `{:?}` value to a string first). Pages get their texts from Rust (`page.<name>.*` keys)
   and use `t("key")` / `tf("key", {name: v})` and `data-t` / `data-t-title` / `data-t-placeholder`.
@@ -95,10 +95,14 @@ used only while a window is open.
   `k:<cluster>:<verb>:<ns>:<pod>:<container>`; names inside ids must not contain `:`.
 - Worker threads never touch `App`; they send a `UserEvent` with the settings generation `gen`,
   and stale results are dropped.
-- Shared logic - settings checks in `config.rs`, the poll script and parser in `poll.rs`, `lang.rs`,
-  the kube name checks, `ssh::explain` - is also used by the core of tray-remote-control-android,
-  which syncs it from each release. Keep those functions free of tray-only dependencies
-  (processes, windows, `platform::*`).
+- Shared logic lives in the `trc-core` crate (repo sultanov-solutions/trc-core, a git dependency by
+  tag), used by this tray and by tray-remote-control-android: settings parsing and checks, the poll
+  script and parser, texts mechanism and shared texts, pure kube and files items, ssh error texts,
+  `pair`. Tray modules `config`, `poll`, `kube`, `files`, `ssh`, `lang`, `pair` re-export it
+  (`pub use trc_core::<mod>::*`) and add only tray parts (processes, kubectl, this computer).
+  Change shared code in trc-core, not here: both apps must pass their tests before a new core tag,
+  and the Android session is told about every change that could break it. Locally, build against a
+  checkout by replacing the `trc-core` line in `Cargo.toml` with `{ path = "../trc-core" }` (do not commit).
 - No new crate without a reason; release builds are size-optimised (`opt-level = "z"`).
 
 ## Pitfalls already met

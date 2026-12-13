@@ -316,7 +316,7 @@ fn risky(local: &Path) -> bool {
 pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, recent: &str) {
     let recent = recent.to_string();
     // те же настройки, с которыми работает значок: язык и редактор берутся из них
-    let editor = config::Config::load(Path::new(cfg_file), false).editor;
+    let editor = config::load(Path::new(cfg_file), false).editor;
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
     // ход текущей передачи: страница спрашивает его, пока идёт действие
     let progress = Arc::new(files::Progress::new());

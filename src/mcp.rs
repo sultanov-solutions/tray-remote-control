@@ -62,7 +62,7 @@ impl Server {
     }
 
     fn config(&self) -> Config {
-        Config::load(&self.cfg_file, false)
+        crate::config::load(&self.cfg_file, false)
     }
 
     /// Файл настроек ssh: общий со значком - только для его же файла настроек; для другого файла

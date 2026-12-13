@@ -263,7 +263,7 @@ impl App {
         // отметка - до чтения: запись, пришедшая во время чтения, будет замечена в следующий раз
         self.cfg_stamp = stamp(&self.cfg_file);
         crate::lang::load_dir(&platform::lang_dir());
-        let fresh = Config::load(&self.cfg_file, create);
+        let fresh = crate::config::load(&self.cfg_file, create);
         // файл с ошибкой (или дописываемый прямо сейчас) не должен сбрасывать машины и туннели:
         // остаётся прежнее, а в меню видно, что не так с файлом
         if fresh.unreadable && (!self.cfg.machines.is_empty() || !self.cfg.clusters.is_empty()) {
@@ -1500,7 +1500,7 @@ fn status_from(m: &Machine, out: &ssh::Output, prev: Option<&poll::Status>) -> O
 /// Проверка опроса удалённой машины на живой системе: опрашивает первую удалённую машину из настроек
 /// так же, как это делает программа, и пишет её меню в файл. Код 0 - машина ответила и ответ понят.
 fn selftest_remote(cfg_file: &str, file: &str) -> i32 {
-    let c = Config::load(std::path::Path::new(cfg_file), false);
+    let c = crate::config::load(std::path::Path::new(cfg_file), false);
     let Ok(ssh_cfg) = ssh::write_config(&c) else { return 1 };
     let mut states = Vec::new();
     let mut ok = false;
@@ -1557,7 +1557,7 @@ fn selftest_remote(cfg_file: &str, file: &str) -> i32 {
 /// Проверка «этого компьютера» на живой системе: опрашивает его так же, как это делает программа, и
 /// пишет получившееся меню в файл. Код 0 - сведения о системе получены, 2 - нет.
 fn selftest_local(file: &str) -> i32 {
-    let c = Config::load(std::path::Path::new("trc-selftest-no-such-file.json"), false);
+    let c = crate::config::load(std::path::Path::new("trc-selftest-no-such-file.json"), false);
     let Some(m) = c.machines.first().filter(|m| m.local) else { return 1 };
     let mut out = match poll::local_command(m) {
         Some((program, args)) => ssh::run_program(&program, &args, Duration::from_secs(25)),
@@ -1635,7 +1635,7 @@ fn launch_browser(b: &platform::Browser, dir: &std::path::Path, port: u16, url: 
 /// рядом с ответом меню текстом, сценарий опроса и файл настроек ssh. Код: 0 - ответ хороший,
 /// 2 - ответ с ошибкой или мусор, 1 - сбой.
 fn selftest(cfg_file: &str, answer_file: &str) -> i32 {
-    let c = Config::load(std::path::Path::new(cfg_file), false);
+    let c = crate::config::load(std::path::Path::new(cfg_file), false);
     let Ok(answer) = std::fs::read(answer_file) else { return 1 };
     let answer = String::from_utf8_lossy(&answer);
     let mut all_ok = true;

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The code shared with the Android app (settings, polling, texts, files, clusters, settings transfer) now lives in its own crate, [trc-core](https://github.com/sultanov-solutions/trc-core). Nothing changes for users.
+
 ## [0.8.0] - 2026-12-13
 
 Quick links: favourite proxy sites right in the tray menu, in your order.

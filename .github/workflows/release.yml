@@ -98,7 +98,10 @@ jobs:
           # clients that read their own file instead of AGENTS.md (Claude Code, Gemini CLI, Qwen Code) import it
           cp packaging/agent/CLAUDE.md packaging/agent/GEMINI.md packaging/agent/QWEN.md "$dir/"
           cp -r packaging/agent/skills "$dir/skills"
-          # texts of the interface: editable next to the program (macOS: bundle.sh puts them into the .app)
+          # texts of the interface: the shared ones come from trc-core, the folder gets both (sorted keys)
+          core="$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "trc-core") | .manifest_path | sub("[\\\\/]Cargo.toml$"; "")' | tr -d '\r')"
+          for f in ru en; do jq -S -s '.[0] * .[1]' "$core/lang/$f.json" "lang/$f.json" > "lang/$f.json.full" && mv "lang/$f.json.full" "lang/$f.json"; done
+          # editable next to the program (macOS: bundle.sh puts them into the .app)
           if [ "${{ runner.os }}" != "macOS" ]; then cp -r lang "$dir/lang"; fi
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$dir.zip" "$dir" > /dev/null

@@ -332,7 +332,7 @@ shipped in the `lang` folder next to the program (inside `Tray Remote Control.ap
 on macOS). Edit a text in `lang/<code>.json` there, then *Settings ▸ Reload settings* - no rebuild;
 keys that are missing from a file keep the built-in text. A new `lang/<code>.json` (`de.json`,
 `pt-BR.json`, a name key `lang.name` gives the entry in the language list) adds a language; its
-missing keys fall back to English. Send changes as a pull request to `lang/` in the repository.
+missing keys fall back to English. Send changes as a pull request to `lang/` in the repository (texts shared with the Android app - settings, files, clusters, ssh - are in `lang/` of [trc-core](https://github.com/sultanov-solutions/trc-core)).
 Local edits live in the program folder and are replaced by the next update.
 
 ## AI agents (MCP)

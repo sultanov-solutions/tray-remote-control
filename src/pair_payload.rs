@@ -68,7 +68,7 @@ pub fn sanitize(text: &str) -> Result<String, String> {
 pub fn pair_payload(cfg_file: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(cfg_file).map_err(|e| tr!("pair.the_settings_file_cannot_be_2", e = e))?;
     let settings = sanitize(&text)?;
-    let cfg = config::Config::load(cfg_file, false);
+    let cfg = config::load(cfg_file, false);
     let tool = keygen();
     let mut hosts = Map::new();
     // промежуточные машины - тоже машины из настроек, отдельно их искать не нужно
