@@ -1469,7 +1469,9 @@ fn local_programs_in_the_menu() {
     let _ = std::fs::create_dir_all(&dir);
     let exe = dir.join("heidisql");
     std::fs::write(&exe, b"").unwrap();
-    let c = Config::from_text(&format!(r#"{{ "programs": [ {{ "path": "{}" }}, {{ "label": "DB", "path": "{}" }} ] }}"#, exe.display(), exe.display()));
+    // в JSON обратные косые черты пути Windows - экранирование, поэтому прямые
+    let exe = exe.display().to_string().replace('\\', "/");
+    let c = Config::from_text(&format!(r#"{{ "programs": [ {{ "path": "{exe}" }}, {{ "label": "DB", "path": "{exe}" }} ] }}"#));
     let states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
     let mut t = String::new();
     model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
