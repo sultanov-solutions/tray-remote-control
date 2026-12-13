@@ -497,6 +497,12 @@ impl App {
                 pics.insert(format!("m:{i}:tun:{}", t.id), self.favicons.get(&format!("{}-{}", m.id, t.id)).cloned().unwrap_or_else(|| icon::globe_rgba().to_vec()));
             }
         }
+        for &(i, k) in &self.cfg.quick {
+            let id = format!("m:{i}:tun:{}", self.cfg.machines[i].tunnels[k].id);
+            if let Some(p) = pics.get(&id).cloned() {
+                pics.insert(format!("q:{id}"), p);
+            }
+        }
         let rebuilt = self.view.apply(&items, pics);
         let (color, sign) = model::badge(&self.cfg, &self.states);
         let tip = if self.cfg.machines.is_empty() && self.cfg.clusters.is_empty() {
@@ -1301,6 +1307,8 @@ impl App {
     /// Щелчок по пункту меню. Возвращает `true`, если нужно выйти.
     fn on_menu(&mut self, id: &str) -> bool {
         self.view.restore_check(id);
+        // копия из «Быстрых ссылок» делает то же, что пункт машины
+        let id = id.strip_prefix("q:").unwrap_or(id);
         match id {
             "quit" => return true,
             "refresh" => {

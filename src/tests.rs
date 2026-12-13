@@ -1497,3 +1497,25 @@ fn machines_in_groups() {
     assert!(home.dot == Some(crate::icon::Color::RED), "a machine in the group is down");
     assert_eq!(items.iter().find(|i| i.id == "sub:g1").unwrap().text, "Work");
 }
+
+#[test]
+fn quick_links_copy_proxy_sites() {
+    let c = Config::from_text(r#"{ "local": false, "machines": {
+        "work": { "label": "Work", "host": "10.0.0.1", "user": "u", "group": "Jobs", "tunnels": {
+            "git": { "label": "Gitlab", "type": "socks", "url": "https://git.example.com" },
+            "wiki": { "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" } } } },
+        "quick": ["work/wiki", "Work/git", "work/git"] }"#);
+    assert!(c.problems.is_empty(), "{:?}", c.problems);
+    let states = vec![MState { answered: true, status: Some(Default::default()), ..Default::default() }];
+    let items = model::build(&c, &states, &[], &[], false);
+    let quick = items.iter().find(|i| i.id == "sub:quick").expect("quick links submenu");
+    let crate::model::Kind::Sub(inside) = &quick.kind else { panic!() };
+    // порядок списка, повтор убран
+    assert_eq!(inside.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["q:m:0:tun:wiki", "q:m:0:tun:git"]);
+    assert_eq!(inside[1].text, "Gitlab · Work");
+    let bad = Config::from_text(r#"{ "local": false, "machines": { "a": { "host": "10.0.0.1", "user": "u" } }, "quick": ["a/nope"] }"#);
+    assert!(bad.quick.is_empty() && bad.problems.len() == 1, "{:?}", bad.problems);
+    // без отмеченных сайтов подменю нет
+    let none = Config::from_text(r#"{ "local": false, "machines": { "a": { "host": "10.0.0.1", "user": "u" } } }"#);
+    assert!(!model::build(&none, &[MState::default()], &[], &[], false).iter().any(|i| i.id == "sub:quick"));
+}

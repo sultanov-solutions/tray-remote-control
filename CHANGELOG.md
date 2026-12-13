@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- *Quick links* at the top of the tray menu: sites through a proxy listed in `"quick": ["machine/site",
+  ...]` get a copy there, in that order, named *Site · Machine*, with their icon. They open the same way
+  as in the machine's submenu - through that machine's proxy, in its browser. In the settings window:
+  *Show in Quick links* on a site, and the *Quick links* section to drag them into order.
+
 ## [0.7.0] - 2026-12-13
 
 Machine groups and manual order, copy names and ssh connections from the menu; one ssh login per machine instead of one per poll.

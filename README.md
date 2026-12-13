@@ -163,6 +163,7 @@ Complete example: [config.example.json](config.example.json).
 | `keys` | Named SSH private keys: `"name": "path"`. |
 | `local` | `false` removes "This computer" from the menu (also when it has its own entry). |
 | `updates` | `false` - do not check for new versions once a day; `"nightly"` - take nightly builds instead of releases (see [Updates](#updates)). |
+| `quick` | *Quick links* at the top of the tray menu, in this order: `["machine/site", ...]` - sites through a proxy, shown as *Site · Machine* and opened the same way as in the machine's submenu. In the settings window: *Show in Quick links* on the site, and drag them in the *Quick links* section. |
 
 ### Machine (`machines.<name>`)
 

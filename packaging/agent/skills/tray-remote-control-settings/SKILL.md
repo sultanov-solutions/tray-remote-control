@@ -53,6 +53,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
 | `local` | `false` | Hides "This computer" completely (also its own entry, with its MCP access). |
 | `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |
+| `quick` | `["machine/site", ...]` | Quick links at the top of the tray menu, in this order; each entry is a machine name and one of its socks tunnels. |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
 

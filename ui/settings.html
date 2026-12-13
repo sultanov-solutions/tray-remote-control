@@ -161,6 +161,10 @@ let sel = { kind: "general" };          // что выбрано: kind, name, ma
 const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
+let draggingQuick = null;               // быстрая ссылка "машина/сайт", которую тащат
+/** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
+const quickList = () => Array.isArray(root.quick) ? root.quick.map(str) : [];
+function setQuick(list) { if (list.length) root.quick = list; else delete root.quick; }
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
 const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
@@ -243,6 +247,27 @@ function renderSide() {
     side.append(el("div", { className: "section" }, el("span", { textContent: text.toUpperCase() }), b));
   };
   item(tx("page.settings.general"), "", "", { kind: "general" });
+  if (quickList().length) {
+    side.append(el("div", { className: "section" }, el("span", { textContent: tx("page.settings.quick_links").toUpperCase() })));
+    for (const ref of quickList()) {
+      const [mid, tid] = ref.split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
+      const row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : ref, "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
+      if (!t) row.onclick = null;
+      row.draggable = true;
+      row.ondragstart = e => { draggingQuick = ref; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ref); };
+      row.ondragend = () => { draggingQuick = null; };
+      const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
+      const clear = () => row.classList.remove("drop-before", "drop-after");
+      row.ondragover = e => { if (!draggingQuick) return; e.preventDefault(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
+      row.ondragleave = clear;
+      row.ondrop = e => {
+        e.preventDefault(); clear(); if (!draggingQuick || draggingQuick === ref) return;
+        const list = quickList().filter(r => r !== draggingQuick);
+        list.splice(list.indexOf(ref) + (half(e) ? 1 : 0), 0, draggingQuick);
+        setQuick(list); draggingQuick = null; renderSide();
+      };
+    }
+  }
   section(tx("page.settings.ssh_keys"), addKey, tx("page.settings.add_key"));
   for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
   section(tx("page.settings.kubernetes_clusters"), addCluster, tx("page.settings.add_cluster"));
@@ -375,6 +400,9 @@ function rowName(map, text) {
     if (!safeName(n)) { i.value = old; return help(tx("page.settings.name_only_latin_letters_digits"), true); }
     if (Object.keys(map).some(k => k.toLowerCase() === n.toLowerCase())) { i.value = old; return help(tf("page.settings.the_name_name_is_already", { name: n }), true); }
     renameKey(map, old, n);
+    // ссылки "машина/сайт" идут за переименованием
+    if (sel.kind === "machine") setQuick(quickList().map(r => r.split("/")[0] === old ? n + "/" + r.split("/")[1] : r));
+    if (sel.kind === "tunnel") setQuick(quickList().map(r => r === sel.machine + "/" + old ? sel.machine + "/" + n : r));
     const machines = obj(root, "machines");
     for (const m of Object.values(machines)) {
       if (typeof m !== "object" || m === null) continue;
@@ -483,7 +511,7 @@ function renderForm() {
     rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
     rowLabel(d);
     rowPick(tx("page.settings.type"), [["", tx("page.settings.port_forwarding_a_single_page")], ["socks", tx("page.settings.proxy_the_whole_site_in")]], () => socks ? "socks" : "",
-      v => { set(d, "type", v); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
+      v => { set(d, "type", v); if (v !== "socks") setQuick(quickList().filter(r => r !== sel.machine + "/" + sel.name)); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
     // у прокси порт свой у сервера и выбирается сам: поле только у проброса
     if (!socks) {
       rowText(tx("page.settings.port_on_this_computer"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.any_free_port_from_1024"));
@@ -494,6 +522,8 @@ function renderForm() {
     } else {
       rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"));
       rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true);
+      const ref = sel.machine + "/" + sel.name;
+      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { setQuick(quickList().filter(r => r !== ref).concat(v ? [ref] : [])); renderSide(); }), tx("page.settings.quick_links_hint"), true);
     }
     const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
     const box = el("div");
@@ -685,6 +715,8 @@ async function removeSelected() {
   else if (sel.kind === "cluster") { delete obj(root, "clusters")[sel.name]; delete kubeCache[sel.name]; }
   else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === sel.name) delete k.via; }
   else delete machines[sel.machine][sel.kind + "s"][sel.name];
+  if (sel.kind === "machine") setQuick(quickList().filter(r => r.split("/")[0] !== sel.name));
+  if (sel.kind === "tunnel") setQuick(quickList().filter(r => r !== sel.machine + "/" + sel.name));
   select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
 }
 
@@ -694,7 +726,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
-const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "keys", "machines", "clusters"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
 const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
