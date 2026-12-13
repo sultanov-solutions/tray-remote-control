@@ -9,7 +9,7 @@ readme = "README.md"
 
 [dependencies]
 # Общее ядро с приложением для Android: настройки, опрос, тексты, файлы, кластеры, перенос на телефон
-trc-core = { git = "https://github.com/sultanov-solutions/trc-core", rev = "63cd457317af66437ee22f73eb851e43ec7b09c7" }
+trc-core = { git = "https://github.com/sultanov-solutions/trc-core", tag = "core-v0.1.0" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tao = "0.38"
 tray-icon = "0.28"
