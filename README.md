@@ -109,11 +109,10 @@ from the user folder:
 
 - The file is created with a commented template on first start.
 - *Settings ▸ Configuration…* in the tray menu opens the settings window. The *Settings* submenu also holds
-  *Connect a device…*, *Agent access (MCP)*, *Agent log…*, *Open … in editor*, *Reload settings* and
-  *Start with the system*. *Save* (Ctrl+S) writes the file and
-  keeps the window open; the tray applies the change within a few seconds.
-- The file can be edited by hand: the tray notices the change by itself; *Settings ▸ Reload settings*
-  forces it. Lines starting with `//` are comments (the settings window does not keep them; the previous
+  *Connect a device…*, *Agent access (MCP)*, *Agent log…*, *Open the program folder* (the folder of
+  the settings file, logs and the rest) and *Start with the system*. *Save* (Ctrl+S) writes the file and
+  keeps the window open; the tray applies the change at once.
+- The file can be edited by hand: the tray notices the change by itself within a few seconds. Lines starting with `//` are comments (the settings window does not keep them; the previous
   file stays next to it as `.bak`).
 - A file with a syntax error is not applied (the settings loaded before stay in use); the menu
   shows the line and column.
@@ -329,7 +328,7 @@ executables and kubectl are replaced). The update log is `update/update.log` in 
 
 Every text of the program is a key in `lang/ru.json` and `lang/en.json`, which are built in and also
 shipped in the `lang` folder next to the program (inside `Tray Remote Control.app/Contents/Resources/lang`
-on macOS). Edit a text in `lang/<code>.json` there, then *Settings ▸ Reload settings* - no rebuild;
+on macOS). Edit a text in `lang/<code>.json` there, then restart the program - no rebuild;
 keys that are missing from a file keep the built-in text. A new `lang/<code>.json` (`de.json`,
 `pt-BR.json`, a name key `lang.name` gives the entry in the language list) adds a language; its
 missing keys fall back to English. Send changes as a pull request to `lang/` in the repository (texts shared with the Android app - settings, files, clusters, ssh - are in `lang/` of [trc-core](https://github.com/sultanov-solutions/trc-core)).

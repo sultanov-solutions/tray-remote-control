@@ -1359,15 +1359,13 @@ impl App {
             "update" => self.start_update(),
             "settings" => self.settings(None),
             "pair" => self.settings(Some("--pair")),
-            "edit" => {
-                if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
+            // папка с файлом настроек, журналами и прочим служебным: кто знает, что делать, разберётся там
+            "folder" => {
+                let dir = self.cfg_file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                let _ = std::fs::create_dir_all(&dir);
+                if let Err(e) = platform::open(&dir.to_string_lossy()) {
+                    notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
                 }
-            }
-            "reload" => {
-                self.load();
-                self.render();
-                self.tick();
             }
             _ if id.starts_with("copy:") => {
                 let text = id.split_once('#').map(|(_, t)| t).unwrap_or_default();

@@ -602,8 +602,7 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
         Item { id: "mcp".into(), text: crate::lang::t("menu.agent_access_mcp").into(), enabled: true, kind: Kind::Check(false), dot: None },
         Item::action("mcplog".into(), crate::lang::t("menu.agent_log").into(), true),
         Item::sep("s:tools:2".into()),
-        Item::action("edit".into(), crate::lang::t("menu.open_tray_remote_control_json").into(), true),
-        Item::action("reload".into(), crate::lang::t("menu.reload_settings").into(), true),
+        Item::action("folder".into(), crate::lang::t("menu.open_the_program_folder").into(), true),
         Item { id: "autostart".into(), text: crate::lang::t("menu.start_with_the_system").into(), enabled: true, kind: Kind::Check(autostart), dot: None },
     ];
     items.push(Item { id: "settings-menu".into(), text: crate::lang::t("menu.settings").into(), enabled: true, kind: Kind::Sub(tools), dot: None });
