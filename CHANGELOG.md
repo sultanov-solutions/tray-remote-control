@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+Settings apply the moment you save them; the Settings menu opens the program folder and the settings file.
+
 ### Changed
 
 - Settings saved in the settings window take effect at once, not a few seconds later.
@@ -245,6 +249,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.9.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.6.0
