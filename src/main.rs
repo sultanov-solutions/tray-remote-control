@@ -70,6 +70,8 @@ enum UserEvent {
     Favicon { key: String, gen: u64 },
     /// Итог проверки обновлений; `manual` - проверку попросили из меню.
     Update { manual: bool, res: Result<Option<update::Release>, String> },
+    /// Окно настроек сохранило файл: перечитать сразу.
+    SettingsSaved,
     /// Закрыться: процесс обновления готов заменить файлы.
     Quit,
 }
@@ -1418,7 +1420,7 @@ impl App {
     }
 
     /// Окно настроек - отдельная программа рядом с этой: её память занята, только пока окно открыто.
-    /// Код завершения 0 значит «сохранено» - тогда настройки перечитываются. Нет программы окна -
+    /// После каждого сохранения окно пишет в вывод «saved» - настройки перечитываются сразу. Нет программы окна -
     /// файл открывается в редакторе.
     /// `mode` - режим окна: `--pair` вместо самих настроек (одно окно на оба).
     fn settings(&mut self, mode: Option<&str>) {
@@ -1426,12 +1428,21 @@ impl App {
             return;
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
-        match Command::new(&exe).args(mode).arg(&self.cfg_file).spawn() {
+        match Command::new(&exe).args(mode).arg(&self.cfg_file).stdout(Stdio::piped()).spawn() {
             Ok(mut child) => {
-                let (flag, closed) = (self.settings_open.clone(), self.settings_closed.clone());
+                let (flag, closed, proxy) = (self.settings_open.clone(), self.settings_closed.clone(), self.proxy.clone());
                 flag.store(true, Ordering::SeqCst);
-                // сохранённое окно не ждёт закрытия: значок замечает изменение файла сам
+                // окно пишет «saved» после каждого сохранения - перечитать сразу, не ждать закрытия
+                let out = child.stdout.take();
                 std::thread::spawn(move || {
+                    if let Some(out) = out {
+                        use std::io::BufRead;
+                        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                            if line == "saved" {
+                                let _ = proxy.send_event(UserEvent::SettingsSaved);
+                            }
+                        }
+                    }
                     let _ = child.wait();
                     if let Ok(mut t) = closed.lock() {
                         *t = Some(Instant::now());
@@ -1741,6 +1752,11 @@ fn main() {
             Event::UserEvent(UserEvent::Tunnel { key, gen, problem }) if gen == app.gen => app.on_tunnel(key, problem),
             Event::UserEvent(UserEvent::Proxy { machine, gen, open, res }) if gen == app.gen => app.on_proxy(machine, open, res),
             Event::UserEvent(UserEvent::Favicon { key, gen }) if gen == app.gen => app.on_favicon(key),
+            Event::UserEvent(UserEvent::SettingsSaved) => {
+                app.cfg_pending = None;
+                app.load_from(false);
+                app.render();
+            }
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),

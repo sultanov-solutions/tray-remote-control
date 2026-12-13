@@ -774,9 +774,15 @@ fn main() {
                         let _ = std::fs::write(prefs_file(), args.to_string());
                         json!({})
                     }
-                    // окно остаётся открытым: значок сам заметит новый файл и перечитает его
+                    // окно остаётся открытым; значок, открывший окно, узнаёт о сохранении из его вывода
+                    // и перечитывает файл сразу (иначе заметил бы изменение сам за несколько секунд)
                     "save" => match save(&file, args["text"].as_str().unwrap_or("")) {
-                        Ok(()) => json!({ "saved": true }),
+                        Ok(()) => {
+                            use std::io::Write;
+                            let mut out = std::io::stdout();
+                            let _ = writeln!(out, "saved").and_then(|_| out.flush());
+                            json!({ "saved": true })
+                        }
                         Err(e) => json!({ "error": e }),
                     },
                     "close" => {
