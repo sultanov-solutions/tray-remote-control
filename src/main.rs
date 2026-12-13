@@ -1359,11 +1359,10 @@ impl App {
             "update" => self.start_update(),
             "settings" => self.settings(None),
             "pair" => self.settings(Some("--pair")),
-            // папка с файлом настроек, журналами и прочим служебным: кто знает, что делать, разберётся там
+            // где лежит сама программа (путь к ней нужен, например, агенту для MCP); через пару дней его
+            // никто не помнит, особенно если программа обновляется сама
             "folder" => {
-                let dir = self.cfg_file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-                let _ = std::fs::create_dir_all(&dir);
-                if let Err(e) = platform::open(&dir.to_string_lossy()) {
+                if let Err(e) = platform::open(&platform::program_dir().to_string_lossy()) {
                     notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
                 }
             }

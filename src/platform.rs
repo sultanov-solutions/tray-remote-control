@@ -292,6 +292,17 @@ pub fn lang_dir() -> PathBuf {
     dir.join("lang")
 }
 
+/// Папка, где лежит программа (её открывает пункт меню): рядом с исполняемым файлом, а на macOS -
+/// папка, в которой лежит Tray Remote Control.app.
+pub fn program_dir() -> PathBuf {
+    let dir = own_exe().parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    if let Some(app) = dir.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) {
+        return app.parent().map(|p| p.to_path_buf()).unwrap_or(dir);
+    }
+    dir
+}
+
 // ---------------------------------------------------------------- автозапуск
 
 fn own_exe() -> PathBuf {

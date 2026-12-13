@@ -111,7 +111,7 @@ The program uses the first that exists:
 - **Nothing is installed on machines or in clusters.** Do not suggest installing an agent there;
   the program needs only SSH access (and `sudo` for actions that need root).
 - The tray applies a saved file by itself within a few seconds. The person does not need to restart
-  anything. *Settings ▸ Open the program folder* in the menu opens the folder of the settings file.
+  anything. *Settings ▸ Open the program folder* in the menu opens the folder where the program is.
 
 ## Validate a settings file
 
