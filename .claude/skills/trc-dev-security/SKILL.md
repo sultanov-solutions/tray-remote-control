@@ -25,7 +25,7 @@ line, a local path, a menu id or a page. Reject, do not escape-and-hope.
 | `config::safe_host`, `safe_user`, `safe_unit`, `safe_iface` | strict per field | ssh config entries, systemctl, interfaces |
 | `config::safe_container` | Docker names | container actions |
 | `config::command_ok` | ≤300 chars, no `"` `'` `%` `` ` `` or control chars | service toggles (wrapped in `sh -c '…'` by `ssh::script_args`) and menu commands. Menu commands additionally may not contain `{`, `}` or end with `\`: they go as the last argument of `ssh -t` (remote), `sh -c` / `cmd.exe /c` (this computer), and on Windows through the quoted `cmd.exe /k` line |
-| `config::local_path` | no `"`, `%`, control chars; `~` expanded | keys, browser, editor, kubeconfig (kubeconfig also absolute, no `\\server` / `//server`) |
+| `config::local_path` | no `"`, `%`, control chars; `~` expanded | keys, browser, editor, programs and their icons in `quick`, kubeconfig (kubeconfig also absolute, no `\\server` / `//server`) |
 | `config::safe_url` | plain http(s), safe characters | tunnel URLs |
 | `kube::label_ok` / `kube::name_ok` | DNS-1123 label / subdomain | namespaces, containers / pods, nodes |
 | `kube::pattern_ok`, `kube::context_ok` | filter / context characters | pod filters, `--context` |
@@ -59,6 +59,10 @@ line, a local path, a menu id or a page. Reject, do not escape-and-hope.
 - Downloaded files get the Zone.Identifier mark on Windows. Executable and shortcut types
   (`exe`, `lnk`, `url`, `bat`, `ps1`, `js`, `vbs`, `hta`, `msi`, `sh`, `desktop`, …) are opened in
   the editor, never handed to the system to run (`files_window::risky`).
+- Programs in `quick` are started only by the user's click on their own menu item
+  (`platform::launch`, the path as one argument, never through `sh` or `cmd.exe`; MCP has no tool for them). Program icons are
+  read in a separate process (`--app-icon`, killed after 30 s) and come back as a fixed 16x16 RGBA
+  file: a broken or hostile picture can crash only that process, never the tray.
 
 ## Limits
 

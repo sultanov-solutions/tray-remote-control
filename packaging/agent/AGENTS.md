@@ -79,7 +79,7 @@ Read the skill that fits the task before acting:
 
 | Skill | Use it when |
 |-------|-------------|
-| [skills/tray-remote-control-settings](skills/tray-remote-control-settings/SKILL.md) | Adding, changing or fixing anything in the settings file: machines, keys, jump hosts, services, tunnels, commands, Kubernetes clusters. |
+| [skills/tray-remote-control-settings](skills/tray-remote-control-settings/SKILL.md) | Adding, changing or fixing anything in the settings file: machines, keys, jump hosts, services, tunnels, commands, quick links (sites and local programs), Kubernetes clusters. |
 | [skills/tray-remote-control-guide](skills/tray-remote-control-guide/SKILL.md) | The person asks what the program can do, wants something unusual, or something does not work. |
 | [skills/tray-remote-control-mcp](skills/tray-remote-control-mcp/SKILL.md) | Connecting an agent client to the program's MCP server and using its tools on the person's machines and clusters. |
 

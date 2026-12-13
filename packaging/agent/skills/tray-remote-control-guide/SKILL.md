@@ -17,6 +17,7 @@ To change the settings file, use the `tray-remote-control-settings` skill.
 | Open an internal web page | Forward tunnel (`to` + `path`) | Machine menu: item opens the page; click again closes |
 | Use an internal site with its own name, HTTPS, logins | SOCKS tunnel (`type: socks` + `url`) | Separate browser profile, all traffic and DNS through the machine |
 | Only allow a tunnel when the VPN is up | `requires` on the tunnel | Item stays grey until the services are on |
+| Sites and local programs one click away, without opening a machine's submenu | `quick`: `"machine/site"` entries and programs of this computer (`label`, `path`, `icon`), with `group` for submenus | Right in the tray menu under the summary line; ungrouped first, then the group submenus |
 | One-click maintenance command | `commands` | Opens a terminal on the machine and runs it |
 | Manage Docker containers | `docker: true` | Start/stop/restart, terminal in container, logs, mounted folders |
 | Shell on the server | Built in | *Open SSH terminal* |
