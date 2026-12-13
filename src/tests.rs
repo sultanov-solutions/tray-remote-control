@@ -1508,8 +1508,9 @@ fn quick_links_copy_proxy_sites() {
     assert!(c.problems.is_empty(), "{:?}", c.problems);
     let states = vec![MState { answered: true, status: Some(Default::default()), ..Default::default() }];
     let items = model::build(&c, &states, &[], &[], false);
-    let quick = items.iter().find(|i| i.id == "sub:quick").expect("quick links submenu");
-    let crate::model::Kind::Sub(inside) = &quick.kind else { panic!() };
+    // прямо в меню, сразу под итогом, затем разделитель
+    let inside: Vec<_> = items.iter().filter(|i| i.id.starts_with("q:")).collect();
+    assert!(items[1].id == "s:top" && items[2].id.starts_with("q:") && items[4].id == "s:quick");
     // порядок списка, повтор убран
     assert_eq!(inside.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["q:m:0:tun:wiki", "q:m:0:tun:git"]);
     assert_eq!(inside[1].text, "Gitlab · Work");
@@ -1517,5 +1518,5 @@ fn quick_links_copy_proxy_sites() {
     assert!(bad.quick.is_empty() && bad.problems.len() == 1, "{:?}", bad.problems);
     // без отмеченных сайтов подменю нет
     let none = Config::from_text(r#"{ "local": false, "machines": { "a": { "host": "10.0.0.1", "user": "u" } } }"#);
-    assert!(!model::build(&none, &[MState::default()], &[], &[], false).iter().any(|i| i.id == "sub:quick"));
+    assert!(!model::build(&none, &[MState::default()], &[], &[], false).iter().any(|i| i.id.starts_with("q:") || i.id == "s:quick"));
 }

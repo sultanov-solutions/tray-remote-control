@@ -561,8 +561,9 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
             Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
         })
         .collect();
+    // прямо в меню, без подменю: потому они и быстрые
     if !quick.is_empty() {
-        items.push(Item { id: "sub:quick".into(), text: crate::lang::t("menu.quick_links").into(), enabled: true, kind: Kind::Sub(quick), dot: None });
+        items.extend(quick);
         items.push(Item::sep("s:quick".into()));
     }
     // сначала машины без группы, затем группы подменю в порядке первого появления в файле
