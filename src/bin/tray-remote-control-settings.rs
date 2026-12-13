@@ -339,7 +339,7 @@ fn pick(args: &Value) -> Value {
         dlg = dlg.add_filter(lang::t("settings.programs"), &["exe", "lnk"]);
     }
     if args["images"].as_bool() == Some(true) {
-        dlg = dlg.add_filter(lang::t("settings.pictures"), &["ico", "png", "svg"]);
+        dlg = dlg.add_filter(lang::t("settings.pictures"), &["ico", "png", "svg", "exe", "dll", "icl", "cpl", "lnk", "icns"]);
     }
     let current = PathBuf::from(args["current"].as_str().unwrap_or(""));
     if let Some(dir) = current.parent().filter(|d| d.is_dir()) {

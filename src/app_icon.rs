@@ -1,6 +1,6 @@
 //! Значок программы из «Быстрых ссылок»: `tray-remote-control-settings --app-icon <источник> <файл>`.
-//! Источник - своя картинка (ico, png, svg) или сама программа: значок .exe/.lnk на Windows, .icns
-//! из .app на macOS. Результат - 16x16 RGBA (1024 байта), как у значков сайтов; не вышло - пустой
+//! Источник - картинка (ico, png, svg), файл со значками (.exe/.dll/.lnk, `файл,номер`) на Windows,
+//! .icns или .app на macOS. Результат - 16x16 RGBA (1024 байта), как у значков сайтов; не вышло - пустой
 //! файл, чтобы значок не пытался снова, пока источник не поменяется.
 
 use std::path::Path;
@@ -23,6 +23,8 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn icon(src: &str) -> Option<Vec<u8>> {
+    // «файл,номер» - значок по номеру из .dll или .exe, как пишет его Windows
+    let (src, index) = crate::config::icon_source(src);
     let lower = src.to_ascii_lowercase();
     if lower.ends_with(".svg") {
         return svg(&read(Path::new(src))?);
@@ -30,7 +32,7 @@ fn icon(src: &str) -> Option<Vec<u8>> {
     if lower.ends_with(".png") || lower.ends_with(".ico") {
         return crate::favicon::decode(&read(Path::new(src))?);
     }
-    from_program(src)
+    from_program(src, index)
 }
 
 fn svg(data: &[u8]) -> Option<Vec<u8>> {
@@ -46,23 +48,33 @@ fn svg(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn from_program(src: &str) -> Option<Vec<u8>> {
+fn from_program(src: &str, index: Option<i32>) -> Option<Vec<u8>> {
     use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
     use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-    use windows_sys::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+    use windows_sys::Win32::UI::Shell::{ExtractIconExW, SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
     // обработчикам значков оболочки нужен COM
     unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
     let wide: Vec<u16> = src.encode_utf16().chain([0]).collect();
-    // SHGetFileInfo знает и .exe, и ярлыки .lnk, и значки по типу файла
-    let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
-    let ok = unsafe { SHGetFileInfoW(wide.as_ptr(), 0, &mut info, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) };
-    if ok == 0 || info.hIcon.is_null() {
+    let lower = src.to_ascii_lowercase();
+    let library = [".dll", ".icl", ".mun", ".cpl"].iter().any(|e| lower.ends_with(e));
+    let mut icon = std::ptr::null_mut();
+    if index.is_some() || library {
+        // значок по номеру из файла-библиотеки значков (без номера - первый)
+        unsafe { ExtractIconExW(wide.as_ptr(), index.unwrap_or(0), &mut icon, std::ptr::null_mut(), 1) };
+    } else {
+        // SHGetFileInfo знает и .exe, и ярлыки .lnk, и значки по типу файла
+        let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
+        if unsafe { SHGetFileInfoW(wide.as_ptr(), 0, &mut info, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) } != 0 {
+            icon = info.hIcon;
+        }
+    }
+    if icon.is_null() {
         return None;
     }
     let mut ii: ICONINFO = unsafe { std::mem::zeroed() };
-    let got = unsafe { GetIconInfo(info.hIcon, &mut ii) } != 0;
-    unsafe { DestroyIcon(info.hIcon) };
+    let got = unsafe { GetIconInfo(icon, &mut ii) } != 0;
+    unsafe { DestroyIcon(icon) };
     if !got {
         return None;
     }
@@ -98,17 +110,20 @@ fn from_program(src: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(target_os = "macos")]
-fn from_program(src: &str) -> Option<Vec<u8>> {
+fn from_program(src: &str, _index: Option<i32>) -> Option<Vec<u8>> {
     use std::process::Command;
     let app = Path::new(src.trim_end_matches('/'));
-    if app.extension()? != "app" {
-        return None;
-    }
-    // имя файла значка - в Info.plist (CFBundleIconFile), иногда без расширения
-    let out = Command::new("defaults").arg("read").arg(app.join("Contents/Info")).arg("CFBundleIconFile").output().ok()?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let name = if name.is_empty() { "AppIcon".to_string() } else { name };
-    let icns = app.join("Contents/Resources").join(if name.ends_with(".icns") { name } else { format!("{name}.icns") });
+    let icns = match app.extension()?.to_str()? {
+        "icns" => app.to_path_buf(),
+        "app" => {
+            // имя файла значка - в Info.plist (CFBundleIconFile), иногда без расширения
+            let out = Command::new("defaults").arg("read").arg(app.join("Contents/Info")).arg("CFBundleIconFile").output().ok()?;
+            let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let name = if name.is_empty() { "AppIcon".to_string() } else { name };
+            app.join("Contents/Resources").join(if name.ends_with(".icns") { name } else { format!("{name}.icns") })
+        }
+        _ => return None,
+    };
     let tmp = std::env::temp_dir().join(format!("trc-app-icon-{}.png", std::process::id()));
     // sips есть в каждой macOS и сам выбирает подходящий размер из .icns
     let ok = Command::new("sips").args(["-s", "format", "png", "-Z", "32"]).arg(&icns).arg("--out").arg(&tmp).output().map(|o| o.status.success()).unwrap_or(false);
@@ -119,6 +134,6 @@ fn from_program(src: &str) -> Option<Vec<u8>> {
 
 /// Linux: у программы своего значка нет (он в .desktop и теме значков) - пользователь выбирает картинку.
 #[cfg(not(any(windows, target_os = "macos")))]
-fn from_program(_src: &str) -> Option<Vec<u8>> {
+fn from_program(_src: &str, _index: Option<i32>) -> Option<Vec<u8>> {
     None
 }

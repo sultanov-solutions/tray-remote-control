@@ -373,7 +373,7 @@ impl App {
         for src in srcs {
             let (key, file) = (format!("p:{src}"), ssh::app_icon_file(&src));
             let made = std::fs::metadata(&file).and_then(|f| f.modified()).ok();
-            let changed = std::fs::metadata(&src).and_then(|f| f.modified()).ok();
+            let changed = std::fs::metadata(config::icon_source(&src).0).and_then(|f| f.modified()).ok();
             if made.is_some() && (changed.is_none() || changed <= made) {
                 self.load_app_icon(&src);
             } else if self.favicon_busy.insert(key.clone()) {

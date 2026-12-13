@@ -54,7 +54,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `local` | `false` | Hides "This computer" completely (also its own entry, with its MCP access). |
 | `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |
 | `quick` | `["machine/site", ...]` | Quick links at the top of the tray menu, in this order; each entry is a machine name and one of its socks tunnels. |
-| `programs` | `[{"label": "...", "path": "...", "icon": "..."}]` | Programs of this computer in Quick links, after the sites; a click starts `path` (full path: .exe or .lnk on Windows, .app on macOS, executable or .desktop on Linux). `label` optional (file name). `icon` optional: full path to an .ico, .png or .svg; empty takes the program's own icon (Windows, macOS). Not sent to the phone. |
+| `programs` | `[{"label": "...", "path": "...", "icon": "..."}]` | Programs of this computer in Quick links, after the sites; a click starts `path` (full path: .exe or .lnk on Windows, .app on macOS, executable or .desktop on Linux). `label` optional (file name). `icon` optional: full path to a picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .icl, .cpl, .lnk, .mun, .icns, .app), optionally `file,number` (`shell32.dll,4`); empty takes the program's own icon (Windows, macOS). Not sent to the phone. |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
 
