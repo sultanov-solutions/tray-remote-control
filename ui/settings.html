@@ -28,7 +28,7 @@
   .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .tag { color: var(--faint); font-size: 11px; margin-left: 8px; }
-  .group { margin: 10px 16px 2px 24px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; }
+  .group { margin: 10px 16px 2px 24px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; cursor: grab; }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   .chev { width: 20px; height: 32px; margin: 0 2px 0 -6px; display: flex; align-items: center; justify-content: center; flex: none; }
   .adds { margin: 0 10px 4px 42px; min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--faint); }
@@ -160,6 +160,7 @@ let mcpOn = false;          // общий выключатель доступа 
 let sel = { kind: "general" };          // что выбрано: kind, name, machine (имя машины для службы и туннеля)
 const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
+let draggingGroup = null;               // название группы, которую тащат за заголовок
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
 const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
@@ -224,12 +225,18 @@ function renderSide() {
     side.append(row); return row;
   };
   // перетаскивание машин: место в списке и группа; resolve(после середины?) -> { group, before }
-  const zone = (node, resolve) => {
+  // группу (за заголовок) можно бросить на строку другой группы: встанет перед ней или после неё
+  const zone = (node, resolve, g) => {
     const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
     const clear = () => node.classList.remove("drop-before", "drop-after");
-    node.ondragover = e => { if (!dragging) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
+    const can = () => dragging || (draggingGroup && g && g !== draggingGroup);
+    node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
     node.ondragleave = clear;
-    node.ondrop = e => { e.preventDefault(); clear(); if (!dragging) return; const t = resolve(half(e)); moveMachine(dragging, t.group, t.before); dragging = null; renderSide(); };
+    node.ondrop = e => {
+      e.preventDefault(); clear(); if (!can()) return;
+      if (dragging) { const t = resolve(half(e)); moveMachine(dragging, t.group, t.before); } else moveGroup(draggingGroup, g, half(e));
+      dragging = draggingGroup = null; renderSide();
+    };
   };
   const section = (text, add, tip) => {
     const b = el("button", { className: "plus", title: tip }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = add;
@@ -248,7 +255,7 @@ function renderSide() {
     const isOpen = open.has(name);
     const row = item(mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), "", mine && root.local === false ? "dim" : "", { kind: "machine", name }, isOpen);
     if (!mine) { row.draggable = true; row.ondragstart = e => { dragging = name; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); }; row.ondragend = () => { dragging = null; }; }
-    zone(row, place);
+    zone(row, place, name === LOCAL_V ? "" : groupOf(name));
     if (!isOpen) return;
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
@@ -271,9 +278,11 @@ function renderSide() {
   shown.forEach((name, n) => {
     const g = name === LOCAL_V ? "" : groupOf(name), next = shown.slice(n + 1).find(k => k === LOCAL_V || groupOf(k) === g);
     if (g && g !== last) {
-      const h = el("div", { className: "group", textContent: g });
+      const h = el("div", { className: "group", textContent: g, draggable: true });
+      h.ondragstart = e => { draggingGroup = g; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g); };
+      h.ondragend = () => { draggingGroup = null; };
       side.append(h);
-      zone(h, () => ({ group: g, before: name }));
+      zone(h, () => ({ group: g, before: name }), g);
     }
     last = g;
     machineRow(name, after => ({ group: g, before: after ? next || null : name }));
@@ -297,7 +306,19 @@ function moveMachine(key, group, before) {
   if (at < 0) { const same = order.filter(k => groupOf(k) === group); at = same.length ? order.indexOf(same[same.length - 1]) + 1 : group ? order.length : 0; }
   if (at === 0 && order[0] === localKey()) at = 1;     // «Этот компьютер» остаётся первым
   order.splice(at, 0, key);
-  const all = Object.entries(machines);
+  writeOrder(order);
+}
+/** Группа целиком перед группой `target` или после неё. */
+function moveGroup(name, target, after) {
+  const order = sideOrder(), mine = order.filter(k => groupOf(k) === name), rest = order.filter(k => groupOf(k) !== name);
+  const there = rest.map((k, i) => groupOf(k) === target ? i : -1).filter(i => i >= 0);
+  if (!mine.length || !there.length) return;
+  rest.splice(after ? there[there.length - 1] + 1 : there[0], 0, ...mine);
+  writeOrder(rest);
+}
+/** Переписывает машины в файле в этом порядке (прочие записи - в конец). */
+function writeOrder(order) {
+  const machines = root.machines, all = Object.entries(machines);
   for (const k of Object.keys(machines)) delete machines[k];
   for (const k of order) machines[k] = all.find(([x]) => x === k)[1];
   for (const [k, v] of all) if (!(k in machines)) machines[k] = v;

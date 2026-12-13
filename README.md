@@ -172,7 +172,7 @@ The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 |-----|---------|
 | `host`, `user` | Required for a remote machine. `host`: letters, digits, `.`, `-` (IPv4 or a DNS name; IPv6 literals are not accepted). |
 | `label` | Name in the menu; default - the machine's name. |
-| `group` | Group: the machine is shown in a submenu with this name (machines without a group stay at the top). The order of machines in the file is the order in the menu; in the settings window drag machines to reorder or regroup them. |
+| `group` | Group: the machine is shown in a submenu with this name (machines without a group stay at the top). The order of machines in the file is the order in the menu; in the settings window drag machines to reorder or regroup them, and a group by its title to move it whole. |
 | `port` | SSH port, default 22. |
 | `identity` | A name from `keys` or a path to a private key; empty - ssh chooses. |
 | `jump` | Name of another machine to connect through. That machine must be reachable directly. |

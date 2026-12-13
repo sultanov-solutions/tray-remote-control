@@ -18,7 +18,8 @@ Machine groups and manual order, copy names and ssh connections from the menu; o
   jump machine has its own key).
 - Machine groups: `"group": "Home"` puts a machine into the *Home* submenu of the tray menu (its dot
   shows the worst state inside). In the settings window machines are dragged to change their order
-  and group; the menu follows the order of the file.
+  and group, and a group is dragged by its title to move it with all its machines; the menu follows
+  the order of the file.
 
 ### Changed
 - Polls of a machine go through one ssh connection that stays open, instead of a new login every
