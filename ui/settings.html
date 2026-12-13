@@ -162,15 +162,47 @@ let sel = { kind: "general" };          // что выбрано: kind, name, ma
 const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
+let draggingQGroup = null;              // группа быстрых ссылок, которую тащат за заголовок
 let draggingQuick = null;               // быстрая ссылка (сайт "машина/сайт" или программа), которую тащат
 /** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
-/** Весь список по порядку: сайты строками "машина/сайт" и программы {label, path, icon} вперемешку. */
+/** Весь список как в файле: сайты ("машина/сайт" или {site, group}) и программы {label, path, icon, group}. */
 const quickAll = () => Array.isArray(root.quick) ? root.quick : [];
+const isProg = r => !!r && typeof r === "object" && !("site" in r);
+/** Ссылка на сайт у записи ("машина/сайт") или null, если это программа. */
+const siteOf = r => typeof r === "string" ? r : r && typeof r === "object" && "site" in r ? str(r.site) : null;
+const qGroup = r => r && typeof r === "object" ? str(r.group).trim() : "";
 /** Только сайты. */
-const quickList = () => quickAll().filter(r => typeof r === "string");
+const quickList = () => quickAll().map(siteOf).filter(x => x != null);
 function setQuick(list) { if (list.length) root.quick = list; else delete root.quick; }
 /** Правка ссылок на сайты: f(ref) -> новая ссылка или null (убрать); программы остаются на местах. */
-function mapQuick(f) { setQuick(quickAll().flatMap(r => { if (typeof r !== "string") return [r]; const n = f(r); return n == null ? [] : [n]; })); }
+function mapQuick(f) { setQuick(quickAll().flatMap(r => { const s = siteOf(r); if (s == null) return [r]; const n = f(s); return n == null ? [] : [typeof r === "string" ? n : Object.assign({}, r, { site: n })]; })); }
+/** Запись с другой группой: программа меняется на месте, сайт без группы - просто строка. */
+function withGroup(r, g) { if (isProg(r)) { set(r, "group", g); return r; } return g ? { site: siteOf(r), group: g } : siteOf(r); }
+/** Порядок как в меню: сначала без группы, затем группы по первому появлению. */
+function quickOrder() {
+  const all = quickAll().filter(r => isProg(r) || siteOf(r) != null), gs = [...new Set(all.map(qGroup).filter(Boolean))];
+  return all.filter(r => !qGroup(r)).concat(...gs.map(g => all.filter(r => qGroup(r) === g)));
+}
+/** Пишет список в порядке меню; выбранная программа остаётся выбранной (она - по номеру в списке). */
+function writeQuick(order) {
+  const cur = sel.kind === "program" ? quickAll()[+sel.name] : null;
+  setQuick(order);
+  if (cur && order.includes(cur)) sel = { kind: "program", name: String(order.indexOf(cur)) };
+}
+/** Ставит ссылку в группу перед `before` (null - в конец группы). */
+function moveQuick(item, group, before) {
+  const order = quickOrder().filter(r => r !== item), moved = withGroup(item, group);
+  let at = before == null ? -1 : order.indexOf(before);
+  if (at < 0) { const last = order.map(qGroup).lastIndexOf(group); at = last >= 0 ? last + 1 : group ? order.length : order.findIndex(r => qGroup(r)); }
+  if (at < 0) at = order.length;
+  order.splice(at, 0, moved); writeQuick(order);
+}
+function moveQuickGroup(name, target, after) {
+  const order = quickOrder(), mine = order.filter(r => qGroup(r) === name), rest = order.filter(r => qGroup(r) !== name);
+  const there = rest.map((r, i) => qGroup(r) === target ? i : -1).filter(i => i >= 0);
+  if (!mine.length || !there.length) return;
+  rest.splice(after ? there[there.length - 1] + 1 : there[0], 0, ...mine); writeQuick(rest);
+}
 const stemOf = path => str(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "");
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -256,32 +288,44 @@ function renderSide() {
   item(tx("page.settings.general"), "", "", { kind: "general" });
   section(tx("page.settings.quick_links"), addProgram, tx("page.settings.add_program"));
   {
-    quickAll().forEach((ref, n) => {
+    // как у машин: перетаскивание - место в списке и группа; группу можно тащить за заголовок
+    const qzone = (node, resolve, g) => {
+      const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
+      const clear = () => node.classList.remove("drop-before", "drop-after");
+      const can = () => draggingQuick != null || (draggingQGroup && g && g !== draggingQGroup);
+      node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
+      node.ondragleave = clear;
+      node.ondrop = e => {
+        e.preventDefault(); clear(); if (!can()) return;
+        if (draggingQuick != null) { const t = resolve(half(e)); if (t.before !== draggingQuick) moveQuick(draggingQuick, t.group, t.before); } else moveQuickGroup(draggingQGroup, g, half(e));
+        draggingQuick = draggingQGroup = null; renderSide();
+      };
+    };
+    qzone(side.lastChild, () => ({ group: "", before: quickOrder().find(r => !qGroup(r)) || null }));
+    const qorder = quickOrder();
+    let qlast = null;
+    qorder.forEach((ref, k) => {
+      const g = qGroup(ref), n = quickAll().indexOf(ref), next = qorder.slice(k + 1).find(r => qGroup(r) === g) || null;
+      if (g && g !== qlast) {
+        const h = el("div", { className: "group", textContent: g, draggable: true });
+        h.ondragstart = e => { draggingQGroup = g; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g); };
+        h.ondragend = () => { draggingQGroup = null; };
+        side.append(h);
+        qzone(h, () => ({ group: g, before: ref }), g);
+      }
+      qlast = g;
       let row;
-      if (typeof ref === "string") {
-        const [mid, tid] = ref.split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
-        row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : ref, "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
-        if (!t) row.onclick = null;
-      } else if (ref && typeof ref === "object") {
+      if (isProg(ref)) {
         row = item(str(ref.label) || stemOf(ref.path), tx("page.settings.program"), "", { kind: "program", name: String(n) });
-      } else return;
+      } else {
+        const [mid, tid] = siteOf(ref).split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
+        row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : siteOf(ref), "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
+        if (!t) row.onclick = null;
+      }
       row.draggable = true;
       row.ondragstart = e => { draggingQuick = ref; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(n)); };
       row.ondragend = () => { draggingQuick = null; };
-      const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
-      const clear = () => row.classList.remove("drop-before", "drop-after");
-      row.ondragover = e => { if (draggingQuick == null) return; e.preventDefault(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
-      row.ondragleave = clear;
-      row.ondrop = e => {
-        e.preventDefault(); clear(); if (draggingQuick == null || draggingQuick === ref) return;
-        // выбранная программа - по номеру в списке: после переноса номер другой
-        const cur = sel.kind === "program" ? quickAll()[+sel.name] : null;
-        const moved = draggingQuick, list = quickAll().filter(r => r !== moved);
-        list.splice(list.indexOf(ref) + (half(e) ? 1 : 0), 0, moved);
-        setQuick(list); draggingQuick = null;
-        if (cur) sel = { kind: "program", name: String(list.indexOf(cur)) };
-        renderSide();
-      };
+      qzone(row, after => ({ group: g, before: after ? next : ref }), g);
     });
   }
   section(tx("page.settings.ssh_keys"), addKey, tx("page.settings.add_key"));
@@ -398,6 +442,12 @@ function rowFile(label, get, put, text, exe) {
   b.onclick = async () => { const r = await call("pick", { exe: exe === true, images: exe === "images", current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
   cell(label, el("div", { className: "file" }, i, b), text, true);
 }
+/** Поле «Группа» быстрой ссылки: подсказки - группы, что уже есть. */
+function rowQuickGroup(get, put) {
+  form.append(el("datalist", { id: "dl-qgroups" }, ...[...new Set(quickAll().map(qGroup).filter(Boolean))].map(g => el("option", { value: g }))));
+  const gi = rowText(tx("page.settings.group"), get, put, tx("page.settings.quick_group_hint"));
+  gi.setAttribute("list", "dl-qgroups");
+}
 function head(title, sub, deletable) {
   const burger = el("button", { id: "burger", className: "icon" }, svg(16, 12, "M0 1h16M0 6h16M0 11h16"));
   burger.onclick = () => { document.body.classList.toggle("noside"); savePrefs(); };
@@ -470,6 +520,7 @@ function renderForm() {
     form.append(el("div"));
     rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
     rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
+    rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
   } else if (sel.kind === "key") {
     head(sel.name, tx("page.settings.ssh_key"), true);
     rowName(keys, tx("page.settings.machines_refer_to_the_key"));
@@ -547,7 +598,8 @@ function renderForm() {
       rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"));
       rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true);
       const ref = sel.machine + "/" + sel.name;
-      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { mapQuick(r => r === ref ? null : r); if (v) setQuick(quickAll().concat([ref])); renderSide(); }), tx("page.settings.quick_links_hint"), true);
+      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { mapQuick(r => r === ref ? null : r); if (v) setQuick(quickAll().concat([ref])); renderSide(); renderForm(); }), tx("page.settings.quick_links_hint"), true);
+      if (quickList().includes(ref)) rowQuickGroup(() => qGroup(quickAll().find(r => siteOf(r) === ref)), v => { setQuick(quickAll().map(r => siteOf(r) === ref ? withGroup(r, v.trim()) : r)); renderSide(); });
     }
     const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
     const box = el("div");

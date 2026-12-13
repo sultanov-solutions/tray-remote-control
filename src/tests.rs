@@ -1481,6 +1481,15 @@ fn local_programs_in_the_menu() {
     let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).filter(|i| i.starts_with("p:") || i.starts_with("q:")).collect();
     assert_eq!(ids, ["p:0", "q:m:0:tun:wiki", "p:2"], "{:?}", c.problems);
     assert_eq!((items[2].text.as_str(), items[4].text.as_str()), ("heidisql", "DB"));
+    // группы - подменю после ссылок без группы, как у машин
+    let c = Config::from_text(&format!(
+        r#"{{ "local": false, "machines": {{ "work": {{ "label": "Work", "host": "10.0.0.1", "user": "u", "tunnels": {{ "wiki": {{ "label": "Wiki", "type": "socks", "url": "https://wiki.example.com" }} }} }} }},
+            "quick": [ {{ "label": "A", "path": "{exe}", "group": "Tools" }}, {{ "site": "work/wiki", "group": "Docs" }}, {{ "label": "B", "path": "{exe}" }}, {{ "label": "C", "path": "{exe}", "group": "Tools" }} ] }}"#
+    ));
+    let mut t = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
+    let top = t.split("---").nth(1).unwrap_or_default();
+    assert!(top.contains("B   <p:2>\n[Tools]\n   A   <p:0>\n   C   <p:3>\n[Docs]\n   Wiki · Work  [недоступно]   <q:m:0:tun:wiki>"), "{t}");
 }
 
 #[test]

@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - While a machine's proxy is on, the top of its menu offers *📋 Proxy: socks5://127.0.0.1:port* to copy the address into other programs.
 - Each machine's proxy keeps its port: the one it got on first use (10800-10999) is remembered, so that address keeps working in other programs after a restart. If the port is busy, the proxy moves to another one and a notification says so.
 - *Quick links* can start programs of this computer (HeidiSQL, a client, a shortcut): entries `{"label": "...", "path": "...", "icon": "..."}` in the same `quick` list, in any order with the sites; in the settings window *+* in the *Quick links* section, and sites and programs are dragged there together. The menu shows the program's own icon (Windows: .exe and shortcuts, macOS: .app); your own icon replaces it: a picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .icl, .lnk, .icns), with an icon number as Windows writes it (`shell32.dll,4`). Programs are not sent to the phone.
+- *Quick links* have groups, like machines: `"group"` makes a submenu; a site in a group is written as `{"site": "machine/site", "group": "..."}`. In the settings window: the *Group* field and dragging between group headings.
 
 ## [0.9.0] - 2026-12-13
 

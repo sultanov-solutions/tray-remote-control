@@ -463,6 +463,7 @@
   "page.settings.program_path_hint": "What a click in Quick links starts: an .exe or a shortcut on Windows, an .app on macOS, an executable or a .desktop file on Linux.",
   "page.settings.proxy": "proxy",
   "page.settings.proxy_the_whole_site_in": "Proxy - the whole site, in a separate browser",
+  "page.settings.quick_group_hint": "The Quick links submenu this link is in; empty: right in the menu. Order and group are easy to change by dragging in the list on the left.",
   "page.settings.quick_links": "Quick links",
   "page.settings.quick_links_hint": "A copy of the site item right in the tray menu, under the summary line: it opens the same way - through this server's proxy, in its browser. The site stays in the server's submenu.",
   "page.settings.quick_namespace_search": "Quick namespace search",

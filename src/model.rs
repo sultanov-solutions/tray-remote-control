@@ -558,19 +558,28 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
     items.push(Item::sep("s:top".into()));
     // «Быстрые ссылки» в порядке списка "quick": сайт - тот же пункт, что у машины, с приставкой q:;
     // программа этого компьютера - p:<номер в списке>
-    let quick: Vec<Item> = c
-        .quick
-        .iter()
-        .enumerate()
-        .map(|(n, q)| match q {
-            &Quick::Site(i, k) => {
-                let (m, s) = (&c.machines[i], &states[i]);
-                let t = &m.tunnels[k];
-                Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
-            }
-            Quick::Program(p) => Item::action(format!("p:{n}"), p.label.clone(), true),
-        })
-        .collect();
+    let link = |n: usize| match &c.quick[n].what {
+        &Quick::Site(i, k) => {
+            let (m, s) = (&c.machines[i], &states[i]);
+            let t = &m.tunnels[k];
+            Item::action(format!("q:m:{i}:tun:{}", t.id), tr!("menu.quick_site", label = t.label, machine = m.label), s.online() && !s.busy && missing(m, s, t).is_empty())
+        }
+        Quick::Program(p) => Item::action(format!("p:{n}"), p.label.clone(), true),
+    };
+    // как у машин: сначала ссылки без группы, затем группы подменю в порядке первого появления
+    let mut quick: Vec<Item> = Vec::new();
+    let mut groups: Vec<&str> = Vec::new();
+    for (n, q) in c.quick.iter().enumerate() {
+        if q.group.is_empty() {
+            quick.push(link(n));
+        } else if !groups.contains(&q.group.as_str()) {
+            groups.push(&q.group);
+        }
+    }
+    for (g, name) in groups.iter().enumerate() {
+        let sub = (0..c.quick.len()).filter(|&n| c.quick[n].group == *name).map(link).collect();
+        quick.push(Item { id: format!("sub:q{g}"), text: name.to_string(), enabled: true, kind: Kind::Sub(sub), dot: None });
+    }
     // прямо в меню, без подменю: потому они и быстрые
     if !quick.is_empty() {
         items.extend(quick);
