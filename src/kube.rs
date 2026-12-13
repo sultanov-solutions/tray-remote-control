@@ -211,11 +211,55 @@ pub fn prefer_port(alias: &str, port: u16) {
     }
 }
 
-/// Желаемый порт, если он свободен, иначе любой свободный.
+/// Закреплённые порты прокси по имени машины в ssh: у машины один порт навсегда, чтобы адрес,
+/// вписанный в другие программы, работал и после перезапуска.
+fn ports_file() -> PathBuf {
+    ssh::config_path().with_file_name("proxy-ports.json")
+}
+
+fn saved_ports() -> serde_json::Map<String, Value> {
+    std::fs::read_to_string(ports_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Свои порты для прокси: первый свободный из них, не закреплённый за другой машиной.
+const PORTS: std::ops::RangeInclusive<u16> = 10800..=10999;
+
+/// Порт прокси сменился, потому что прежний занят: (машина в ssh, был, стал). Забирает `take_moved`.
+static MOVED: std::sync::Mutex<Vec<(String, u16, u16)>> = std::sync::Mutex::new(Vec::new());
+
+/// Смены порта с прошлого вызова - их показывают человеку: где адрес вписан, там его надо поправить.
+pub fn take_moved() -> Vec<(String, u16, u16)> {
+    MOVED.lock().map(|mut m| std::mem::take(&mut *m)).unwrap_or_default()
+}
+
+/// Порт из настроек сайта, иначе закреплённый за машиной; занят - первый свободный из `PORTS`.
 fn pick_port(alias: &str) -> std::io::Result<u16> {
-    let want = LAST_PORT.lock().ok().and_then(|l| l.iter().find(|(a, _)| a == alias).map(|(_, p)| *p)).unwrap_or(0);
+    let saved = saved_ports();
+    let fixed = LAST_PORT.lock().ok().and_then(|l| l.iter().find(|(a, _)| a == alias).map(|(_, p)| *p)).unwrap_or(0);
+    let want = if fixed != 0 { fixed } else { saved.get(alias).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(0) };
     let bind = |p: u16| TcpListener::bind(("127.0.0.1", p)).and_then(|l| l.local_addr()).map(|a| a.port());
-    bind(want).or_else(|_| bind(0))
+    if want != 0 {
+        if let Ok(p) = bind(want) {
+            return Ok(p);
+        }
+    }
+    let taken: Vec<u64> = saved.iter().filter(|(a, _)| *a != alias).filter_map(|(_, p)| p.as_u64()).collect();
+    let port = PORTS.filter(|p| !taken.contains(&u64::from(*p))).find_map(|p| bind(p).ok()).map(Ok).unwrap_or_else(|| bind(0))?;
+    if want != 0 {
+        if let Ok(mut m) = MOVED.lock() {
+            m.push((alias.to_string(), want, port));
+        }
+    }
+    Ok(port)
+}
+
+/// Закрепляет порт `port` за машиной `alias` (файл пишется, только если порт другой).
+fn save_port(alias: &str, port: u16) {
+    let mut all = saved_ports();
+    if all.get(alias).and_then(Value::as_u64) != Some(u64::from(port)) {
+        all.insert(alias.to_string(), port.into());
+        let _ = std::fs::write(ports_file(), serde_json::to_string_pretty(&Value::Object(all)).unwrap_or_default());
+    }
 }
 
 /// Прокси SOCKS через машину: `ssh -D` на порту этого компьютера. Закрывается вместе с
@@ -268,6 +312,7 @@ impl Socks {
                     });
                 }
                 prefer_port(alias, port);
+                save_port(alias, port);
                 return Ok(Socks { child, port });
             }
             std::thread::sleep(Duration::from_millis(300));

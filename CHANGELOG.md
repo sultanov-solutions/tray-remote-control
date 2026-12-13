@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - While a machine's proxy is on, the top of its menu offers *📋 Proxy: socks5://127.0.0.1:port* to copy the address into other programs.
+- Each machine's proxy keeps its port: the one it got on first use (10800-10999) is remembered, so that address keeps working in other programs after a restart. If the port is busy, the proxy moves to another one and a notification says so.
 
 ## [0.9.0] - 2026-12-13
 

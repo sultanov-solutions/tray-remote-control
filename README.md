@@ -200,7 +200,7 @@ service, the confirmation for switching it off says that the connection will be 
 
 | Key | Meaning |
 |-----|---------|
-| `port` | Local port, 1024-65535, bound to `127.0.0.1`. Required for a forward. For a SOCKS site it is optional: the preferred port of the machine's proxy (from its first site); none or busy - a free one. |
+| `port` | Local port, 1024-65535, bound to `127.0.0.1`. Required for a forward. For a SOCKS site it is optional: the port of the machine's proxy (from its first site); without it the machine gets its own port from 10800-10999 on first use and keeps it. |
 | `to` | Port forward: `host:port` as the machine sees it. |
 | `path` | Page to open, e.g. `/admin`. |
 | `https` | `true` - open `https://localhost:<port>`. |
@@ -216,6 +216,11 @@ machine's menu has a "Proxy: on / off" item to turn it on or off; clicking a sit
 if needed and opens the browser with a profile of this machine (its own folder under `browsers` in the program's service folder, so passwords, logins and extensions survive a reboot; your usual browser is not touched) that
 sends everything, names included, through it. If the proxy restarts on another port, close the
 browser window of that server and open it again.
+
+Each machine's proxy keeps one port (the site's `port`, or the one it got on first use, remembered in
+`proxy-ports.json` in the program's service folder), so the address can go into other programs: while
+the proxy is on, the top of the machine's menu has *📋 Proxy: socks5://127.0.0.1:port* to copy it. If
+that port is busy, the proxy starts on another one, keeps it from then on and a notification says so.
 
 Site items show the site's icon (fetched once through the proxy, refreshed every few days, stored in
 the program's service folder); a site without one gets a globe.

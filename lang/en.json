@@ -39,6 +39,7 @@
   "app.open_github": "Open GitHub",
   "app.pod_console_not_opened": "Pod console not opened",
   "app.pod_logs_not_opened": "Pod logs not opened",
+  "app.proxy_port_old_busy_now_new": "Proxy port {old} is busy, the proxy is now on port {new}",
   "app.reboot_label_the_machine_will": "Reboot {label}?\n\nThe machine will be unavailable for about a minute and all connections to it will drop.",
   "app.restart_container_name_on_label": "Restart container {name} on {label}?\n\nIt will be unavailable for a few seconds.",
   "app.settings_reloaded": "Settings reloaded",

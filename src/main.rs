@@ -713,6 +713,7 @@ impl App {
     }
 
     fn on_kube(&mut self, k: usize, res: Result<kube::Answer, String>) {
+        self.notify_moved_ports();
         let s = &mut self.kube[k];
         s.refreshing = false;
         s.answered = true;
@@ -1271,8 +1272,17 @@ impl App {
         });
     }
 
+    /// Прокси поднялся не на своём порту (тот занят): сказать, где адрес вписан - там его поправят.
+    fn notify_moved_ports(&self) {
+        for (alias, old, new) in kube::take_moved() {
+            let label = self.cfg.machines.iter().find(|m| m.alias() == alias).map(|m| m.label.clone()).unwrap_or(alias);
+            notify(&label, &tr!("app.proxy_port_old_busy_now_new", old = old, new = new));
+        }
+    }
+
     fn on_proxy(&mut self, machine: String, open: Option<String>, res: Result<u16, String>) {
         self.proxy_starting.remove(&machine);
+        self.notify_moved_ports();
         match res {
             Ok(port) => {
                 if let Some(i) = self.cfg.machines.iter().position(|m| m.id == machine) {

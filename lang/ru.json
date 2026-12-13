@@ -39,6 +39,7 @@
   "app.open_github": "Перейти на GitHub",
   "app.pod_console_not_opened": "Консоль пода не открыта",
   "app.pod_logs_not_opened": "Журнал пода не открыт",
+  "app.proxy_port_old_busy_now_new": "Порт прокси {old} занят, прокси теперь на порту {new}",
   "app.reboot_label_the_machine_will": "Перезагрузить {label}?\n\nМашина будет недоступна около минуты, все соединения с ней оборвутся.",
   "app.restart_container_name_on_label": "Перезапустить контейнер {name} на {label}?\n\nОн будет недоступен несколько секунд.",
   "app.settings_reloaded": "Настройки перечитаны",
