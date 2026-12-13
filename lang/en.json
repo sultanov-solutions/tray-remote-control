@@ -122,6 +122,7 @@
   "menu.open_ssh_terminalvia": "Open SSH terminal{via}",
   "menu.open_terminal_in_container": "Open terminal in container",
   "menu.open_the_program_folder": "Open the program folder",
+  "menu.open_the_settings_file": "Open the settings file",
   "menu.p_used": " ({p} % used)",
   "menu.paused": "paused",
   "menu.pod_few": "pods",

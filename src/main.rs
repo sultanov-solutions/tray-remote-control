@@ -1359,6 +1359,11 @@ impl App {
             "update" => self.start_update(),
             "settings" => self.settings(None),
             "pair" => self.settings(Some("--pair")),
+            "edit" => {
+                if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
+                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
+                }
+            }
             // где лежит сама программа (путь к ней нужен, например, агенту для MCP); через пару дней его
             // никто не помнит, особенно если программа обновляется сама
             "folder" => {

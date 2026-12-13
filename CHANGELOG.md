@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Settings saved in the settings window take effect at once, not a few seconds later.
-- The *Settings* menu: *Open the program folder* (where the program is) replaces *Open … in editor* and *Reload settings*; the tray picks up changes by itself.
+- The *Settings* menu: *Open the program folder* (where the program is) and *Open the settings file* replace *Open … in editor* and *Reload settings*; the tray picks up changes by itself.
 - The code shared with the Android app (settings, polling, texts, files, clusters, settings transfer) now lives in its own crate, [trc-core](https://github.com/sultanov-solutions/trc-core). Nothing changes for users.
 
 ## [0.8.0] - 2026-12-13

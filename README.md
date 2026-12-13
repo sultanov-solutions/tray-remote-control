@@ -110,7 +110,7 @@ from the user folder:
 - The file is created with a commented template on first start.
 - *Settings ▸ Configuration…* in the tray menu opens the settings window. The *Settings* submenu also holds
   *Connect a device…*, *Agent access (MCP)*, *Agent log…*, *Open the program folder* (where the
-  program itself is) and *Start with the system*. *Save* (Ctrl+S) writes the file and
+  program itself is), *Open the settings file* (in the editor from `"editor"` or the system one) and *Start with the system*. *Save* (Ctrl+S) writes the file and
   keeps the window open; the tray applies the change at once.
 - The file can be edited by hand: the tray notices the change by itself within a few seconds. Lines starting with `//` are comments (the settings window does not keep them; the previous
   file stays next to it as `.bak`).

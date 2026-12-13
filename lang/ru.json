@@ -122,6 +122,7 @@
   "menu.open_ssh_terminalvia": "Открыть SSH-терминал{via}",
   "menu.open_terminal_in_container": "Открыть терминал в контейнере",
   "menu.open_the_program_folder": "Открыть папку программы",
+  "menu.open_the_settings_file": "Открыть файл настроек",
   "menu.p_used": " (занят на {p} %)",
   "menu.paused": "на паузе",
   "menu.pod_few": "пода",
