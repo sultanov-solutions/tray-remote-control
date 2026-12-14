@@ -32,9 +32,25 @@ permissions:
 jobs:
   # The release appears first; every system adds its archive as soon as it is built, so a slow
   # or queued runner does not hold back the others.
+  # nightly: CI on a push to main (not a pull request) passed on Windows and Linux. macOS does not
+  # hold it back: GitHub sometimes has no macOS runner for a long time ("capacity constraints").
+  gate:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/jobs" \
+            --jq '[.jobs[] | select(.name == "build (windows-latest)" or .name == "build (ubuntu-latest)") | .conclusion] | (length == 2 and all(. == "success"))')
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
   release:
-    # nightly: only after CI passed on a push to main (not on pull requests)
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    needs: gate
+    if: always() && (github.event_name != 'workflow_run' || needs.gate.outputs.ok == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,13 +149,20 @@ jobs:
   # nightly: the notes name the commit only now, when every archive of it is uploaded; a program
   # updates only when this commit differs from its own
   nightly-ready:
-    needs: build
-    if: github.event_name == 'workflow_run'
+    needs: [release, build]
+    # a macOS build that found no runner does not hold back the Windows and Linux archives
+    if: always() && github.event_name == 'workflow_run' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.REF }}
+      - name: Windows and Linux archives are built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" \
+            --jq '[.jobs[] | select((.name | startswith("build (windows-latest")) or (.name | startswith("build (ubuntu-latest"))) | .conclusion] | (length == 2 and all(. == "success"))' | grep -qx true
       - name: Mark the nightly build ready
         env:
           GH_TOKEN: ${{ github.token }}
