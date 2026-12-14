@@ -652,6 +652,7 @@ fn pair_window(file: &str) {
 }
 
 fn main() {
+    platform::extend_path(); // MCP и окно файлов тоже зовут docker
     lang::load_dir(&platform::lang_dir());
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--term-check" {

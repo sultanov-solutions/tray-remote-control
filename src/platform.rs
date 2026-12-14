@@ -505,6 +505,36 @@ pub fn stamp() -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
+// ---------------------------------------------------------------- PATH на macOS
+
+/// Папки программ, которых нет в коротком PATH: Docker Desktop, Homebrew (Intel и Apple Silicon).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn path_with_extra(path: &str, home: &str) -> String {
+    let mut dirs: Vec<String> = path.split(':').filter(|d| !d.is_empty()).map(String::from).collect();
+    let mut extra = vec!["/usr/local/bin".to_string(), "/opt/homebrew/bin".to_string()];
+    if !home.is_empty() {
+        extra.push(format!("{home}/.docker/bin"));
+    }
+    for dir in extra {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs.join(":")
+}
+
+/// Программа, запущенная из Finder или при входе, получает от macOS PATH /usr/bin:/bin:/usr/sbin:/sbin,
+/// и `docker` из Docker Desktop не находится: контейнеры этого компьютера молча пропадают из меню.
+/// Свои папки пользователя остаются впереди. Вызывать первым делом в main, пока нет других потоков.
+pub fn extend_path() {
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let home = std::env::var("HOME").unwrap_or_default();
+        std::env::set_var("PATH", path_with_extra(&path, &home));
+    }
+}
+
 // ---------------------------------------------------------------- этот компьютер
 
 /// Сведения об этом компьютере, взятые у самой Windows (без запуска других программ).
