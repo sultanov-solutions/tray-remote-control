@@ -454,7 +454,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3044,8 +3044,8 @@ dependencies = [
 
 [[package]]
 name = "trc-core"
-version = "0.4.0"
-source = "git+https://github.com/sultanov-solutions/trc-core?tag=core-v0.4.0#3b486089981e52a4361a419a7ccf2e106116586e"
+version = "0.5.0"
+source = "git+https://github.com/sultanov-solutions/trc-core?tag=core-v0.5.0#ffe2a6bfe08f8007ffc46dc63d73ac37e38d67ea"
 dependencies = [
  "aes-gcm",
  "argon2",
