@@ -248,7 +248,8 @@ Up to 300 characters; not allowed: quotes (`"` `'`), `%`, backticks, `{`, `}`, a
 ### This computer
 
 The first menu entry, without configuration: OS, CPU, memory, disk, uptime and, when `docker` is
-found, local containers. Containers get an *Open folder* submenu with the folders of this computer
+found, local containers (on macOS it is also looked for in `/usr/local/bin`, `/opt/homebrew/bin` and
+`~/.docker/bin`, which a program started from Finder or at login does not get in its `PATH`). Containers get an *Open folder* submenu with the folders of this computer
 mounted into them. It has no file window, SSH terminal, shutdown or tunnels. To rename or
 configure it (and to give agents MCP access), use the fixed "This computer" entry in the settings window,
 or write `"machines": { "local": { "local": true, "mcp": "read" } }` (services work there except on Windows); to hide

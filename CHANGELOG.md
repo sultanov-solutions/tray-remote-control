@@ -6,10 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-14
+
+Docker containers of this computer are back on macOS.
+
 ### Fixed
-- macOS: containers of this computer showed nowhere when the tray was started from Finder or at login:
-  such programs get a short PATH without `/usr/local/bin`, so `docker` from Docker Desktop was not
-  found. `/usr/local/bin`, `/opt/homebrew/bin` and `~/.docker/bin` are now added to the end of PATH.
+
+- macOS: the containers of this computer were missing when the tray was started from Finder or at login: such programs get a short `PATH`, and `docker` from Docker Desktop was not found. `/usr/local/bin`, `/opt/homebrew/bin` and `~/.docker/bin` are now added to the end of `PATH` (thanks to @Sardor0795, #1).
 
 ## [0.10.0] - 2026-12-13
 
@@ -265,6 +268,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.10.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.8.0
