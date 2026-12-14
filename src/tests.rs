@@ -608,8 +608,11 @@ fn kube_pod_files_end_to_end() {
     use crate::files::{self, PodTarget, Remote};
     use std::os::unix::fs::PermissionsExt;
     let fake = crate::kube::kubectl();
-    std::fs::write(&fake, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // рядом и переименованием: файл, который в этот миг выполняет другой тест, Linux переписать не даёт (Text file busy)
+    let tmp = fake.with_extension(format!("new-{}", std::process::id()));
+    std::fs::write(&tmp, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&tmp, &fake).unwrap();
     let work = std::env::temp_dir().join(format!("trc-pod-{}", std::process::id()));
     std::fs::create_dir_all(&work).unwrap();
     let dir = work.display().to_string();
@@ -936,8 +939,11 @@ fn files_read_head_and_upload_bytes() {
     use std::os::unix::fs::PermissionsExt;
     let fake = crate::kube::kubectl();
     if !fake.exists() {
-        std::fs::write(&fake, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // как в kube_pod_files_end_to_end: переименованием, не поверх выполняемого файла
+        let tmp = fake.with_extension(format!("head-{}", std::process::id()));
+        std::fs::write(&tmp, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&tmp, &fake).unwrap();
     }
     let work = std::env::temp_dir().join(format!("trc-head-{}", std::process::id()));
     std::fs::create_dir_all(&work).unwrap();
