@@ -125,15 +125,16 @@ pub fn state_text(s: &MState) -> &str {
 }
 
 pub fn title(m: &Machine, s: &MState) -> String {
+    let label = if m.prod { tr!("menu.prod_label", label = m.label) } else { m.label.clone() };
     let host = match &s.status {
         Some(st) if !st.name.is_empty() && !st.name.eq_ignore_ascii_case(&m.label) => format!(" · {}", st.name),
         _ => String::new(),
     };
     // «работает» не пишется: это и так видно по зелёной точке
     if s.online() && s.down_note.is_empty() {
-        return format!("{}{}", m.label, host);
+        return format!("{label}{host}");
     }
-    format!("{}{} — {}", m.label, host, state_text(s))
+    format!("{}{} — {}", label, host, state_text(s))
 }
 
 fn address(m: &Machine) -> String {

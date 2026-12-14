@@ -182,6 +182,7 @@ The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 | `identity` | A name from `keys` or a path to a private key; empty - ssh chooses. |
 | `jump` | Name of another machine to connect through. That machine must be reachable directly. |
 | `docker` | `true` - show and manage the machine's Docker containers (the user must be allowed to run `docker`). |
+| `prod` | `true` - a production machine: *· PROD* next to its name in the menu; restart, stop, shutdown, turning a service off, deleting files, and also turning a service on, starting a container and menu commands ask in a warning window that names the machine first, with *No* as the default (in the file window Enter does not confirm a deletion). |
 | `local` | `true` - this computer: commands run here without SSH (replaces the built-in "This computer" entry). |
 | `mcp` | AI agent access: `read` or `act`; default none. See [AI agents](#ai-agents-mcp). |
 | `services`, `tunnels`, `commands` | See below. |

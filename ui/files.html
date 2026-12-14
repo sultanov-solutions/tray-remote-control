@@ -252,6 +252,7 @@ function typeOf(e) {
 // память страницы внутри окна может быть недоступна - тогда просто живём без неё
 const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
 let isPod = false;          // окно открыто для контейнера пода, а не для машины
+let isProd = false;         // боевая машина: удаление без Enter и с пометкой
 let dir = "/", home = "", entries = [], shown = [], hasEditor = false, busy = false, changedFile = null;
 let sel = new Set(), cursor = null, anchor = null;             // выделение, текущая строка, начало диапазона для Shift
 let sort = { key: "name", desc: false }, showDots = store.get("dots") !== "0", filter = "";
@@ -515,14 +516,14 @@ $("auto").onclick = () => {
 $("dots").onclick = () => { showDots = !showDots; store.set("dots", showDots ? "1" : "0"); render(); };
 
 // ------------------------------------------------------------ вопросы
-function ask(text, buttonsList, input) {       // buttonsList: [подпись, класс, значение]; input - начальный текст поля или null
+function ask(text, buttonsList, input, noEnter) {       // buttonsList: [подпись, класс, значение]; input - начальный текст поля или null; noEnter - Enter не подтверждает
   hideMenu();
   return new Promise(done => {
     const a = $("ask"), field = a.querySelector("input"), row = a.querySelector(".btns");
     a.querySelector(".text").textContent = text; row.textContent = "";
     field.style.display = input == null ? "none" : "block"; field.value = input || "";
     const finish = v => { a.classList.remove("on"); document.removeEventListener("keydown", keys, true); $("list").focus(); done(v); };
-    const keys = ev => { ev.stopPropagation(); if (ev.key === "Escape") finish(null); if (ev.key === "Enter") { ev.preventDefault(); finish(input == null ? true : field.value.trim()); } };
+    const keys = ev => { ev.stopPropagation(); if (ev.key === "Escape") finish(null); if (ev.key === "Enter") { ev.preventDefault(); if (!noEnter) finish(input == null ? true : field.value.trim()); } };
     for (const [label, cls, value] of buttonsList) { const b = el("button", { textContent: label, className: cls }); b.onclick = () => finish(value === "input" ? field.value.trim() : value); row.append(b); }
     document.addEventListener("keydown", keys, true);
     a.classList.add("on");
@@ -578,7 +579,8 @@ async function remove() {
     full = !count ? "" : tf("page.files.everything_inside_the_folders_will", { folders: dirs.length > 1 ? t("page.files.folders") : t("page.files.folder_single"), count, items, size: size(kb * 1024) });
   }
   const what = c.length > 1 ? tf("page.files.the_selected_items_count", { count: c.length }) : tf("page.files.kind_name", { kind: c[0].kind === "d" ? t("page.files.folder_acc") : t("page.files.file_acc"), name: c[0].name });
-  if (!await ask(tf("page.files.delete_what_on_the_machine", { what, full }), [[t("page.files.no"), "", null], [t("page.files.delete"), "primary", true]])) return;
+  const q = tf("page.files.delete_what_on_the_machine", { what, full });
+  if (!await ask(isProd ? tf("page.files.prod_header", { machine }) + "\n\n" + q : q, [[t("page.files.no"), "", null], [t("page.files.delete"), "primary", true]], null, isProd)) return;
   const errors = []; let done = 0;
   await during(t("page.files.deleting"), async () => { for (const e of c) { const r = await call("delete", { dir, name: e.name, all: e.kind === "d" }); if (r && r.error) errors.push(e.name + ": " + r.error); else done++; } });
   await go(dir, "keep");
@@ -839,6 +841,7 @@ function consoleKeys(ev) {
   loadRecent(init.machine || machine);
   hasEditor = !!init.editor;
   isPod = !!init.pod;
+  isProd = !!init.prod;
   LANG = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(init.lang) ? init.lang : "ru"; TEXTS = init.texts || TEXTS; applyLang();
   document.title = init.title + " - " + t("page.files.files_2");
   buttons(); $("list").focus();

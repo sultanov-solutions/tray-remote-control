@@ -1477,6 +1477,14 @@ fn connection_ip_is_copied() {
 }
 
 #[test]
+fn prod_machine_is_marked_in_the_menu() {
+    let c = Config::from_text(r#"{ "local": false, "machines": { "shop-prod": { "host": "10.0.0.1", "user": "u", "prod": true }, "shop-stage": { "host": "10.0.0.2", "user": "u" } } }"#);
+    let mut t = String::new();
+    model::dump(&model::build(&c, &[MState::default(), MState::default()], &[], &[], false), 0, &mut t);
+    assert!(t.contains("shop-prod · БОЕВАЯ") && !t.contains("shop-stage · БОЕВАЯ"), "{t}");
+}
+
+#[test]
 fn chosen_terminal_arguments() {
     use crate::platform::{terminal_line, terminal_name};
     assert_eq!(terminal_name("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe"), "wt");

@@ -316,7 +316,10 @@ fn risky(local: &Path) -> bool {
 pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, recent: &str) {
     let recent = recent.to_string();
     // те же настройки, с которыми работает значок: язык и редактор берутся из них
-    let editor = config::load(Path::new(cfg_file), false).editor;
+    let cfg = config::load(Path::new(cfg_file), false);
+    let editor = cfg.editor;
+    // боевая машина: удаление спрашивается заметнее (у пода machines не совпадёт - не боевая)
+    let prod = cfg.machines.iter().any(|m| m.prod && m.alias() == recent);
     let opened: OpenedMap = Arc::new(Mutex::new(HashMap::new()));
     // ход текущей передачи: страница спрашивает его, пока идёт действие
     let progress = Arc::new(files::Progress::new());
@@ -461,7 +464,7 @@ pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, rece
                         let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
-                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "texts": crate::lang::texts(&["page.files."]), "pod": remote.pod.is_some() })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "texts": crate::lang::texts(&["page.files."]), "pod": remote.pod.is_some(), "prod": prod })),
                     "close" => {
                         term = None;
                         stop_proxy(&remote);

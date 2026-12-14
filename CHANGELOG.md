@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The machine menu offers *📋 IP: address* to copy the address the connection came to: the machine's own address, and with `jump` the one the intermediate machine reaches it by.
+- `"prod": true` marks a production machine: *· PROD* next to its name in the menu, and every risky action on it (restart, stop, shutdown, turning a service off, deleting files - and also turning a service on, starting a container, menu commands) asks in a warning window that names the machine first, with *No* as the default. In the settings window: *Production machine* on the machine.
 - `terminal`: SSH terminals, menu commands and pod consoles open in your terminal program instead of the system one: Windows Terminal, WezTerm, Alacritty, kitty, iTerm2 and others are known by name; `terminal_args` gives the arguments of any other one (`{command}`, `{title}`). In the settings window: *General ▸ Terminal*.
 
 ## [0.10.1] - 2026-12-14

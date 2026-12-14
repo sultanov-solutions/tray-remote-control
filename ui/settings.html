@@ -552,6 +552,7 @@ function renderForm() {
     rowAccess(d);
     const c = cell(null, check(tx("page.settings.show_docker_containers"), here ? d.docker !== false : d.docker === true, v => here ? (d.docker = v) : set(d, "docker", v)), tx("page.settings.the_machine_menu_gets_a"), true);
     c.style.marginTop = "2px";
+    if (!here) cell(null, check(tx("page.settings.prod_machine"), d.prod === true, v => set(d, "prod", v)), tx("page.settings.prod_machine_hint"), true);
   } else if (sel.kind === "service") {
     const d = machines[sel.machine].services[sel.name];
     const tg = k => str(d.toggle && d.toggle[k]);
@@ -818,7 +819,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
 const ROOT_ORDER = ["refresh", "browser", "editor", "terminal", "terminal_args", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
-const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */

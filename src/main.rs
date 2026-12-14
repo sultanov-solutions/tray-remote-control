@@ -186,6 +186,15 @@ fn program_icon(p: &config::Program) -> &str {
     if p.icon.is_empty() { &p.path } else { &p.icon }
 }
 
+/// Вопрос перед действием на машине; у боевой - всегда со знаком опасности и пометкой первой строкой.
+fn ask(m: &Machine, question: &str, danger: bool) -> bool {
+    if m.prod {
+        let head = tr!("app.prod_header", label = m.label);
+        return platform::confirm(&format!("{} · {head}", config::APP), &format!("{head}\n\n{question}"), true);
+    }
+    platform::confirm(&format!("{} · {}", config::APP, m.label), question, danger)
+}
+
 fn notify(title: &str, text: &str) {
     let mut n = notify_rust::Notification::new();
     n.appname(config::APP).summary(title).body(text);
@@ -1004,7 +1013,7 @@ impl App {
         } else {
             tr!("app.shut_down_label_the_system", label = m.label)
         };
-        if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, !reboot) {
+        if !ask(m, &question, !reboot) {
             return;
         }
         let key = m.id.clone();
@@ -1023,13 +1032,16 @@ impl App {
         let on = state == SvcState::Off;
         let via = s.status.as_ref().map(|st| st.via_iface.as_str()).unwrap_or("");
         let lockout = !on && !svc.iface.is_empty() && svc.iface == via;
+        if on && m.prod && !ask(m, &tr!("app.turn_on_label_on_label2", label = svc.label, label2 = m.label), true) {
+            return;
+        }
         if !on {
             let question = if lockout {
                 tr!("app.turn_off_label_on_label2", iface = svc.iface, label = svc.label, label2 = m.label, label3 = m.label)
             } else {
                 tr!("app.turn_off_label_on_label2_2", label = svc.label, label2 = m.label)
             };
-            if !platform::confirm(&format!("{} · {}", config::APP, m.label), &question, lockout) {
+            if !ask(m, &question, lockout) {
                 return;
             }
         }
@@ -1045,7 +1057,6 @@ impl App {
         if !config::safe_container(name) || !s.online() {
             return;
         }
-        let title = format!("{} · {}", config::APP, m.label);
         if let Some(n) = verb.strip_prefix("dir").and_then(|x| x.parse::<usize>().ok()) {
             // папка контейнера на этом компьютере: открывается файловым менеджером системы
             if let Some((here, _)) = c.dirs.get(n) {
@@ -1083,10 +1094,11 @@ impl App {
                 let question = match verb {
                     "stop" => Some(tr!("app.stop_container_name_on_label", label = m.label, name = name)),
                     "restart" => Some(tr!("app.restart_container_name_on_label", label = m.label, name = name)),
+                    _ if m.prod => Some(tr!("app.start_container_name_on_label", label = m.label, name = name)),
                     _ => None,
                 };
                 if let Some(q) = question {
-                    if !platform::confirm(&title, &q, false) {
+                    if !ask(m, &q, false) {
                         return;
                     }
                 }
@@ -1142,6 +1154,9 @@ impl App {
     fn command(&mut self, i: usize, id: &str) {
         let m = &self.cfg.machines[i];
         let Some(c) = m.commands.iter().find(|c| c.id == id) else { return };
+        if m.prod && !ask(m, &tr!("app.run_label_on_label2", label = c.label, label2 = m.label, run = c.run), true) {
+            return;
+        }
         let args: Vec<String> = if !m.local {
             vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), c.run.clone()]
         } else if cfg!(windows) {
