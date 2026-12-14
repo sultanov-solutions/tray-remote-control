@@ -65,8 +65,9 @@ line, a local path, a menu id or a page. Reject, do not escape-and-hope.
   file: a broken or hostile picture can crash only that process, never the tray.
 - `terminal` runs on every terminal click (SSH, commands, pod console) - the same trust as
   `editor`. A chosen terminal gets the command as a file in the program's own `term` folder
-  (`.cmd` on Windows, `.command` for iTerm2), never in the shared temp folder; on Windows it is
-  started by file name from that folder, because user paths may hold `&`, `^`, `(`, `)`.
+  (`.cmd` on Windows, `.command` for iTerm2), never in the shared temp folder; on Windows by its
+  full path (terminals like WezTerm do not keep our working folder). SSH clients (PuTTY, KiTTY)
+  are refused: they cannot run a command.
 
 ## Limits
 

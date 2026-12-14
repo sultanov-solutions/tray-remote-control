@@ -1493,7 +1493,8 @@ fn chosen_terminal_arguments() {
     let cmd: Vec<String> = vec!["sh".into(), "-c".into(), "ssh x; exec sh".into()];
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(terminal_line("/usr/bin/alacritty", &[], "trc-dev", &cmd), v(&["--title", "trc-dev", "-e", "sh", "-c", "ssh x; exec sh"]));
-    assert_eq!(terminal_line("C:/x/wt.exe", &[], "trc-dev", &cmd)[..7], v(&["-w", "0", "new-tab", "-d", ".", "--title", "trc-dev"])[..]);
+    assert_eq!(terminal_line("C:/x/wt.exe", &[], "trc-dev", &cmd)[..5], v(&["-w", "0", "new-tab", "--title", "trc-dev"])[..]);
+    assert_eq!(terminal_line("D:/Portable/ConEmu/ConEmu64.exe", &[], "t", &cmd)[..4], v(&["-Title", "t", "-run", "sh"])[..]);
     assert_eq!(terminal_line("wt", &[], "t", &cmd), terminal_line("C:/x/WindowsTerminal.exe", &[], "t", &cmd), "wt без пути и полное имя - одно и то же");
     assert_eq!(terminal_line("/opt/odd-term", &[], "t", &cmd), v(&["-e", "sh", "-c", "ssh x; exec sh"]), "незнакомый - как xterm");
     let custom = v(&["--name={title}", "run", "{command}"]);

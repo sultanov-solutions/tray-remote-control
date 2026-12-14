@@ -163,8 +163,9 @@ fn term_file(ext: &str, body: &str) -> std::io::Result<PathBuf> {
 pub fn terminal_preset(name: &str) -> &'static [&'static str] {
     match name {
         // Windows Terminal: вкладка в последнем окне (или новое окно)
-        // -d .: вкладка в уже открытом окне иначе начнёт не в папке с файлом команды
-        "wt" | "windowsterminal" => &["-w", "0", "new-tab", "-d", ".", "--title", "{title}", "{command}"],
+        "wt" | "windowsterminal" => &["-w", "0", "new-tab", "--title", "{title}", "{command}"],
+        // ConEmu: всё после -run - команда
+        "conemu" | "conemu64" => &["-Title", "{title}", "-run", "{command}"],
         "wezterm" | "wezterm-gui" => &["start", "--", "{command}"],
         "kitty" | "foot" => &["--title", "{title}", "{command}"],
         "alacritty" => &["--title", "{title}", "-e", "{command}"],
@@ -247,16 +248,18 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
             bat += &format!("@set \"{k}={v}\"\r\n");
         }
         bat += &format!("@{line}\r\n");
+        let name = terminal_name(&term);
+        // PuTTY и KiTTY - сами клиенты SSH: чужую команду они не выполняют
+        if matches!(name.as_str(), "putty" | "kitty" | "kitty_portable") {
+            return Err(std::io::Error::other(crate::lang::t("platform.ssh_client_not_a_terminal")));
+        }
         let file = term_file("cmd", &bat)?;
-        // файл - по имени из своей папки: в пути пользователя бывают & ^ ( ), которые cmd разберёт
-        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let command = vec!["cmd.exe".to_string(), "/k".into(), name];
+        // полный путь: терминалы (WezTerm, ConEmu) открывают окно в своей папке, а не в нашей.
+        // shortcut: путь с & ^ ( ) в имени пользователя cmd разберёт неверно; если встретится - короткие имена 8.3
+        let command = vec!["cmd.exe".to_string(), "/k".into(), file.to_string_lossy().into_owned()];
         let args = terminal_line(&term, &custom, title, &command);
         let mut c = Command::new(&term);
-        if let Some(dir) = file.parent() {
-            c.current_dir(dir);
-        }
-        if matches!(terminal_name(&term).as_str(), "wt" | "windowsterminal") {
+        if matches!(name.as_str(), "wt" | "windowsterminal") {
             // «;» у Windows Terminal разделяет команды
             c.args(args.iter().map(|a| a.replace(';', "\\;")));
         } else {
