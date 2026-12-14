@@ -506,6 +506,9 @@ function renderForm() {
     rowFile(tx("page.settings.browser_for_proxy_tunnels"), () => str(root.browser), v => set(root, "browser", v), tx("page.settings.full_path_to_the_browser"), true);
     rowFile(tx("page.settings.editor_for_the_settings_file"), () => str(root.editor), v => set(root, "editor", v),
       tx("page.settings.what_opens_the_settings_file"), true);
+    rowFile(tx("page.settings.terminal"), () => str(root.terminal), v => set(root, "terminal", v), tx("page.settings.terminal_hint"), true);
+    rowText(tx("page.settings.terminal_args"), () => Array.isArray(root.terminal_args) ? root.terminal_args.join(" ") : "",
+      v => { const a = v.split(/\s+/).filter(Boolean); if (a.length) root.terminal_args = a; else delete root.terminal_args; }, tx("page.settings.terminal_args_hint"), true);
     cell(null, check(tx("page.settings.agent_access_mcp"), mcpOn, async v => { const r = await call("mcp_set", { on: v }); mcpOn = !!(r && r.enabled); if (r && r.error) help(r.error, true); }),
       tx("page.settings.master_switch_ai_agents_claude"), true);
     cell(null, check(tx("page.settings.check_for_updates_once_a"), root.updates !== false, v => { if (v) delete root.updates; else root.updates = false; }),
@@ -814,7 +817,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
   ["tools", "⚒  инструменты"], ["keyboard", "⌨  клавиатура"], ["cloud", "☁  облако"], ["flag", "⚑  флаг"], ["anchor", "⚓  якорь"], ["recycle", "♻  очистка"], ["skull", "☠  опасно"], ["radiation", "☢  радиация"], ["plus", "✚  плюс"], ["arrow", "➜  стрелка"], ["up", "⬆  вверх"], ["down", "⬇  вниз"], ["clock", "⌚  часы"], ["hourglass", "⌛  ожидание"], ["scissors", "✂  ножницы"], ["plane", "✈  самолёт"], ["phone", "☎  телефон"], ["coffee", "☕  кофе"], ["sun", "☀  солнце"], ["snow", "❄  снежинка"], ["music", "♫  музыка"], ["dot", "●  точка"], ["diamond", "◆  ромб"], ["none", "без значка"]];
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
-const ROOT_ORDER = ["refresh", "browser", "editor", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
+const ROOT_ORDER = ["refresh", "browser", "editor", "terminal", "terminal_args", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
 const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }

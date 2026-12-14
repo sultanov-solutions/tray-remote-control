@@ -162,6 +162,8 @@ winget. Настройки лежат в `%APPDATA%\TrayRemoteControl` и пер
 | `language` | `auto` (по умолчанию), код языка (`ru`, `en` или код файла, добавленного в `lang/`, см. [Тексты и переводы](#тексты-и-переводы)). |
 | `browser` | Полный путь к браузеру для прокси-туннелей; пусто - первый найденный из Chrome, Edge, Brave, Firefox. |
 | `editor` | Полный путь к программе редактора (без аргументов) для файла настроек и файлов из окна файлов; пусто - Блокнот в Windows, TextEdit в macOS, `xdg-open` в Linux. |
+| `terminal` | Полный путь к программе-терминалу для SSH-терминалов, команд из меню и консолей подов, например `C:/Users/me/AppData/Local/Microsoft/WindowsApps/wt.exe`, `/Applications/WezTerm.app`; пусто - терминал системы (окно `cmd.exe` в Windows, которое откроется в Windows Terminal, если он выбран в Windows; Терминал в macOS; первый найденный в Linux). Известные по имени: Windows Terminal (`wt`), WezTerm, Alacritty, kitty, foot, iTerm2, GNOME Terminal, Xfce Terminal, Terminator, xterm; остальным передаётся `-e <команда>`. |
+| `terminal_args` | Аргументы для терминала, которого программа не знает: `["--title", "{title}", "-e", "{command}"]` - `{command}` (ровно один раз) - место команды, `{title}` - заголовок окна. Без кавычек и `%`. |
 | `keys` | Ключи SSH по именам: `"имя": "путь"`. |
 | `local` | `false` убирает «Этот компьютер» из меню (и его запись тоже). |
 | `updates` | `false` - не проверять новые версии раз в день; `"nightly"` - брать ночные сборки вместо выпусков (см. [Обновления](#обновления)). |

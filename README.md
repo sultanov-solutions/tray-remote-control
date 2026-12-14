@@ -160,6 +160,8 @@ Complete example: [config.example.json](config.example.json).
 | `language` | `auto` (default), a language code (`en`, `ru`, or the code of a file you added to `lang/`, see [Texts and translations](#texts-and-translations)). |
 | `browser` | Full path to the browser for SOCKS tunnels; empty - Chrome, Edge, Brave or Firefox, whichever is found first. |
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
+| `terminal` | Full path to the terminal program for SSH terminals, menu commands and pod consoles, e.g. `C:/Users/me/AppData/Local/Microsoft/WindowsApps/wt.exe`, `/Applications/WezTerm.app`; empty - the system terminal (`cmd.exe` window on Windows, which opens in Windows Terminal if Windows is set to it; Terminal on macOS; the first one found on Linux). Known by name: Windows Terminal (`wt`), WezTerm, Alacritty, kitty, foot, iTerm2, GNOME Terminal, Xfce Terminal, Terminator, xterm; any other gets `-e <command>`. |
+| `terminal_args` | Arguments for a terminal the program does not know: `["--title", "{title}", "-e", "{command}"]` - `{command}` (exactly once) is where the command goes, `{title}` is the window title. No quotes or `%`. |
 | `keys` | Named SSH private keys: `"name": "path"`. |
 | `local` | `false` removes "This computer" from the menu (also when it has its own entry). |
 | `updates` | `false` - do not check for new versions once a day; `"nightly"` - take nightly builds instead of releases (see [Updates](#updates)). |

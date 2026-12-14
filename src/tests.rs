@@ -1464,6 +1464,34 @@ fn proxy_address_is_copied_while_on() {
 }
 
 #[test]
+fn connection_ip_is_copied() {
+    let c = load(GOOD);
+    let mut states: Vec<MState> = c.machines.iter().map(|_| MState::default()).collect();
+    let mut t = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
+    assert!(!t.contains("📋 IP:"), "без ответа машины адреса нет: {t}");
+    states[0].status = poll::parse(ANSWER, &c.machines[0], None);
+    let mut t = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut t);
+    assert!(t.contains("📋 IP: 10.0.0.15   <copy:0.ip#10.0.0.15>"), "{t}");
+}
+
+#[test]
+fn chosen_terminal_arguments() {
+    use crate::platform::{terminal_line, terminal_name};
+    assert_eq!(terminal_name("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe"), "wt");
+    assert_eq!(terminal_name("/Applications/WezTerm.app/"), "wezterm");
+    assert_eq!(terminal_name("/usr/bin/gnome-terminal"), "gnome-terminal");
+    let cmd: Vec<String> = vec!["sh".into(), "-c".into(), "ssh x; exec sh".into()];
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(terminal_line("/usr/bin/alacritty", &[], "trc-dev", &cmd), v(&["--title", "trc-dev", "-e", "sh", "-c", "ssh x; exec sh"]));
+    assert_eq!(terminal_line("C:/x/wt.exe", &[], "trc-dev", &cmd)[..5], v(&["-w", "0", "new-tab", "--title", "trc-dev"])[..]);
+    assert_eq!(terminal_line("/opt/odd-term", &[], "t", &cmd), v(&["-e", "sh", "-c", "ssh x; exec sh"]), "незнакомый - как xterm");
+    let custom = v(&["--name={title}", "run", "{command}"]);
+    assert_eq!(terminal_line("/usr/bin/kitty", &custom, "trc-dev", &cmd), v(&["--name=trc-dev", "run", "sh", "-c", "ssh x; exec sh"]), "свои аргументы важнее известных");
+}
+
+#[test]
 fn local_programs_in_the_menu() {
     let dir = std::env::temp_dir().join("trc-programs-menu");
     let _ = std::fs::create_dir_all(&dir);

@@ -126,6 +126,58 @@ pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
     terminal_env(title, args, &[], &[])
 }
 
+/// Терминал из настроек (`terminal`, `terminal_args`); пустая программа - терминал системы.
+static TERMINAL: std::sync::Mutex<(String, Vec<String>)> = std::sync::Mutex::new((String::new(), Vec::new()));
+
+pub fn set_terminal(path: &str, args: &[String]) {
+    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = (path.to_string(), args.to_vec());
+}
+
+fn chosen_terminal() -> Option<(String, Vec<String>)> {
+    let t = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (!t.0.is_empty()).then_some(t)
+}
+
+/// Аргументы известных терминалов по имени программы (без пути и расширения, строчными):
+/// `{command}` - место команды, `{title}` - заголовок окна. Незнакомый терминал - `-e`, как у xterm.
+pub fn terminal_preset(name: &str) -> &'static [&'static str] {
+    match name {
+        // Windows Terminal: вкладка в последнем окне (или новое окно)
+        "wt" => &["-w", "0", "new-tab", "--title", "{title}", "{command}"],
+        "wezterm" | "wezterm-gui" => &["start", "--", "{command}"],
+        "kitty" | "foot" => &["--title", "{title}", "{command}"],
+        "alacritty" => &["--title", "{title}", "-e", "{command}"],
+        "gnome-terminal" => &["--title", "{title}", "--", "{command}"],
+        "xfce4-terminal" => &["--title", "{title}", "-x", "{command}"],
+        "terminator" => &["-T", "{title}", "-x", "{command}"],
+        "xterm" | "uxterm" => &["-T", "{title}", "-e", "{command}"],
+        _ => &["-e", "{command}"],
+    }
+}
+
+/// Имя программы для `terminal_preset`: `C:/x/wt.exe` → `wt`, `/Applications/WezTerm.app` → `wezterm`.
+pub fn terminal_name(path: &str) -> String {
+    let p = path.trim_end_matches(['/', '\\']);
+    let file = p.rsplit(['/', '\\']).next().unwrap_or(p);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    stem.to_ascii_lowercase()
+}
+
+/// Аргументы терминала: шаблон (свой или известный), `{command}` раскрывается в команду, `{title}` - в заголовок.
+pub fn terminal_line(path: &str, custom: &[String], title: &str, command: &[String]) -> Vec<String> {
+    let preset: Vec<String> = terminal_preset(&terminal_name(path)).iter().map(|s| s.to_string()).collect();
+    let tpl = if custom.is_empty() { &preset } else { custom };
+    let mut out = Vec::new();
+    for a in tpl {
+        if a == "{command}" {
+            out.extend(command.iter().cloned());
+        } else {
+            out.push(a.replace("{title}", title));
+        }
+    }
+    out
+}
+
 /// Аргументы команды с переменными окружения впереди: `env -u ИМЯ ИМЯ=значение программа …`. Окно
 /// терминала на macOS и Linux запускает команду своей оболочкой, а не нашим процессом, поэтому
 /// окружение передаётся так.
@@ -163,13 +215,59 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
     for (k, v) in set {
         cmd.env(k, v);
     }
+    if let Some((term, custom)) = chosen_terminal() {
+        // в чужой терминал команда идёт файлом .cmd: его аргументы терминал разбирает по-своему, а
+        // вкладка Windows Terminal берёт окружение своего окна, а не наше
+        let mut bat = format!("@title {title}\r\n");
+        for k in unset {
+            bat += &format!("@set \"{k}=\"\r\n");
+        }
+        for (k, v) in set {
+            bat += &format!("@set \"{k}={v}\"\r\n");
+        }
+        bat += &format!("@{line}\r\n");
+        let file = std::env::temp_dir().join(format!("trc-term-{:016x}.cmd", crate::ssh::fnv1a(bat.as_bytes())));
+        std::fs::write(&file, &bat)?;
+        let command = vec!["cmd.exe".to_string(), "/k".into(), file.to_string_lossy().into_owned()];
+        let args = terminal_line(&term, &custom, title, &command);
+        let mut c = Command::new(&term);
+        if terminal_name(&term) == "wt" {
+            // «;» у Windows Terminal разделяет команды
+            c.args(args.iter().map(|a| a.replace(';', "\\;")));
+        } else {
+            c.args(&args);
+        }
+        return c.spawn().map(|_| ());
+    }
     cmd.raw_arg(format!("/k \"title {title} & {line}\"")).creation_flags(0x0000_0010).spawn().map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
-pub fn terminal_env(_title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
+pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
     let args = with_env(args, set, unset);
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
+    if let Some((term, custom)) = chosen_terminal() {
+        let name = terminal_name(&term);
+        let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
+        if name.starts_with("iterm") && custom.is_empty() {
+            // iTerm2 команду в аргументах не берёт, а файл .command выполняет
+            let file = std::env::temp_dir().join(format!("trc-term-{:016x}.command", crate::ssh::fnv1a(run.as_bytes())));
+            std::fs::write(&file, format!("#!/bin/sh\n{run}\n"))?;
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))?;
+            return Command::new("open").arg("-a").arg(&term).arg(&file).spawn().map(|_| ());
+        }
+        if name != "terminal" {
+            let command = vec!["sh".to_string(), "-c".into(), run];
+            let a = terminal_line(&term, &custom, title, &command);
+            // программа .app запускается через open, её аргументы - после --args
+            return if term.trim_end_matches('/').ends_with(".app") {
+                Command::new("open").arg("-na").arg(&term).arg("--args").args(&a).spawn().map(|_| ())
+            } else {
+                Command::new(&term).args(&a).spawn().map(|_| ())
+            };
+        }
+    }
     let script = "on run argv\ntell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run";
     Command::new("osascript").args(["-e", script, &quoted]).spawn().map(|_| ())
 }
@@ -180,6 +278,10 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
     // после команды - обычная оболочка, чтобы окно не закрылось вместе с ошибкой
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
     let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
+    if let Some((term, custom)) = chosen_terminal() {
+        let command = vec!["sh".to_string(), "-c".into(), run];
+        return Command::new(&term).args(terminal_line(&term, &custom, title, &command)).spawn().map(|_| ());
+    }
     let tries: [(&str, Vec<&str>); 6] = [
         ("x-terminal-emulator", vec!["-e", "sh", "-c", &run]),
         ("gnome-terminal", vec!["--title", title, "--", "sh", "-c", &run]),

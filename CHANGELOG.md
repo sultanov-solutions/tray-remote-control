@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The machine menu offers *📋 IP: address* to copy the address the connection came to: the machine's own address, and with `jump` the one the intermediate machine reaches it by.
+- `terminal`: SSH terminals, menu commands and pod consoles open in your terminal program instead of the system one: Windows Terminal, WezTerm, Alacritty, kitty, iTerm2 and others are known by name; `terminal_args` gives the arguments of any other one (`{command}`, `{title}`). In the settings window: *General ▸ Terminal*.
+
 ## [0.10.1] - 2026-12-14
 
 Docker containers of this computer are back on macOS.

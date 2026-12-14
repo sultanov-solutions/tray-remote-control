@@ -49,10 +49,14 @@ pub fn favicon_file(machine: &str, tunnel: &str) -> PathBuf {
     config_path().with_file_name("favicons").join(format!("{machine}-{tunnel}.rgba"))
 }
 
+/// FNV-1a для имён файлов: не зависит от версии Rust, как `DefaultHasher`.
+pub fn fnv1a(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+}
+
 /// Значок программы из «Быстрых ссылок»: имя - по пути источника, рядом со значками сайтов.
 pub fn app_icon_file(src: &str) -> PathBuf {
-    // FNV-1a: имя файла не должно зависеть от версии Rust, как у DefaultHasher
-    let h = src.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let h = fnv1a(src.as_bytes());
     config_path().with_file_name("favicons").join(format!("app-{h:016x}.rgba"))
 }
 
