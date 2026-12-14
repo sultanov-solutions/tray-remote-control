@@ -369,6 +369,21 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
         let command = vec!["cmd.exe".to_string(), "/k".into(), file.to_string_lossy().into_owned()];
         let args = terminal_line(&t, title, &command);
         let mut c = Command::new(&term);
+        if name.starts_with("wezterm") {
+            // wezterm.exe лишь передаёт запуск wezterm-gui.exe рядом с собой (и даёт мелькнуть консоли)
+            let gui = Path::new(&term).with_file_name("wezterm-gui.exe");
+            if gui.is_file() {
+                c = Command::new(gui);
+            }
+            // уже открытый WezTerm ищется по имени сокета без пути - от текущей папки; без этого
+            // каждый запуск - новый экземпляр. shortcut: папка - как у WezTerm без своей runtime-папки,
+            // проверено только по исходникам; если вкладки всё ещё не собираются - смотреть WEZTERM_LOG
+            let home = std::env::var("USERPROFILE").unwrap_or_default();
+            let dir = Path::new(&home).join(".local").join("share").join("wezterm");
+            if dir.is_dir() {
+                c.current_dir(dir);
+            }
+        }
         if matches!(name.as_str(), "wt" | "windowsterminal") {
             // «;» у Windows Terminal разделяет команды
             c.args(args.iter().map(|a| a.replace(';', "\\;")));
