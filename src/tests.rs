@@ -1506,8 +1506,10 @@ fn chosen_terminal_arguments() {
     assert_eq!(line("ConEmu64.exe", &[], "off")[..3], v(&["-NoSingle", "-Title", "trc-dev htop"])[..]);
     assert_eq!(line("ConEmu64.exe", &["-NoSingle"], "machine")[..1], v(&["-Title"])[..], "свой -NoSingle выбрасывает наш -Single");
     assert_eq!(line("Cmder.exe", &[], "one")[..4], v(&["/SINGLE", "--", "-Title", "trc-dev htop"])[..]);
-    assert_eq!(line("MobaXterm.exe", &[], "one"), v(&["-newtab", "'sh' '-c' 'ssh x; exec sh'"]), "одной строкой");
-    assert_eq!(line("/usr/bin/tilix", &[], "one"), v(&["-t", "trc-dev htop", "-e", "'sh' '-c' 'ssh x; exec sh'"]));
+    // одной строкой: кавычки той системы, где идут тесты
+    let one = if cfg!(windows) { "sh -c \"ssh x; exec sh\"" } else { "'sh' '-c' 'ssh x; exec sh'" };
+    assert_eq!(line("MobaXterm.exe", &[], "one"), v(&["-newtab", one]), "одной строкой");
+    assert_eq!(line("/usr/bin/tilix", &[], "one"), v(&["-t", "trc-dev htop", "-e", one]));
     assert_eq!(line("/usr/bin/gnome-terminal", &["--window"], "machine")[..1], v(&["-t"])[..], "свой --window выбрасывает наш --tab");
     assert_eq!(line("/usr/bin/alacritty", &["--title=Prod"], "machine"), v(&["--title=Prod", "-e", "sh", "-c", "ssh x; exec sh"]), "синоним -T/--title и форма с =");
     assert_eq!(line("/opt/odd-term", &[], "machine"), v(&["-e", "sh", "-c", "ssh x; exec sh"]), "незнакомый - как xterm");
