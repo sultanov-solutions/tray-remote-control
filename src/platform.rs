@@ -138,17 +138,38 @@ fn chosen_terminal() -> Option<(String, Vec<String>)> {
     (!t.0.is_empty()).then_some(t)
 }
 
+/// Файл с командой для чужого терминала - в папке программы (не в общей temp): имя по содержимому,
+/// старые файлы (старше суток) убираются при каждой записи.
+#[cfg(any(windows, target_os = "macos"))]
+fn term_file(ext: &str, body: &str) -> std::io::Result<PathBuf> {
+    let dir = crate::ssh::config_path().with_file_name("term");
+    std::fs::create_dir_all(&dir)?;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let day = std::time::Duration::from_secs(86_400);
+        for e in rd.flatten() {
+            if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let file = dir.join(format!("trc-term-{:016x}.{ext}", crate::ssh::fnv1a(body.as_bytes())));
+    let _ = std::fs::remove_file(&file);
+    std::fs::write(&file, body)?;
+    Ok(file)
+}
+
 /// Аргументы известных терминалов по имени программы (без пути и расширения, строчными):
 /// `{command}` - место команды, `{title}` - заголовок окна. Незнакомый терминал - `-e`, как у xterm.
 pub fn terminal_preset(name: &str) -> &'static [&'static str] {
     match name {
         // Windows Terminal: вкладка в последнем окне (или новое окно)
-        "wt" => &["-w", "0", "new-tab", "--title", "{title}", "{command}"],
+        // -d .: вкладка в уже открытом окне иначе начнёт не в папке с файлом команды
+        "wt" | "windowsterminal" => &["-w", "0", "new-tab", "-d", ".", "--title", "{title}", "{command}"],
         "wezterm" | "wezterm-gui" => &["start", "--", "{command}"],
         "kitty" | "foot" => &["--title", "{title}", "{command}"],
         "alacritty" => &["--title", "{title}", "-e", "{command}"],
         "gnome-terminal" => &["--title", "{title}", "--", "{command}"],
-        "xfce4-terminal" => &["--title", "{title}", "-x", "{command}"],
+        "xfce4-terminal" | "mate-terminal" => &["--title", "{title}", "-x", "{command}"],
         "terminator" => &["-T", "{title}", "-x", "{command}"],
         "xterm" | "uxterm" => &["-T", "{title}", "-e", "{command}"],
         _ => &["-e", "{command}"],
@@ -226,12 +247,16 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
             bat += &format!("@set \"{k}={v}\"\r\n");
         }
         bat += &format!("@{line}\r\n");
-        let file = std::env::temp_dir().join(format!("trc-term-{:016x}.cmd", crate::ssh::fnv1a(bat.as_bytes())));
-        std::fs::write(&file, &bat)?;
-        let command = vec!["cmd.exe".to_string(), "/k".into(), file.to_string_lossy().into_owned()];
+        let file = term_file("cmd", &bat)?;
+        // файл - по имени из своей папки: в пути пользователя бывают & ^ ( ), которые cmd разберёт
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let command = vec!["cmd.exe".to_string(), "/k".into(), name];
         let args = terminal_line(&term, &custom, title, &command);
         let mut c = Command::new(&term);
-        if terminal_name(&term) == "wt" {
+        if let Some(dir) = file.parent() {
+            c.current_dir(dir);
+        }
+        if matches!(terminal_name(&term).as_str(), "wt" | "windowsterminal") {
             // «;» у Windows Terminal разделяет команды
             c.args(args.iter().map(|a| a.replace(';', "\\;")));
         } else {
@@ -251,8 +276,7 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
         let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
         if name.starts_with("iterm") && custom.is_empty() {
             // iTerm2 команду в аргументах не берёт, а файл .command выполняет
-            let file = std::env::temp_dir().join(format!("trc-term-{:016x}.command", crate::ssh::fnv1a(run.as_bytes())));
-            std::fs::write(&file, format!("#!/bin/sh\n{run}\n"))?;
+            let file = term_file("command", &format!("#!/bin/sh\n{run}\n"))?;
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))?;
             return Command::new("open").arg("-a").arg(&term).arg(&file).spawn().map(|_| ());
