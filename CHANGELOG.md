@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
+Terminals open in the program you choose, with a window and tabs per machine; production machines ask before risky actions; the connection IP is one click away.
+
 ### Added
 
 - The machine menu offers *📋 IP: address* to copy the address the connection came to: the machine's own address, and with `jump` the one the intermediate machine reaches it by.
@@ -274,6 +278,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.11.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.11.0
 [0.10.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.9.0
