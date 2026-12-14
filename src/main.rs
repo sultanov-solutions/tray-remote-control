@@ -1774,6 +1774,7 @@ fn selftest(cfg_file: &str, answer_file: &str) -> i32 {
 }
 
 fn main() {
+    platform::extend_path();
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 4 && args[1] == "--selftest" {
         std::process::exit(selftest(&args[2], &args[3]));

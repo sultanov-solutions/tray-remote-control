@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- macOS: containers of this computer showed nowhere when the tray was started from Finder or at login:
+  such programs get a short PATH without `/usr/local/bin`, so `docker` from Docker Desktop was not
+  found. `/usr/local/bin`, `/opt/homebrew/bin` and `~/.docker/bin` are now added to the end of PATH.
+
 ## [0.10.0] - 2026-12-13
 
 Quick links start programs of this computer with their icons, in one order with the sites and in groups; each proxy keeps its port and its address is one click away.

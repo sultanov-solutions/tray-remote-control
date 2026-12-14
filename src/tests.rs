@@ -1514,3 +1514,16 @@ fn program_icons_from_pictures() {
     assert!(run(&bad).is_empty());
     assert!(run(&dir.join("missing.png")).is_empty());
 }
+
+#[test]
+fn macos_path_gets_docker_and_homebrew() {
+    use crate::platform::path_with_extra;
+    // короткий PATH из Finder: папки дописываются в конец, порядок своих не меняется
+    assert_eq!(path_with_extra("/usr/bin:/bin:/usr/sbin:/sbin", "/Users/me"),
+        "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:/Users/me/.docker/bin");
+    // уже есть - не повторяются и остаются на своём месте
+    assert_eq!(path_with_extra("/opt/homebrew/bin:/usr/bin", "/Users/me"),
+        "/opt/homebrew/bin:/usr/bin:/usr/local/bin:/Users/me/.docker/bin");
+    // пустой PATH и неизвестный HOME: без пустых элементов и без «/.docker/bin»
+    assert_eq!(path_with_extra("", ""), "/usr/local/bin:/opt/homebrew/bin");
+}
