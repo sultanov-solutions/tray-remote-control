@@ -1486,19 +1486,35 @@ fn prod_machine_is_marked_in_the_menu() {
 
 #[test]
 fn chosen_terminal_arguments() {
-    use crate::platform::{terminal_line, terminal_name};
+    use crate::platform::{terminal_line, terminal_name, Term};
     assert_eq!(terminal_name("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe"), "wt");
     assert_eq!(terminal_name("/Applications/WezTerm.app/"), "wezterm");
     assert_eq!(terminal_name("/usr/bin/gnome-terminal"), "gnome-terminal");
     let cmd: Vec<String> = vec!["sh".into(), "-c".into(), "ssh x; exec sh".into()];
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(terminal_line("/usr/bin/alacritty", &[], "trc-dev", &cmd), v(&["--title", "trc-dev", "-e", "sh", "-c", "ssh x; exec sh"]));
-    assert_eq!(terminal_line("C:/x/wt.exe", &[], "trc-dev", &cmd)[..5], v(&["-w", "0", "new-tab", "--title", "trc-dev"])[..]);
-    assert_eq!(terminal_line("D:/Portable/ConEmu/ConEmu64.exe", &[], "t", &cmd)[..4], v(&["-Title", "t", "-run", "sh"])[..]);
-    assert_eq!(terminal_line("wt", &[], "t", &cmd), terminal_line("C:/x/WindowsTerminal.exe", &[], "t", &cmd), "wt без пути и полное имя - одно и то же");
-    assert_eq!(terminal_line("/opt/odd-term", &[], "t", &cmd), v(&["-e", "sh", "-c", "ssh x; exec sh"]), "незнакомый - как xterm");
-    let custom = v(&["--name={title}", "run", "{command}"]);
-    assert_eq!(terminal_line("/usr/bin/kitty", &custom, "trc-dev", &cmd), v(&["--name=trc-dev", "run", "sh", "-c", "ssh x; exec sh"]), "свои аргументы важнее известных");
+    let t = |path: &str, args: &[&str], tabs: &str| Term { path: path.into(), args: v(args), tabs: tabs.into() };
+    let line = |path: &str, args: &[&str], tabs: &str| terminal_line(&t(path, args, tabs), "trc-dev htop", &cmd);
+    // Windows Terminal: окно машины по имени, одно окно, новое окно
+    assert_eq!(line("C:/x/wt.exe", &[], "machine")[..5], v(&["-w", "trc-dev", "new-tab", "--title", "trc-dev htop"])[..]);
+    assert_eq!(line("wt", &[], "one")[..2], v(&["-w", "0"])[..]);
+    assert_eq!(line("C:/x/WindowsTerminal.exe", &[], "off")[..2], v(&["-w", "new"])[..]);
+    // ключ пользователя заменяет наш; общий ключ wt встаёт до new-tab, ключ вкладки - после
+    assert_eq!(line("wt", &["-w", "new", "--profile", "Ubuntu"], "machine"), v(&["-w", "new", "new-tab", "--title", "trc-dev htop", "--profile", "Ubuntu", "sh", "-c", "ssh x; exec sh"]));
+    // WezTerm: экземпляр на машину; без вкладок - новое окно
+    assert_eq!(line("D:/WezTerm/wezterm.exe", &[], "machine"), v(&["start", "--new-tab", "--class", "trc-dev", "--", "sh", "-c", "ssh x; exec sh"]));
+    assert_eq!(line("wezterm", &[], "off"), v(&["start", "--", "sh", "-c", "ssh x; exec sh"]));
+    assert_eq!(line("ConEmu64.exe", &[], "off")[..3], v(&["-NoSingle", "-Title", "trc-dev htop"])[..]);
+    assert_eq!(line("ConEmu64.exe", &["-NoSingle"], "machine")[..1], v(&["-Title"])[..], "свой -NoSingle выбрасывает наш -Single");
+    assert_eq!(line("Cmder.exe", &[], "one")[..4], v(&["/SINGLE", "--", "-Title", "trc-dev htop"])[..]);
+    assert_eq!(line("MobaXterm.exe", &[], "one"), v(&["-newtab", "'sh' '-c' 'ssh x; exec sh'"]), "одной строкой");
+    assert_eq!(line("/usr/bin/tilix", &[], "one"), v(&["-t", "trc-dev htop", "-e", "'sh' '-c' 'ssh x; exec sh'"]));
+    assert_eq!(line("/usr/bin/gnome-terminal", &["--window"], "machine")[..1], v(&["-t"])[..], "свой --window выбрасывает наш --tab");
+    assert_eq!(line("/usr/bin/alacritty", &["--title=Prod"], "machine"), v(&["--title=Prod", "-e", "sh", "-c", "ssh x; exec sh"]), "синоним -T/--title и форма с =");
+    assert_eq!(line("/opt/odd-term", &[], "machine"), v(&["-e", "sh", "-c", "ssh x; exec sh"]), "незнакомый - как xterm");
+    // {command} в своих аргументах - свой набор целиком, как раньше
+    assert_eq!(line("/usr/bin/kitty", &["--name={title}", "run", "{command}"], "machine"), v(&["--name=trc-dev htop", "run", "sh", "-c", "ssh x; exec sh"]));
+    // окно кластера отличается от окна машины с тем же именем
+    assert_eq!(terminal_line(&t("wt", &[], "machine"), "dev web-1", &cmd)[1], "trc-k-dev");
 }
 
 #[test]

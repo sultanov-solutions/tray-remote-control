@@ -289,7 +289,7 @@ impl App {
             return;
         }
         self.gen += 1;
-        platform::set_terminal(&fresh.terminal, &fresh.terminal_args);
+        platform::set_terminal(&fresh.terminal, &fresh.terminal_args, &fresh.terminal_tabs);
         let old = std::mem::replace(&mut self.cfg, fresh);
         let mut kept: Vec<Option<usize>> = self.cfg.machines.iter().map(|m| old.machines.iter().position(|o| o == m)).collect();
         // машина, в которую входят «через» изменившуюся машину, тоже считается изменившейся

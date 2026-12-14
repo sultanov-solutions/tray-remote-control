@@ -50,8 +50,9 @@ a new host key is accepted on first contact, a changed one is an error.
 | `language` | `"auto"`, `"en"`, `"ru"` | Interface language. |
 | `browser` | full path | Browser for SOCKS tunnels; default: first of Chrome, Edge, Brave, Firefox. |
 | `editor` | full path | Program (no arguments) that opens the settings file and files from the file window; a missing file gives a warning. Empty: Notepad (Windows), TextEdit (macOS), `xdg-open` (Linux). On macOS an `.app` path works. |
-| `terminal` | full path | Terminal program for SSH terminals, menu commands and pod consoles (`wt.exe`, an `.app` on macOS, a binary on Linux); a missing file gives a warning. Empty: the system terminal. Known by name (wt, conemu, wezterm, alacritty, kitty, foot, iTerm, gnome-terminal, xfce4-terminal, terminator, xterm); others get `-e <command>`. Not SSH clients (PuTTY, KiTTY). |
-| `terminal_args` | list of strings | Only for an unknown terminal: arguments with exactly one `"{command}"` and optionally `{title}`; no `"` or `%`. |
+| `terminal` | full path | Terminal program for SSH terminals, menu commands and pod consoles (`wt.exe`, an `.app` on macOS, a binary on Linux); a missing file gives a warning, a bare name is looked up in PATH. Empty: the system terminal. Known by name: wt, conemu, cmder, mobaxterm, wezterm, alacritty, kitty, foot, ghostty, iTerm, gnome-terminal, ptyxis, kgx, konsole, xfce4-terminal, mate-terminal, terminator, tilix, lxterminal, qterminal, rio, xterm; others get `-e <command>`. Not SSH clients (PuTTY, KiTTY). |
+| `terminal_tabs` | `machine` / `one` / `off` | A window per machine with tabs (default), all in one window, or a window each - where the terminal supports it. |
+| `terminal_args` | list of strings | Extra arguments added to the known ones; a user key replaces ours with the same key. With `"{command}"` or `"{command_line}"` - the whole set (unknown terminal), `{title}` - window title. No `"` or `%`. |
 | `keys` | `{ "name": "path" }` | Named private keys; names are letters/digits/`._-`; the file should exist. |
 | `local` | `false` | Hides "This computer" completely (also its own entry, with its MCP access). |
 | `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |

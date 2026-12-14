@@ -126,16 +126,23 @@ pub fn terminal(title: &str, args: &[String]) -> std::io::Result<()> {
     terminal_env(title, args, &[], &[])
 }
 
-/// Терминал из настроек (`terminal`, `terminal_args`); пустая программа - терминал системы.
-static TERMINAL: std::sync::Mutex<(String, Vec<String>)> = std::sync::Mutex::new((String::new(), Vec::new()));
-
-pub fn set_terminal(path: &str, args: &[String]) {
-    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = (path.to_string(), args.to_vec());
+/// Терминал из настроек (`terminal`, `terminal_args`, `terminal_tabs`); пустая программа - терминал системы.
+#[derive(Clone, Default)]
+pub struct Term {
+    pub path: String,
+    pub args: Vec<String>,
+    /// `machine` - окно на машину, `one` - всё в одном окне, `off` - каждое в своём.
+    pub tabs: String,
 }
 
-fn chosen_terminal() -> Option<(String, Vec<String>)> {
-    let t = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    (!t.0.is_empty()).then_some(t)
+static TERMINAL: std::sync::Mutex<Option<Term>> = std::sync::Mutex::new(None);
+
+pub fn set_terminal(path: &str, args: &[String], tabs: &str) {
+    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Term { path: path.into(), args: args.to_vec(), tabs: tabs.into() });
+}
+
+fn chosen_terminal() -> Option<Term> {
+    TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|t| !t.path.is_empty())
 }
 
 /// Файл с командой для чужого терминала - в папке программы (не в общей temp): имя по содержимому,
@@ -158,23 +165,86 @@ fn term_file(ext: &str, body: &str) -> std::io::Result<PathBuf> {
     Ok(file)
 }
 
-/// Аргументы известных терминалов по имени программы (без пути и расширения, строчными):
-/// `{command}` - место команды, `{title}` - заголовок окна. Незнакомый терминал - `-e`, как у xterm.
-pub fn terminal_preset(name: &str) -> &'static [&'static str] {
-    match name {
-        // Windows Terminal: вкладка в последнем окне (или новое окно)
-        "wt" | "windowsterminal" => &["-w", "0", "new-tab", "--title", "{title}", "{command}"],
+/// Известные аргументы терминала по имени программы (без пути и расширения, строчными), группами:
+/// ключ (синонимы через `|`, пишется первый) и его значения. Ключ из `terminal_args` выбрасывает нашу
+/// группу с тем же ключом. Метки: `{command}` - команда аргументами, `{command_line}` - одной строкой,
+/// `{user}` - место аргументов пользователя, `{global}` - его общих ключей Windows Terminal (до
+/// подкоманды), `{title}` - заголовок. `key` - имя окна машины (режим `machine`).
+pub fn terminal_preset(name: &str, tabs: &str, key: &str) -> Vec<Vec<String>> {
+    let off = tabs == "off";
+    let tab_or = |tab: &str, win: &str| if off { format!("{win}|{tab}") } else { format!("{tab}|{win}") };
+    let g: Vec<Vec<String>> = match name {
+        // окно с именем Windows Terminal создаёт сам, если его ещё нет
+        "wt" | "windowsterminal" => {
+            let w = match tabs {
+                "off" => "new".to_string(),
+                "one" => "0".to_string(),
+                _ => key.to_string(),
+            };
+            vec![v(&["{global}"]), vec!["-w|--window".into(), w], v(&["new-tab"]), v(&["--title", "{title}"]), v(&["{user}"]), v(&["{command}"])]
+        }
+        // заголовка WezTerm не берёт; окно машины - отдельный экземпляр со своим --class
+        "wezterm" | "wezterm-gui" => {
+            let mut a = vec![v(&["start"])];
+            if !off {
+                a.push(v(&["--new-tab"]));
+            }
+            if tabs == "machine" {
+                a.push(vec!["--class".into(), key.into()]);
+            }
+            a.extend([v(&["{user}"]), v(&["--"]), v(&["{command}"])]);
+            a
+        }
         // ConEmu: всё после -run - команда
-        "conemu" | "conemu64" => &["-Title", "{title}", "-run", "{command}"],
-        "wezterm" | "wezterm-gui" => &["start", "--", "{command}"],
-        "kitty" | "foot" => &["--title", "{title}", "{command}"],
-        "alacritty" => &["--title", "{title}", "-e", "{command}"],
-        "gnome-terminal" => &["--title", "{title}", "--", "{command}"],
-        "xfce4-terminal" | "mate-terminal" => &["--title", "{title}", "-x", "{command}"],
-        "terminator" => &["-T", "{title}", "-x", "{command}"],
-        "xterm" | "uxterm" => &["-T", "{title}", "-e", "{command}"],
-        _ => &["-e", "{command}"],
-    }
+        "conemu" | "conemu64" => vec![v(&[if off { "-NoSingle|-Single" } else { "-Single|-NoSingle" }]), v(&["-Title", "{title}"]), v(&["{user}"]), v(&["-run"]), v(&["{command}"])],
+        // Cmder передаёт ConEmu всё после --
+        "cmder" => {
+            let mut a = if off { vec![] } else { vec![v(&["/SINGLE"])] };
+            a.extend([v(&["--"]), v(&["-Title", "{title}"]), v(&[if off { "-NoSingle" } else { "-Single" }]), v(&["{user}"]), v(&["-run"]), v(&["{command}"])]);
+            a
+        }
+        // вкладка в уже открытом MobaXterm (или он запустится); команда - одной строкой
+        "mobaxterm" | "mobaxterm_personal" => vec![v(&["{user}"]), v(&["-newtab"]), v(&["{command_line}"])],
+        "kitty" | "foot" => vec![v(&["-T|--title", "{title}"]), v(&["{user}"]), v(&["{command}"])],
+        "alacritty" => vec![v(&["-T|--title", "{title}"]), v(&["{user}"]), v(&["-e"]), v(&["{command}"])],
+        // Ghostty берёт ключи только в виде --ключ=значение
+        "ghostty" => vec![v(&["--title={title}"]), v(&["{user}"]), v(&["-e"]), v(&["{command}"])],
+        "gnome-terminal" => vec![v(&[&tab_or("--tab", "--window")]), v(&["-t|--title", "{title}"]), v(&["{user}"]), v(&["--"]), v(&["{command}"])],
+        "ptyxis" => vec![v(&[&tab_or("--tab", "--new-window")]), v(&["--title={title}"]), v(&["{user}"]), v(&["--"]), v(&["{command}"])],
+        "xfce4-terminal" | "mate-terminal" => vec![v(&[&tab_or("--tab", "--window")]), v(&["-T|--title", "{title}"]), v(&["{user}"]), v(&["-x"]), v(&["{command}"])],
+        "konsole" => {
+            let mut a = if off { vec![] } else { vec![v(&["--new-tab"])] };
+            a.extend([v(&["{user}"]), v(&["-e"]), v(&["{command}"])]);
+            a
+        }
+        "terminator" => {
+            let mut a = vec![v(&["-T|--title", "{title}"])];
+            if !off {
+                a.push(v(&["--new-tab"]));
+            }
+            a.extend([v(&["{user}"]), v(&["-x"]), v(&["{command}"])]);
+            a
+        }
+        // у этих -e берёт команду одной строкой
+        "tilix" | "lxterminal" => vec![v(&["-t|--title", "{title}"]), v(&["{user}"]), v(&["-e"]), v(&["{command_line}"])],
+        "qterminal" | "kgx" => vec![v(&["{user}"]), v(&["-e"]), v(&["{command_line}"])],
+        "rio" => vec![v(&["--title-placeholder", "{title}"]), v(&["{user}"]), v(&["-e"]), v(&["{command}"])],
+        "xterm" | "uxterm" => vec![v(&["-T", "{title}"]), v(&["{user}"]), v(&["-e"]), v(&["{command}"])],
+        _ => vec![v(&["{user}"]), v(&["-e"]), v(&["{command}"])],
+    };
+    g
+}
+
+fn v(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// Общие ключи Windows Terminal: они стоят до подкоманды `new-tab`.
+const WT_GLOBAL: &[&str] = &["-w", "--window", "-M", "--maximized", "-F", "--fullscreen", "-f", "--focus", "--pos", "--size"];
+
+/// Имя ключа аргумента: `--title=x` → `--title`; не ключ (значение, `--`) - `None`.
+fn arg_key(a: &str) -> Option<&str> {
+    (a.starts_with('-') && a != "--").then(|| a.split('=').next().unwrap_or(a))
 }
 
 /// Имя программы для `terminal_preset`: `C:/x/wt.exe` → `wt`, `/Applications/WezTerm.app` → `wezterm`.
@@ -185,16 +255,55 @@ pub fn terminal_name(path: &str) -> String {
     stem.to_ascii_lowercase()
 }
 
-/// Аргументы терминала: шаблон (свой или известный), `{command}` раскрывается в команду, `{title}` - в заголовок.
-pub fn terminal_line(path: &str, custom: &[String], title: &str, command: &[String]) -> Vec<String> {
-    let preset: Vec<String> = terminal_preset(&terminal_name(path)).iter().map(|s| s.to_string()).collect();
-    let tpl = if custom.is_empty() { &preset } else { custom };
-    let mut out = Vec::new();
-    for a in tpl {
-        if a == "{command}" {
-            out.extend(command.iter().cloned());
+/// Команда одной строкой для терминалов, которые берут её так (`-e "…"`).
+fn command_line(command: &[String]) -> String {
+    let q = |a: &String| {
+        if cfg!(windows) {
+            if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }
         } else {
-            out.push(a.replace("{title}", title));
+            format!("'{}'", a.replace('\'', "'\\''"))
+        }
+    };
+    command.iter().map(q).collect::<Vec<_>>().join(" ")
+}
+
+/// Аргументы терминала. `{command}` или `{command_line}` в своих аргументах - свой набор целиком;
+/// иначе свои аргументы дополняют известные, а их ключи заменяют наши с тем же ключом.
+pub fn terminal_line(t: &Term, title: &str, command: &[String]) -> Vec<String> {
+    let name = terminal_name(&t.path);
+    // окно машины: имя по первому слову заголовка (trc-машина или кластер)
+    let first = title.split(' ').next().unwrap_or(title);
+    let key = if first.starts_with("trc-") { first.to_string() } else { format!("trc-k-{first}") };
+    let full = t.args.iter().any(|a| a == "{command}" || a == "{command_line}");
+    let groups: Vec<Vec<String>> = if full { t.args.iter().map(|a| vec![a.clone()]).collect() } else { terminal_preset(&name, &t.tabs, &key) };
+    // свои аргументы: ключ со значениями до следующего ключа
+    let mut chunks: Vec<Vec<String>> = Vec::new();
+    if !full {
+        for a in &t.args {
+            match chunks.last_mut() {
+                Some(c) if arg_key(a).is_none() => c.push(a.clone()),
+                _ => chunks.push(vec![a.clone()]),
+            }
+        }
+    }
+    let user_keys: Vec<&str> = chunks.iter().filter_map(|c| arg_key(&c[0])).collect();
+    let has_global = groups.iter().any(|g| g[0] == "{global}");
+    let is_global = |c: &Vec<String>| has_global && arg_key(&c[0]).is_some_and(|k| WT_GLOBAL.contains(&k));
+    let mut out = Vec::new();
+    for g in &groups {
+        match g[0].as_str() {
+            "{command}" => out.extend(command.iter().cloned()),
+            "{command_line}" => out.push(command_line(command)),
+            "{user}" => out.extend(chunks.iter().filter(|c| !is_global(c)).flatten().cloned()),
+            "{global}" => out.extend(chunks.iter().filter(|c| is_global(c)).flatten().cloned()),
+            first => {
+                let aliases: Vec<&str> = first.split('|').collect();
+                if aliases.iter().filter_map(|a| arg_key(a)).any(|k| user_keys.contains(&k)) {
+                    continue;
+                }
+                out.push(aliases[0].replace("{title}", title));
+                out.extend(g[1..].iter().map(|x| x.replace("{title}", title)));
+            }
         }
     }
     out
@@ -237,7 +346,8 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
     for (k, v) in set {
         cmd.env(k, v);
     }
-    if let Some((term, custom)) = chosen_terminal() {
+    if let Some(t) = chosen_terminal() {
+        let term = t.path.clone();
         // в чужой терминал команда идёт файлом .cmd: его аргументы терминал разбирает по-своему, а
         // вкладка Windows Terminal берёт окружение своего окна, а не наше
         let mut bat = format!("@title {title}\r\n");
@@ -257,7 +367,7 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
         // полный путь: терминалы (WezTerm, ConEmu) открывают окно в своей папке, а не в нашей.
         // shortcut: путь с & ^ ( ) в имени пользователя cmd разберёт неверно; если встретится - короткие имена 8.3
         let command = vec!["cmd.exe".to_string(), "/k".into(), file.to_string_lossy().into_owned()];
-        let args = terminal_line(&term, &custom, title, &command);
+        let args = terminal_line(&t, title, &command);
         let mut c = Command::new(&term);
         if matches!(name.as_str(), "wt" | "windowsterminal") {
             // «;» у Windows Terminal разделяет команды
@@ -274,19 +384,21 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
 pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
     let args = with_env(args, set, unset);
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
-    if let Some((term, custom)) = chosen_terminal() {
+    if let Some(t) = chosen_terminal() {
+        let term = t.path.clone();
         let name = terminal_name(&term);
         let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
-        if name.starts_with("iterm") && custom.is_empty() {
-            // iTerm2 команду в аргументах не берёт, а файл .command выполняет
+        if name.starts_with("iterm") && t.args.is_empty() {
+            // iTerm2: AppleScript; команда - файлом, набранным в оболочке новой вкладки
             let file = term_file("command", &format!("#!/bin/sh\n{run}\n"))?;
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))?;
-            return Command::new("open").arg("-a").arg(&term).arg(&file).spawn().map(|_| ());
+            let line = format!("exec /bin/sh '{}'", file.display().to_string().replace('\'', "'\\''"));
+            let key = title.split(' ').next().unwrap_or(title).to_string();
+            iterm(key, line, t.tabs.clone());
+            return Ok(());
         }
         if name != "terminal" {
             let command = vec!["sh".to_string(), "-c".into(), run];
-            let a = terminal_line(&term, &custom, title, &command);
+            let a = terminal_line(&t, title, &command);
             // программа .app запускается через open, её аргументы - после --args
             return if term.trim_end_matches('/').ends_with(".app") {
                 Command::new("open").arg("-na").arg(&term).arg("--args").args(&a).spawn().map(|_| ())
@@ -299,15 +411,61 @@ pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset:
     Command::new("osascript").args(["-e", script, &quoted]).spawn().map(|_| ())
 }
 
+/// Окна iTerm2 машин, которые открыла эта программа: имя окна (машина) → id окна.
+#[cfg(target_os = "macos")]
+static ITERM_WINDOWS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Вкладка iTerm2 с командой `line`: в окне машины (`machine`), в текущем окне (`one`) или в новом
+/// окне (`off`). Ответ (id окна) ждём в своей нити, чтобы меню не замирало.
+#[cfg(target_os = "macos")]
+fn iterm(key: String, line: String, tabs: String) {
+    const SCRIPT: &str = r#"on run argv
+set wid to item 1 of argv
+set cmdline to item 2 of argv
+set mode to item 3 of argv
+tell application "iTerm2"
+activate
+set w to missing value
+if mode is "one" and (count of windows) > 0 then set w to current window
+if mode is "machine" and wid is not "" then
+repeat with x in windows
+if (id of x as text) is wid then set w to x
+end repeat
+end if
+if w is missing value then
+set w to (create window with default profile)
+set s to current session of w
+else
+tell w to set t to (create tab with default profile)
+set s to current session of t
+end if
+tell s to write text cmdline
+return id of w as text
+end tell
+end run"#;
+    std::thread::spawn(move || {
+        let known = ITERM_WINDOWS.lock().ok().and_then(|g| g.iter().find(|(k, _)| *k == key).map(|(_, id)| id.clone())).unwrap_or_default();
+        let Ok(out) = Command::new("osascript").args(["-e", SCRIPT, &known, &line, &tabs]).output() else { return };
+        let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !id.is_empty() {
+            if let Ok(mut g) = ITERM_WINDOWS.lock() {
+                g.retain(|(k, _)| *k != key);
+                g.push((key, id));
+            }
+        }
+        // shortcut: отказ iTerm2 (нет разрешения на управление) молча теряется; при жалобах - уведомлением
+    });
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn terminal_env(title: &str, args: &[String], set: &[(&str, String)], unset: &[&str]) -> std::io::Result<()> {
     let args = with_env(args, set, unset);
     // после команды - обычная оболочка, чтобы окно не закрылось вместе с ошибкой
     let quoted: String = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
     let run = format!("{quoted}; echo; exec \"${{SHELL:-sh}}\"");
-    if let Some((term, custom)) = chosen_terminal() {
+    if let Some(t) = chosen_terminal() {
         let command = vec!["sh".to_string(), "-c".into(), run];
-        return Command::new(&term).args(terminal_line(&term, &custom, title, &command)).spawn().map(|_| ());
+        return Command::new(&t.path).args(terminal_line(&t, title, &command)).spawn().map(|_| ());
     }
     let tries: [(&str, Vec<&str>); 6] = [
         ("x-terminal-emulator", vec!["-e", "sh", "-c", &run]),
