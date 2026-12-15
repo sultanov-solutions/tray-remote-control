@@ -121,6 +121,7 @@
   "menu.no_pods": "Подов нет",
   "menu.no_pods_match_the_cluster": "Под фильтры кластера ни один под не подходит",
   "menu.node_v1": "Узел: {v1}",
+  "menu.notifications": "Уведомления",
   "menu.ns_v2_failing_bad": "{ns} — {v2}, с ошибкой: {bad}",
   "menu.off": "выключен",
   "menu.on": "включён",

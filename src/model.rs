@@ -650,6 +650,8 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
         Item::action("folder".into(), crate::lang::t("menu.open_the_program_folder").into(), true),
         Item::action("edit".into(), crate::lang::t("menu.open_the_settings_file").into(), true),
         Item { id: "autostart".into(), text: crate::lang::t("menu.start_with_the_system").into(), enabled: true, kind: Kind::Check(autostart), dot: None },
+        // состояние знает не модель, а файл-признак: его дописывает App::render
+        Item { id: "notify".into(), text: crate::lang::t("menu.notifications").into(), enabled: true, kind: Kind::Check(true), dot: None },
     ];
     items.push(Item { id: "settings-menu".into(), text: crate::lang::t("menu.settings").into(), enabled: true, kind: Kind::Sub(tools), dot: None });
     items.push(Item::action("quit".into(), crate::lang::t("menu.quit").into(), true));

@@ -121,6 +121,7 @@
   "menu.no_pods": "No pods",
   "menu.no_pods_match_the_cluster": "No pods match the cluster filters",
   "menu.node_v1": "Node: {v1}",
+  "menu.notifications": "Notifications",
   "menu.ns_v2_failing_bad": "{ns} — {v2}, failing: {bad}",
   "menu.off": "off",
   "menu.on": "on",

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- *Settings ▸ Notifications* in the tray menu turns background notifications off (machine lost or back online, tunnel closed, command finished); errors of an action you just clicked still show.
+
 ## [0.12.0] - 2026-12-15
 
 Inside a machine: groups as submenus, your own order, your own pictures for services and commands; the settings list is a tree.

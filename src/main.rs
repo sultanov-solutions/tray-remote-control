@@ -195,7 +195,22 @@ fn ask(m: &Machine, question: &str, danger: bool) -> bool {
     platform::confirm(&format!("{} · {}", config::APP, m.label), question, danger)
 }
 
+/// Файл-признак «уведомления выключены» рядом с остальным состоянием программы.
+fn quiet_file() -> PathBuf {
+    ssh::config_path().with_file_name("quiet")
+}
+
+/// Фоновые уведомления (машина пропала, туннель закрылся, команда выполнилась, есть обновление);
+/// молчат, когда пользователь выключил уведомления.
 fn notify(title: &str, text: &str) {
+    if quiet_file().exists() {
+        return;
+    }
+    alert(title, text);
+}
+
+/// Ответ на клик пользователя (не открылось, не запустилось): показывается всегда, иначе клик выглядит сломанным.
+fn alert(title: &str, text: &str) {
     let mut n = notify_rust::Notification::new();
     n.appname(config::APP).summary(title).body(text);
     #[cfg(windows)]
@@ -262,7 +277,7 @@ impl App {
         if let Ok(state) = std::fs::read_to_string(update::state_file()) {
             let _ = std::fs::remove_file(update::state_file());
             if let Some(why) = state.trim().strip_prefix("error: ") {
-                notify(crate::lang::t("app.the_update_failed"), why);
+                alert(crate::lang::t("app.the_update_failed"), why);
             }
         }
         app
@@ -527,8 +542,12 @@ impl App {
         let on = agents::enabled_for(&self.cfg_file);
         for menu in items.iter_mut().filter(|it| it.id == "settings-menu") {
             if let model::Kind::Sub(sub) = &mut menu.kind {
-                for it in sub.iter_mut().filter(|it| it.id == "mcp") {
-                    it.kind = model::Kind::Check(on);
+                for it in sub.iter_mut() {
+                    match it.id.as_str() {
+                        "mcp" => it.kind = model::Kind::Check(on),
+                        "notify" => it.kind = model::Kind::Check(!quiet_file().exists()),
+                        _ => {}
+                    }
                 }
             }
         }
@@ -670,19 +689,19 @@ impl App {
         match res {
             Ok(Some(r)) => {
                 if manual {
-                    notify(config::APP, &tr!("app.version_version_is_available_update", version = r.version, version2 = r.version));
+                    alert(config::APP, &tr!("app.version_version_is_available_update", version = r.version, version2 = r.version));
                 }
                 self.update = Some(r);
             }
             Ok(None) => {
                 self.update = None;
                 if manual {
-                    notify(config::APP, &tr!("app.you_have_the_latest_version", v1 = update::current_full()));
+                    alert(config::APP, &tr!("app.you_have_the_latest_version", v1 = update::current_full()));
                 }
             }
             Err(e) => {
                 if manual {
-                    notify(crate::lang::t("app.update_check"), &e);
+                    alert(crate::lang::t("app.update_check"), &e);
                 }
             }
         }
@@ -702,7 +721,7 @@ impl App {
         }
         let Some(dir) = update::install_dir() else { return };
         if !update::writable(&dir) {
-            notify(crate::lang::t("app.the_update_did_not_start"), &tr!("app.no_write_access_to_the", v1 = dir.display()));
+            alert(crate::lang::t("app.the_update_did_not_start"), &tr!("app.no_write_access_to_the", v1 = dir.display()));
             return;
         }
         let _ = std::fs::remove_file(update::state_file());
@@ -721,7 +740,7 @@ impl App {
                 self.updating = true;
                 self.render();
             }
-            Err(e) => notify(crate::lang::t("app.the_update_did_not_start"), &e),
+            Err(e) => alert(crate::lang::t("app.the_update_did_not_start"), &e),
         }
     }
 
@@ -733,7 +752,7 @@ impl App {
             if gone {
                 self.updating = false;
                 self.update_child = None;
-                notify(crate::lang::t("app.the_update_failed"), &tr!("app.the_update_process_closed_without", v1 = update::log_file().display()));
+                alert(crate::lang::t("app.the_update_failed"), &tr!("app.the_update_process_closed_without", v1 = update::log_file().display()));
                 self.render();
             }
             return;
@@ -743,7 +762,7 @@ impl App {
             let _ = self.proxy.send_event(UserEvent::Quit);
         } else {
             self.updating = false;
-            notify(crate::lang::t("app.the_update_failed"), state.trim().trim_start_matches("error: "));
+            alert(crate::lang::t("app.the_update_failed"), state.trim().trim_start_matches("error: "));
             self.render();
         }
     }
@@ -827,7 +846,7 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         let id = self.cfg.clusters[k].id.clone();
         if let Err(e) = Command::new(&exe).arg("--pod").arg(&self.cfg_file).args([id.as_str(), ns, pod, container]).spawn() {
-            notify(crate::lang::t("app.could_not_open_the_pod"), &format!("{}: {e}", exe.display()));
+            alert(crate::lang::t("app.could_not_open_the_pod"), &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -995,8 +1014,8 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), format!("sh -c '{loud}'")]
                 };
                 match platform::terminal(&format!("{} sudo", m.alias()), &args) {
-                    Ok(()) => notify(&label, crate::lang::t("app.the_sudo_password_is_needed")),
-                    Err(err) => notify(&label, &tr!("app.could_not_open_a_window", err = err)),
+                    Ok(()) => alert(&label, crate::lang::t("app.the_sudo_password_is_needed")),
+                    Err(err) => alert(&label, &tr!("app.could_not_open_a_window", err = err)),
                 }
             }
         } else if d.out.code == 0 || (dropped && (d.power.is_some() || d.lockout)) {
@@ -1076,7 +1095,7 @@ impl App {
             if let Some((here, _)) = c.dirs.get(n) {
                 if m.local {
                     if let Err(e) = platform::open(here) {
-                        notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
+                        alert(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
                     }
                 } else if poll::remote_path_ok(here) {
                     let here = here.clone();
@@ -1098,7 +1117,7 @@ impl App {
                     vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), "-t".into(), m.alias(), remote]
                 };
                 if let Err(e) = platform::terminal(&format!("{} {name}", m.alias()), &args) {
-                    notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
+                    alert(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
                 }
             }
             "start" | "stop" | "restart" => {
@@ -1147,7 +1166,7 @@ impl App {
         }
         let args = vec![ssh::exe().display().to_string(), "-F".into(), self.ssh_cfg.display().to_string(), m.alias()];
         if let Err(e) = platform::terminal(&m.alias(), &args) {
-            notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
+            alert(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
         }
     }
 
@@ -1160,7 +1179,7 @@ impl App {
         }
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).arg(&self.cfg_file).spawn() {
-            notify(crate::lang::t("app.could_not_open_the_files"), &format!("{}: {e}", exe.display()));
+            alert(crate::lang::t("app.could_not_open_the_files"), &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -1179,7 +1198,7 @@ impl App {
             vec!["sh".into(), "-c".into(), c.run.clone()]
         };
         if let Err(e) = platform::terminal(&format!("{} {}", m.alias(), c.id), &args) {
-            notify(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
+            alert(crate::lang::t("app.could_not_open_the_terminal"), &e.to_string());
         }
     }
 
@@ -1308,7 +1327,7 @@ impl App {
         if let Some((m, t)) = found {
             match open_page(&self.cfg, m, t, 0) {
                 Ok(()) => notify(&label, crate::lang::t("app.tunnel_open_the_page_is")),
-                Err(e) => notify(&label, &tr!("app.the_tunnel_is_open_but", e = e)),
+                Err(e) => alert(&label, &tr!("app.the_tunnel_is_open_but", e = e)),
             }
         }
         self.render();
@@ -1399,7 +1418,7 @@ impl App {
         }
         // успех виден по самому браузеру: уведомление только об ошибке
         if let Err(e) = open_page(&self.cfg, m, t, port) {
-            notify(&label, &tr!("app.the_browser_did_not_start", e = e));
+            alert(&label, &tr!("app.the_browser_did_not_start", e = e));
         }
     }
 
@@ -1423,13 +1442,21 @@ impl App {
             }
             "autostart" => {
                 if let Err(e) = platform::set_autostart(!platform::autostart_enabled()) {
-                    notify(crate::lang::t("app.autostart"),&e.to_string());
+                    alert(crate::lang::t("app.autostart"),&e.to_string());
+                }
+                self.render();
+            }
+            "notify" => {
+                let f = quiet_file();
+                let r = if f.exists() { std::fs::remove_file(&f) } else { f.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&f, "")) };
+                if let Err(e) = r {
+                    alert(crate::lang::t("menu.notifications"), &e.to_string());
                 }
                 self.render();
             }
             "mcp" => {
                 if let Err(e) = agents::set_enabled(!agents::enabled_for(&self.cfg_file), &self.cfg_file) {
-                    notify(crate::lang::t("app.agent_access"), &e.to_string());
+                    alert(crate::lang::t("app.agent_access"), &e.to_string());
                 }
                 self.render();
             }
@@ -1439,7 +1466,7 @@ impl App {
                     agents::log("-", "-", crate::lang::t("app.log_created"), "");
                 }
                 if let Err(e) = platform::edit(&f, &self.cfg.editor) {
-                    notify(crate::lang::t("app.could_not_open_the_log"), &e.to_string());
+                    alert(crate::lang::t("app.could_not_open_the_log"), &e.to_string());
                 }
             }
             "update-check" => self.check_update(true),
@@ -1460,27 +1487,27 @@ impl App {
             "pair" => self.settings(Some("--pair")),
             "edit" => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
+                    alert(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
                 }
             }
             // где лежит сама программа (путь к ней нужен, например, агенту для MCP); через пару дней его
             // никто не помнит, особенно если программа обновляется сама
             "folder" => {
                 if let Err(e) = platform::open(&platform::program_dir().to_string_lossy()) {
-                    notify(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
+                    alert(crate::lang::t("app.could_not_open_the_folder"), &e.to_string());
                 }
             }
             _ if id.starts_with("p:") => {
                 if let Some(config::Quick::Program(p)) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.quick.get(n)).map(|q| &q.what) {
                     if let Err(e) = platform::launch(&p.path) {
-                        notify(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
+                        alert(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
                     }
                 }
             }
             _ if id.starts_with("copy:") => {
                 let text = id.split_once('#').map(|(_, t)| t).unwrap_or_default();
                 if !platform::copy(text) {
-                    notify(crate::lang::t("app.could_not_copy"), text);
+                    alert(crate::lang::t("app.could_not_copy"), text);
                 }
             }
             _ if id.starts_with("k:") => {
@@ -1558,10 +1585,10 @@ impl App {
                     flag.store(false, Ordering::SeqCst);
                 });
             }
-            Err(_) if mode.is_some() => notify(crate::lang::t("app.could_not_open_the_window"), &exe.display().to_string()),
+            Err(_) if mode.is_some() => alert(crate::lang::t("app.could_not_open_the_window"), &exe.display().to_string()),
             Err(_) => {
                 if let Err(e) = platform::edit(&self.cfg_file, &self.cfg.editor) {
-                    notify(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
+                    alert(crate::lang::t("app.could_not_open_the_settings"), &e.to_string());
                 }
             }
         }
