@@ -249,7 +249,7 @@ winget. Настройки лежат в `%APPDATA%\TrayRemoteControl` и пер
 `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`,
 `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`,
 `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`,
-`dot`, `diamond`, `none`.
+`dot`, `diamond`, `none`. Вместо знака `icon` может быть полным путём к своей картинке (.ico, .png, .svg) или к файлу со значками (.exe, .dll, .lnk, .icns, .app), как у программы в быстрых ссылках; у служб тот же `icon`, а точка состояния встаёт в угол картинки.
 
 ### Этот компьютер
 

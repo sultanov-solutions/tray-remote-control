@@ -544,6 +544,15 @@ function rowLabel(d) {
     tx("page.settings.how_the_entry_is_named"));
 }
 
+/** Значок службы или команды: знак из списка или своя картинка (путь в том же ключе `icon`). */
+function rowIcon(d, service) {
+  const pic = () => /[\\/]/.test(str(d.icon));
+  // у команды пустое значение - терминал, у службы - без значка
+  let opts = ICONS.map((o, n) => [o[0], tx(o[1], ICONS_EN[n])]);
+  if (service) opts = opts.filter(o => o[0] === "none").map(o => ["", o[1]]).concat(opts.filter(o => o[0] && o[0] !== "none"));
+  rowPick(tx("page.settings.menu_icon"), opts, () => pic() ? "" : str(d.icon), v => { set(d, "icon", v); renderForm(); }, tx("page.settings.the_symbol_before_the_menu"));
+  rowFile(tx("page.settings.own_picture"), () => pic() ? str(d.icon) : "", v => set(d, "icon", v), tx("page.settings.own_picture_hint"), "images");
+}
 /** Группа службы, туннеля или команды: подменю внутри машины, общее для всех трёх. */
 function rowKidGroup(m, d) {
   const all = ["services", "tunnels", "commands"].flatMap(l => Object.values(m[l] && typeof m[l] === "object" ? m[l] : {}));
@@ -619,6 +628,7 @@ function renderForm() {
     rowName(machines[sel.machine].services, tx("page.settings.tunnels_refer_to_this_name"));
     rowLabel(d);
     rowKidGroup(machines[sel.machine], d);
+    rowIcon(d, true);
     const nc = netCache[sel.machine] || (netCache[sel.machine] = {});
     const dlU = el("datalist", { id: "dl-units" }), dlI = el("datalist", { id: "dl-ifaces" });
     dlU.replaceChildren(...(nc.units || []).map(([n, st]) => el("option", { value: n, textContent: st })));
@@ -639,7 +649,7 @@ function renderForm() {
     rowLabel(d);
     rowKidGroup(machines[sel.machine], d);
     rowText(tx("page.settings.command_3"), () => str(d.run), v => set(d, "run", v), tx("page.settings.the_menu_item_opens_a"), true);
-    rowPick(tx("page.settings.menu_icon"), ICONS.map((o, n) => [o[0], tx(o[1], ICONS_EN[n])]), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.the_symbol_before_the_menu"));
+    rowIcon(d, false);
   } else if (sel.kind === "tunnel") {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
     // поля другого вида не видны в форме, но остаются в записи и делают её неверной: убираем их

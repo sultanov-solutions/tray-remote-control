@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The settings window sorts inside a machine: services, tunnels and commands are dragged to a new place in their list, and the menu follows that order.
+- Services and commands take your own picture in the menu: `"icon"` is a sign name, as before for commands, or the full path to a picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .lnk, .icns, .app), like the icon of a quick-links program. A service keeps its state dot in the corner of the picture. In the settings window: *Menu icon* and *Own picture* on the service and the command.
 - The list on the left of the settings window is a tree: connecting lines, *+*/*−* boxes, an icon for each kind (group folder, machine, service, tunnel, proxy, command, key, cluster); sections and groups fold.
 - Groups inside a machine: `"group"` on a service, tunnel or command makes a submenu in the machine menu, and one group can hold all three kinds. In the settings window: the *Group* field, group headings inside the machine, and dragging onto a heading or a row of another group.
 

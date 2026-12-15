@@ -362,7 +362,8 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
             Some((SvcState::Starting, _)) => Color::AMBER,
             Some((SvcState::Off, _)) => Color::GRAY,
         };
-        kids.push((svc.group.as_str(), Item { id: format!("m:{i}:svc:{}", svc.id), text: svc_text(svc, state.clone()), enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) }));
+        let text = if svc.icon.is_empty() { svc_text(svc, state.clone()) } else { format!("{}  {}", svc.icon, svc_text(svc, state.clone())) };
+        kids.push((svc.group.as_str(), Item { id: format!("m:{i}:svc:{}", svc.id), text, enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) }));
     }
     let (top, mut kids): (Vec<_>, Vec<_>) = kids.into_iter().partition(|(g, _)| g.is_empty());
     items.extend(top.into_iter().map(|(_, it)| it));

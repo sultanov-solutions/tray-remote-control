@@ -384,7 +384,13 @@ impl App {
     /// его делает процесс окна настроек (`--app-icon`), а пока пункт без значка.
     fn app_icons(&mut self) {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
-        let srcs: Vec<String> = self.cfg.quick.iter().filter_map(|q| match &q.what { config::Quick::Program(p) => Some(program_icon(p).to_string()), _ => None }).collect();
+        let mut srcs: Vec<String> = self.cfg.quick.iter().filter_map(|q| match &q.what { config::Quick::Program(p) => Some(program_icon(p).to_string()), _ => None }).collect();
+        // свои картинки служб и команд делаются тем же путём
+        for m in &self.cfg.machines {
+            srcs.extend(m.services.iter().map(|s| &s.image).chain(m.commands.iter().map(|c| &c.image)).filter(|p| !p.is_empty()).cloned());
+        }
+        srcs.sort();
+        srcs.dedup();
         for src in srcs {
             let (key, file) = (format!("p:{src}"), ssh::app_icon_file(&src));
             let made = std::fs::metadata(&file).and_then(|f| f.modified()).ok();
@@ -559,6 +565,14 @@ impl App {
         for (i, m) in self.cfg.machines.iter().enumerate() {
             for t in m.tunnels.iter().filter(|t| t.socks) {
                 pics.insert(format!("m:{i}:tun:{}", t.id), self.favicons.get(&format!("{}-{}", m.id, t.id)).cloned().unwrap_or_else(|| icon::globe_rgba().to_vec()));
+            }
+        }
+        for (i, m) in self.cfg.machines.iter().enumerate() {
+            let own = m.services.iter().map(|s| (format!("m:{i}:svc:{}", s.id), &s.image)).chain(m.commands.iter().map(|c| (format!("m:{i}:cmd:{}", c.id), &c.image)));
+            for (id, image) in own.filter(|(_, p)| !p.is_empty()) {
+                if let Some(px) = self.favicons.get(&format!("p:{image}")) {
+                    pics.insert(id, px.clone());
+                }
             }
         }
         for (n, q) in self.cfg.quick.iter().enumerate() {

@@ -247,7 +247,7 @@ Up to 300 characters; not allowed: quotes (`"` `'`), `%`, backticks, `{`, `}`, a
 `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`, `home`, `heart`, `mail`, `tools`,
 `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`, `radiation`, `plus`, `arrow`, `up`,
 `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`, `coffee`, `sun`, `snow`, `music`,
-`dot`, `diamond`, `none`.
+`dot`, `diamond`, `none`. Instead of a sign, `icon` can be the full path to your own picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .lnk, .icns, .app), as for a quick-links program; services take the same `icon`, and their state dot goes into the corner of the picture.
 
 ### This computer
 

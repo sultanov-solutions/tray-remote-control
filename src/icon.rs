@@ -109,6 +109,25 @@ pub fn dot_rgba(color: Color) -> (Vec<u8>, u32, u32) {
 }
 
 /// Глобус 16x16 для сайтов без своего значка: серый круг, экватор и меридиан-эллипс.
+/// Своя картинка пункта (16x16 RGBA) с точкой состояния в правом нижнем углу, с прозрачной каймой.
+pub fn with_dot(px: &[u8], color: Color) -> Vec<u8> {
+    let mut out = px.to_vec();
+    let (c, r) = (12.0f32, 3.2f32);
+    for y in 0..16 {
+        for x in 0..16 {
+            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
+            let i = (y * 16 + x) * 4;
+            let rim = (d - r - 1.2).clamp(0.0, 1.0);
+            out[i + 3] = (out[i + 3] as f32 * rim) as u8;
+            let a = (r + 0.5 - d).clamp(0.0, 1.0);
+            if a > 0.0 {
+                out[i..i + 4].copy_from_slice(&[color.0, color.1, color.2, (a * 255.0) as u8]);
+            }
+        }
+    }
+    out
+}
+
 pub fn globe_rgba() -> &'static [u8] {
     static G: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     G.get_or_init(|| {

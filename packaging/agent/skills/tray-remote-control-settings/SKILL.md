@@ -98,6 +98,7 @@ Either `type`, or the explicit keys:
 | `type` | `unit:NAME`, `unit:NAME:IFACE` | Short form; do not combine with the keys above. |
 | `label` | text | Menu title. |
 | `group` | text | Submenu inside the machine menu; services, tunnels and commands may share one group. Also on tunnels and commands. |
+| `icon` | sign name or full path | A sign before the title (the same names as for commands) or own picture (.ico, .png, .svg, or a file with icons, as `icon` of a quick-links program); the state dot goes into the picture's corner. Also on commands. |
 
 - `systemctl` or `iface` is required (or `type`).
 - Short form: `"docker": "unit:docker"`.
@@ -140,7 +141,7 @@ terminal on the machine (`ssh -t`) and runs it there. `icon`: `terminal`,
 `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`,
 `home`, `heart`, `mail`, `tools`, `keyboard`, `cloud`, `flag`, `anchor`, `recycle`, `skull`,
 `radiation`, `plus`, `arrow`, `up`, `down`, `clock`, `hourglass`, `scissors`, `plane`, `phone`,
-`coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`.
+`coffee`, `sun`, `snow`, `music`, `dot`, `diamond`, `none`. Or the full path to own picture, as `icon` of a quick-links program.
 
 ## Kubernetes cluster - `clusters.<name>`
 

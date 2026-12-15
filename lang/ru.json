@@ -459,6 +459,8 @@
   "page.settings.nothing_found": "Ничего не найдено",
   "page.settings.once_a_day_the_tray": "Значок раз в день спрашивает GitHub о новой версии и показывает её в меню. Устанавливается она только по вашему щелчку. Проверить вручную - пункт меню «Проверить обновления».",
   "page.settings.optional_a_browser_of_its": "Необязательно: свой браузер именно для этого туннеля.",
+  "page.settings.own_picture": "Своя картинка",
+  "page.settings.own_picture_hint": "Картинка (.ico, .png, .svg) или файл со значками (.exe, .dll, .lnk, .icns, .app) вместо знака; у службы точка состояния встаёт в её угол. Пусто - знак из списка.",
   "page.settings.page": "Страница",
   "page.settings.polling_interval_seconds": "Период опроса, секунд",
   "page.settings.port_forwarding_a_single_page": "Проброс порта - одна страница или порт",

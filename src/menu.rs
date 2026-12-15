@@ -60,8 +60,10 @@ fn shown(it: &Item, pic: Option<&Vec<u8>>) -> Shown {
     Shown { text: it.text.clone(), enabled: it.enabled, checked: matches!(it.kind, Kind::Check(true)), dot: it.dot.map(|c| (c.0, c.1, c.2)), pic: pic.cloned() }
 }
 
-fn pic_icon(px: &[u8]) -> Option<tray_icon::menu::Icon> {
-    tray_icon::menu::Icon::from_rgba(px.to_vec(), 16, 16).ok()
+fn pic_icon(px: &[u8], dot: Option<icon::Color>) -> Option<tray_icon::menu::Icon> {
+    // своя картинка у пункта с состоянием (служба): точка состояния в углу картинки
+    let px = match dot { Some(c) => icon::with_dot(px, c), None => px.to_vec() };
+    tray_icon::menu::Icon::from_rgba(px, 16, 16).ok()
 }
 
 fn dot_icon(c: icon::Color) -> Option<tray_icon::menu::Icon> {
@@ -96,7 +98,7 @@ impl View {
     }
 
     fn create(&mut self, it: &Item) -> Option<Handle> {
-        let pic = self.pics.get(&it.id).filter(|_| matches!(it.kind, Kind::Action)).and_then(|p| pic_icon(p));
+        let pic = self.pics.get(&it.id).filter(|_| matches!(it.kind, Kind::Action)).and_then(|p| pic_icon(p, it.dot));
         self.shown.insert(it.id.clone(), shown(it, self.pics.get(&it.id)));
         Some(match &it.kind {
             Kind::Separator => return None,
@@ -147,7 +149,7 @@ impl View {
                         x.set_enabled(new.enabled);
                         if old.dot != new.dot || old.pic != new.pic {
                             x.set_icon(match pic {
-                                Some(p) => pic_icon(p),
+                                Some(p) => pic_icon(p, it.dot),
                                 None => it.dot.and_then(dot_icon),
                             });
                         }

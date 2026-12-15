@@ -459,6 +459,8 @@
   "page.settings.nothing_found": "Nothing found",
   "page.settings.once_a_day_the_tray": "Once a day the tray asks GitHub for a new version and shows it in the menu. It is installed only when you click it. To check by hand - “Check for updates” in the menu.",
   "page.settings.optional_a_browser_of_its": "Optional: a browser of its own for this tunnel only.",
+  "page.settings.own_picture": "Own picture",
+  "page.settings.own_picture_hint": "A picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .lnk, .icns, .app) instead of the sign; a service shows its state dot in the picture's corner. Empty: the sign from the list.",
   "page.settings.page": "Page",
   "page.settings.polling_interval_seconds": "Polling interval, seconds",
   "page.settings.port_forwarding_a_single_page": "Port forwarding - a single page or port",

@@ -1601,3 +1601,13 @@ fn macos_path_gets_docker_and_homebrew() {
     // пустой PATH и неизвестный HOME: без пустых элементов и без «/.docker/bin»
     assert_eq!(path_with_extra("", ""), "/usr/local/bin:/opt/homebrew/bin");
 }
+
+#[test]
+fn picture_with_state_dot() {
+    let px = vec![200u8; 16 * 16 * 4];
+    let out = crate::icon::with_dot(&px, crate::icon::Color::GREEN);
+    let at = |x: usize, y: usize| &out[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
+    assert_eq!(at(12, 12), &[crate::icon::Color::GREEN.0, crate::icon::Color::GREEN.1, crate::icon::Color::GREEN.2, 255][..], "точка в углу");
+    assert_eq!(at(12, 8)[3], 0, "прозрачная кайма вокруг точки");
+    assert_eq!(at(2, 2), &[200, 200, 200, 200][..], "остальная картинка не тронута");
+}
