@@ -3044,8 +3044,8 @@ dependencies = [
 
 [[package]]
 name = "trc-core"
-version = "0.8.0"
-source = "git+https://github.com/sultanov-solutions/trc-core?tag=core-v0.8.0#be9d02b00c450a873d5a5b11778538d29a221255"
+version = "0.9.0"
+source = "git+https://github.com/sultanov-solutions/trc-core?tag=core-v0.9.0#32e0bb4cfaf9f2e2a5cb30d0dec7d6acd4f992a2"
 dependencies = [
  "aes-gcm",
  "argon2",
