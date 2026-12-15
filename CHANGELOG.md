@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-15
+
+Inside a machine: groups as submenus, your own order, your own pictures for services and commands; the settings list is a tree.
+
 ### Added
 
 - The settings window sorts inside a machine: services, tunnels and commands are dragged to a new place in their list, and the menu follows that order.
@@ -285,6 +289,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.12.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.12.0
 [0.11.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.11.0
 [0.10.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.0
