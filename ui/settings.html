@@ -15,25 +15,30 @@
   ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #3a3d44; border-radius: 4px; } ::-webkit-scrollbar-track { background: transparent; }
 
   /* боковая панель */
-  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--side); overflow-y: auto; padding: 10px 0; flex: none; }
+  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--side); overflow-y: auto; overflow-x: hidden; padding: 10px 0; flex: none; }
   #grip { width: 6px; flex: none; background: var(--side); border-right: 1px solid var(--line); cursor: col-resize; }
   body.noside #side, body.noside #grip { display: none; }
-  .section { display: flex; align-items: center; margin: 14px 16px 4px 24px; color: var(--faint); font-size: 10.5px; font-weight: bold; letter-spacing: .3px; }
-  .section span { flex: 1; }
-  .item { position: relative; display: flex; align-items: center; height: 32px; margin: 1px 10px; padding: 0 12px 0 14px; border-radius: 7px; cursor: pointer; color: var(--ink); }
-  .item.child { padding-left: 32px; color: var(--muted); }
+  /* дерево: строка = рельсы предков + своя связь (с квадратиком +/-) + значок + название */
+  .item { position: relative; display: flex; align-items: center; height: 26px; margin: 0 8px; padding: 0 6px 0 4px; border-radius: 5px; cursor: pointer; color: var(--ink); white-space: nowrap; }
   .item:hover { background: var(--row-hover); }
   .item.dim { opacity: .5; }
-  .item.sel { background: var(--row-sel); color: var(--ink); }
-  .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
-  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .tag { color: var(--faint); font-size: 11px; margin-left: 8px; }
-  .group.kid { margin-left: 32px; cursor: default; }
-  .group { margin: 10px 16px 2px 24px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; cursor: grab; }
+  .item.sel { background: var(--row-sel); }
+  .item.child { color: var(--muted); } .item.sel.child { color: var(--ink); }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; }
+  .item button.plus { width: 22px; height: 22px; margin-left: 6px; }
+  .rail { position: relative; width: 18px; min-height: 26px; align-self: stretch; flex: none; }
+  .rail.v::before, .rail.t::before, .rail.l::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px dotted var(--border-hover); }
+  .rail.l::before { bottom: auto; height: 13px; }
+  .rail.t::after, .rail.l::after { content: ""; position: absolute; left: 9px; right: 0; top: 13px; border-top: 1px dotted var(--border-hover); }
+  .rail .box { position: absolute; z-index: 1; left: 3px; top: 8px; width: 11px; height: 11px; border: 1px solid var(--faint); border-radius: 2px; background: var(--side);
+    color: var(--muted); font: 10px/9px Verdana, sans-serif; text-align: center; cursor: pointer; }
+  .rail .box:hover { border-color: var(--muted); color: var(--ink); }
+  .item svg.ico { flex: none; }
+  svg.k-folder { stroke: #c9a54e; } svg.k-machine, svg.k-machines { stroke: #7fa6f0; } svg.k-clusters { stroke: #6fb3c9; } svg.k-keys, svg.k-quick { stroke: #c9a54e; }
+  svg.k-service { stroke: #73b67e; } svg.k-proxy, svg.k-tunnel { stroke: #a38ad6; } svg.k-command, svg.k-program { stroke: var(--muted); }
+  .item.adds { cursor: default; color: var(--faint); height: auto; min-height: 26px; white-space: normal; } .item.adds:hover { background: none; }
+  .addl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: 2px; padding: 5px 0; min-width: 0; } .addl span { white-space: nowrap; } .addl span { cursor: pointer; } .addl span:hover { color: var(--ink); }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
-  .chev { width: 20px; height: 32px; margin: 0 2px 0 -6px; display: flex; align-items: center; justify-content: center; flex: none; }
-  .adds { margin: 0 10px 4px 42px; min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--faint); }
-  .adds span { cursor: pointer; white-space: nowrap; } .adds span:hover { color: var(--ink); }
   svg.ico { stroke: var(--muted); stroke-width: 1.5; fill: none; }
 
   /* правая часть */
@@ -139,11 +144,11 @@ function call(cmd, args) {
 function mock(cmd, args) {
   if (cmd === "load") return { langs: [["ru", "Русский"], ["en", "English"]], lang: new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en"), text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
-      services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" } } },
-      commands: { hosts: { label: "Edit /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" } },
+      services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" }, group: "Mesh" } },
+      commands: { hosts: { label: "Edit /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" }, logs: { label: "Mesh logs", run: "journalctl -fu netbird", group: "Mesh" } },
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
-    web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev" },
-    db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev" } },
+    web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev", group: "Web" },
+    db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev", group: "Web" } },
     quick: ["dev/wiki", { label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe" }],
     clusters: { staging: { label: "Staging", kubeconfig: "C:/Users/me/staging.yaml", via: "dev", namespaces: { market: ["shop-*"], payments: [] } } } }) };
   if (cmd === "check") return { problems: [] };
@@ -254,20 +259,42 @@ function set(o, key, value, number) {
 function requiresOf(d) { const r = d.requires; return Array.isArray(r) ? r.map(str) : typeof r === "string" ? r.split(",").map(x => x.trim()).filter(Boolean) : []; }
 
 // ---------------------------------------------------------------- боковой список
+// дерево как в проводнике: линии-связи, квадратик +/- у узла с детьми, значок вида
+const ICO = {
+  general: "M9 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M7 1.5v2M7 10.5v2M1.5 7h2M10.5 7h2M3.1 3.1l1.4 1.4M9.5 9.5l1.4 1.4M3.1 10.9l1.4-1.4M9.5 4.5l1.4-1.4",
+  quick: "M7 1.5l1.7 3.4 3.8.6-2.8 2.6.7 3.8L7 10.1 3.6 11.9l.7-3.8L1.5 5.5l3.8-.6z",
+  keys: "M6.3 7.7L12.5 1.5M10.3 3.7l1.6 1.6M7 9.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0",
+  clusters: "M7 1.2l5.1 2.9v5.8L7 12.8 1.9 9.9V4.1zM7 4.5v5M4.8 5.8l4.4 2.4M9.2 5.8L4.8 8.2",
+  machines: "M1.5 1.5h11v4.5h-11zM1.5 8h11v4.5h-11zM4 3.75h.5M4 10.25h.5",
+  machine: "M1.5 2.5h11v7h-11zM4.5 12.5h5M7 9.5v3",
+  folder: "M1.5 3h4l1.5 1.5h5.5v7h-11z",
+  service: "M7 1.5v5M4.2 3.4a4.5 4.5 0 1 0 5.6 0",
+  tunnel: "M2 4.5h9M8.5 2l2.5 2.5L8.5 7M12 9.5H3M5.5 7L3 9.5 5.5 12",
+  proxy: "M12.5 7a5.5 5.5 0 1 1-11 0a5.5 5.5 0 1 1 11 0M1.5 7h11M7 1.5c2.2 2.2 2.2 8.8 0 11M7 1.5c-2.2 2.2-2.2 8.8 0 11",
+  command: "M2 3l3.5 3.5L2 10M7 11h5",
+  program: "M1.5 2.5h11v9h-11zM1.5 5h11",
+};
+const shut = new Set();                 // свёрнутые разделы и группы (по умолчанию раскрыты)
 function renderSide() {
   const side = $("side"); side.textContent = "";
-  const item = (text, tag, cls, target, chev) => {
-    const isSel = sel.kind === target.kind && sel.name === target.name && sel.machine === target.machine;
-    const row = el("div", { className: "item " + cls + (isSel ? " sel" : "") });
-    if (chev !== undefined) {
-      const c = el("div", { className: "chev" }, svg(10, 10, chev ? "M1 3l4 4 4-4" : "M3 1l4 4-4 4"));
-      c.onclick = e => { e.stopPropagation(); open.has(target.name) ? open.delete(target.name) : open.add(target.name); renderSide(); };
-      row.append(c);
-    }
-    row.append(el("span", { className: "name", textContent: text }));
-    if (tag) row.append(el("span", { className: "tag", textContent: tag }));
-    row.onclick = () => { if (target.kind === "machine") open.add(target.name); select(target); };
-    side.append(row); return row;
+  // узел: text, icon, target (что выбрать), kids, isOpen/toggle (у раскрываемых), hook(row) - перетаскивание
+  const folder = key => ({ isOpen: () => !shut.has(key), toggle: () => { shut.has(key) ? shut.delete(key) : shut.add(key); renderSide(); } });
+  const draw = (n, rails, last, depth) => {
+    const isSel = n.target && sel.kind === n.target.kind && sel.name === n.target.name && sel.machine === n.target.machine;
+    const row = el("div", { className: "item" + (n.cls ? " " + n.cls : "") + (isSel ? " sel" : "") });
+    for (const r of rails) row.append(el("span", { className: "rail" + (r ? " v" : "") }));
+    const can = !!n.toggle && n.kids.length > 0, isOpen = can && n.isOpen();
+    const own = el("span", { className: "rail own" + (depth ? (last ? " l" : " t") : "") });
+    if (can) { const b = el("span", { className: "box", textContent: isOpen ? "−" : "+" }); b.onclick = e => { e.stopPropagation(); n.toggle(); }; own.append(b); }
+    row.append(own);
+    if (n.icon) row.append(svg(14, 14, ICO[n.icon], "ico k-" + n.icon));
+    row.append(n.custom || el("span", { className: "name", textContent: n.text }));
+    if (n.tip) row.title = n.tip;
+    if (n.add) { const b = el("button", { className: "plus", title: n.add[1] }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = e => { e.stopPropagation(); n.add[0](); }; row.append(b); }
+    row.onclick = n.target ? () => { if (n.onpick) n.onpick(); select(n.target); } : can ? n.toggle : null;
+    if (n.hook) n.hook(row);
+    side.append(row);
+    if (isOpen) n.kids.forEach((k, i) => draw(k, depth ? rails.concat(!last) : rails, i === n.kids.length - 1, depth + 1));
   };
   // перетаскивание машин: место в списке и группа; resolve(после середины?) -> { group, before }
   // группу (за заголовок) можно бросить на строку другой группы: встанет перед ней или после неё
@@ -283,67 +310,58 @@ function renderSide() {
       dragging = draggingGroup = null; renderSide();
     };
   };
-  const section = (text, add, tip) => {
-    const b = el("button", { className: "plus", title: tip }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = add;
-    side.append(el("div", { className: "section" }, el("span", { textContent: text.toUpperCase() }), b));
-  };
-  item(tx("page.settings.general"), "", "", { kind: "general" });
-  section(tx("page.settings.quick_links"), addProgram, tx("page.settings.add_program"));
-  {
-    // как у машин: перетаскивание - место в списке и группа; группу можно тащить за заголовок
-    const qzone = (node, resolve, g) => {
-      const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
-      const clear = () => node.classList.remove("drop-before", "drop-after");
-      const can = () => draggingQuick != null || (draggingQGroup && g && g !== draggingQGroup);
-      node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
-      node.ondragleave = clear;
-      node.ondrop = e => {
-        e.preventDefault(); clear(); if (!can()) return;
-        if (draggingQuick != null) { const t = resolve(half(e)); if (t.before !== draggingQuick) moveQuick(draggingQuick, t.group, t.before); } else moveQuickGroup(draggingQGroup, g, half(e));
-        draggingQuick = draggingQGroup = null; renderSide();
-      };
+  // как у машин: перетаскивание - место в списке и группа; группу можно тащить за заголовок
+  const qzone = (node, resolve, g) => {
+    const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
+    const clear = () => node.classList.remove("drop-before", "drop-after");
+    const can = () => draggingQuick != null || (draggingQGroup && g && g !== draggingQGroup);
+    node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
+    node.ondragleave = clear;
+    node.ondrop = e => {
+      e.preventDefault(); clear(); if (!can()) return;
+      if (draggingQuick != null) { const t = resolve(half(e)); if (t.before !== draggingQuick) moveQuick(draggingQuick, t.group, t.before); } else moveQuickGroup(draggingQGroup, g, half(e));
+      draggingQuick = draggingQGroup = null; renderSide();
     };
-    qzone(side.lastChild, () => ({ group: "", before: quickOrder().find(r => !qGroup(r)) || null }));
-    const qorder = quickOrder();
-    let qlast = null;
+  };
+  const drag = (row, start, end) => { row.draggable = true; row.ondragstart = e => { start(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "x"); }; row.ondragend = end; };
+  const tree = [{ text: tx("page.settings.general"), icon: "general", target: { kind: "general" }, kids: [] }];
+
+  // быстрые ссылки
+  {
+    const qorder = quickOrder(), top = [], groups = new Map();
     qorder.forEach((ref, k) => {
       const g = qGroup(ref), n = quickAll().indexOf(ref), next = qorder.slice(k + 1).find(r => qGroup(r) === g) || null;
-      if (g && g !== qlast) {
-        const h = el("div", { className: "group", textContent: g, draggable: true });
-        h.ondragstart = e => { draggingQGroup = g; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g); };
-        h.ondragend = () => { draggingQGroup = null; };
-        side.append(h);
-        qzone(h, () => ({ group: g, before: ref }), g);
-      }
-      qlast = g;
-      let row;
-      if (isProg(ref)) {
-        row = item(str(ref.label) || stemOf(ref.path), tx("page.settings.program"), "", { kind: "program", name: String(n) });
-      } else {
+      let node;
+      if (isProg(ref)) node = { text: str(ref.label) || stemOf(ref.path), icon: "program", tip: tx("page.settings.program"), target: { kind: "program", name: String(n) }, kids: [] };
+      else {
         const [mid, tid] = siteOf(ref).split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
-        row = item(t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : siteOf(ref), "", t ? "" : "dim", { kind: "tunnel", name: tid, machine: mid });
-        if (!t) row.onclick = null;
+        node = { text: t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : siteOf(ref), icon: "proxy", cls: t ? "" : "dim", target: t ? { kind: "tunnel", name: tid, machine: mid } : null, kids: [] };
       }
-      row.draggable = true;
-      row.ondragstart = e => { draggingQuick = ref; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(n)); };
-      row.ondragend = () => { draggingQuick = null; };
-      qzone(row, after => ({ group: g, before: after ? next : ref }), g);
+      node.hook = row => { drag(row, () => { draggingQuick = ref; }, () => { draggingQuick = null; }); qzone(row, after => ({ group: g, before: after ? next : ref }), g); };
+      if (!g) top.push(node);
+      else {
+        if (!groups.has(g)) groups.set(g, Object.assign({ text: g, icon: "folder", kids: [],
+          hook: row => { drag(row, () => { draggingQGroup = g; }, () => { draggingQGroup = null; }); qzone(row, () => ({ group: g, before: ref }), g); } }, folder("qg:" + g)));
+        groups.get(g).kids.push(node);
+      }
     });
+    tree.push(Object.assign({ text: tx("page.settings.quick_links"), icon: "quick", add: [addProgram, tx("page.settings.add_program")], kids: top.concat([...groups.values()]),
+      hook: row => qzone(row, () => ({ group: "", before: quickOrder().find(r => !qGroup(r)) || null })) }, folder("s:quick")));
   }
-  section(tx("page.settings.ssh_keys"), addKey, tx("page.settings.add_key"));
-  for (const k of Object.keys(obj(root, "keys"))) item(k, "", "", { kind: "key", name: k });
-  section(tx("page.settings.kubernetes_clusters"), addCluster, tx("page.settings.add_cluster"));
-  for (const [name, k] of Object.entries(obj(root, "clusters"))) if (typeof k === "object" && k !== null) item(titleOf(name, k), "", "", { kind: "cluster", name });
-  section(tx("page.settings.machines"), addMachine, tx("page.settings.add_machine"));
-  zone(side.lastChild, () => ({ group: "", before: sideOrder().find(k => k !== localKey() && !groupOf(k)) || null }));
+  tree.push(Object.assign({ text: tx("page.settings.ssh_keys"), icon: "keys", add: [addKey, tx("page.settings.add_key")],
+    kids: Object.keys(obj(root, "keys")).map(k => ({ text: k, icon: "keys", target: { kind: "key", name: k }, kids: [] })) }, folder("s:keys")));
+  tree.push(Object.assign({ text: tx("page.settings.kubernetes_clusters"), icon: "clusters", add: [addCluster, tx("page.settings.add_cluster")],
+    kids: Object.entries(obj(root, "clusters")).filter(([, k]) => typeof k === "object" && k !== null).map(([name, k]) => ({ text: titleOf(name, k), icon: "clusters", target: { kind: "cluster", name }, kids: [] })) }, folder("s:clusters")));
+
+  // машины
   const machines = obj(root, "machines"), lk = localKey();
-  const machineRow = (name, place) => {
+  const machineNode = (name, place) => {
     const m = name === LOCAL_V ? {} : machines[name], mine = name === (lk || LOCAL_V);
-    const isOpen = open.has(name);
-    const row = item(mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), "", mine && root.local === false ? "dim" : "", { kind: "machine", name }, isOpen);
-    if (!mine) { row.draggable = true; row.ondragstart = e => { dragging = name; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); }; row.ondragend = () => { dragging = null; }; }
-    zone(row, place, name === LOCAL_V ? "" : groupOf(name));
-    if (!isOpen) return;
+    const node = { text: mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), icon: "machine", cls: mine && root.local === false ? "dim" : "",
+      target: { kind: "machine", name }, onpick: () => open.add(name), kids: [],
+      isOpen: () => open.has(name), toggle: () => { open.has(name) ? open.delete(name) : open.add(name); renderSide(); },
+      hook: row => { if (!mine) drag(row, () => { dragging = name; }, () => { dragging = null; }); zone(row, place, name === LOCAL_V ? "" : groupOf(name)); } };
+    if (!open.has(name)) { node.kids = [{}]; return node; }    // свёрнута: детей не строим, но квадратик «+» нужен
     // перетаскивание внутри машины: на строку своего списка - новое место и её группа,
     // на строку другого списка или на заголовок - только группа; порядок ключей = порядок меню
     const drop = (row, can, put) => {
@@ -358,53 +376,44 @@ function renderSide() {
     const kids = [];
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
-      kids.push(["services", sid, m.services[sid], tx("page.settings.service"), "service"]);
+      kids.push(["services", sid, m.services[sid], tx("page.settings.service"), "service", "service"]);
     }
     for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
-      if (typeof t === "object" && t !== null) kids.push(["tunnels", tid, t, t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "tunnel"]);
+      if (typeof t === "object" && t !== null) kids.push(["tunnels", tid, t, t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "tunnel", t.type === "socks" ? "proxy" : "tunnel"]);
     for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
       if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
-      kids.push(["commands", cid, m.commands[cid], tx("page.settings.command"), "command"]);
+      kids.push(["commands", cid, m.commands[cid], tx("page.settings.command"), "command", "command"]);
     }
     // как в меню: без группы - сразу, затем группы по первому появлению
     const kg = k => str(k[2].group).trim(), kgroups = [...new Set(kids.map(kg).filter(Boolean))];
-    for (const g of [""].concat(kgroups)) {
-      if (g) {
-        const h = el("div", { className: "group kid", textContent: g });
-        drop(h, () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g, () => regroup(g));
-        side.append(h);
-      }
-      for (const [list, id, d, tag, kind] of kids.filter(k => kg(k) === g)) {
-        const row = item(titleOf(id, d), tag, "child", { kind, name: id, machine: name });
-        row.draggable = true;
-        row.ondragstart = e => { draggingChild = { machine: name, list, id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); };
-        row.ondragend = () => { draggingChild = null; };
-        drop(row, () => mine2() && !(draggingChild.list === list && draggingChild.id === id), after => {
-          regroup(g);
-          if (draggingChild.list === list) moveChild(m[list], draggingChild.id, id, after);
-        });
-      }
-    }
+    const leaf = ([list, id, d, tag, kind, icon], g) => ({ text: titleOf(id, d), icon, tip: tag, cls: "child", target: { kind, name: id, machine: name }, kids: [],
+      hook: row => {
+        drag(row, () => { draggingChild = { machine: name, list, id }; }, () => { draggingChild = null; });
+        drop(row, () => mine2() && !(draggingChild.list === list && draggingChild.id === id), after => { regroup(g); if (draggingChild.list === list) moveChild(m[list], draggingChild.id, id, after); });
+      } });
+    node.kids = kids.filter(k => !kg(k)).map(k => leaf(k, ""));
+    for (const g of kgroups)
+      node.kids.push(Object.assign({ text: g, icon: "folder", cls: "child", kids: kids.filter(k => kg(k) === g).map(k => leaf(k, g)),
+        hook: row => drop(row, () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g, () => regroup(g)) }, folder("kg:" + name + ":" + g)));
     const a1 = el("span", { textContent: tx("page.settings.service_2") }), a2 = el("span", { textContent: tx("page.settings.tunnel_2") }), a3 = el("span", { textContent: tx("page.settings.command_2") });
     a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("page.settings.new_command"));
     a1.onclick = () => addChild(mine ? ensureLocal() : name, "services", "service", tx("page.settings.new_service"));
     a2.onclick = () => addChild(name, "tunnels", "tunnel", tx("page.settings.new_tunnel"));
-    side.append(el("div", { className: "adds" }, a1, mine ? null : a2, a3));
+    node.kids.push({ cls: "adds", custom: el("span", { className: "addl" }, a1, mine ? null : a2, a3), kids: [] });
+    return node;
   };
-  const order = sideOrder(), shown = lk ? order : [LOCAL_V].concat(order);
-  let last = null;
+  const order = sideOrder(), shown = lk ? order : [LOCAL_V].concat(order), mtop = [], mgroups = new Map();
   shown.forEach((name, n) => {
     const g = name === LOCAL_V ? "" : groupOf(name), next = shown.slice(n + 1).find(k => k === LOCAL_V || groupOf(k) === g);
-    if (g && g !== last) {
-      const h = el("div", { className: "group", textContent: g, draggable: true });
-      h.ondragstart = e => { draggingGroup = g; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g); };
-      h.ondragend = () => { draggingGroup = null; };
-      side.append(h);
-      zone(h, () => ({ group: g, before: name }), g);
-    }
-    last = g;
-    machineRow(name, after => ({ group: g, before: after ? next || null : name }));
+    const node = machineNode(name, after => ({ group: g, before: after ? next || null : name }));
+    if (!g) { mtop.push(node); return; }
+    if (!mgroups.has(g)) mgroups.set(g, Object.assign({ text: g, icon: "folder", kids: [],
+      hook: row => { drag(row, () => { draggingGroup = g; }, () => { draggingGroup = null; }); zone(row, () => ({ group: g, before: name }), g); } }, folder("g:" + g)));
+    mgroups.get(g).kids.push(node);
   });
+  tree.push(Object.assign({ text: tx("page.settings.machines"), icon: "machines", add: [addMachine, tx("page.settings.add_machine")], kids: mtop.concat([...mgroups.values()]),
+    hook: row => zone(row, () => ({ group: "", before: sideOrder().find(k => k !== localKey() && !groupOf(k)) || null })) }, folder("s:machines")));
+  tree.forEach((n, i) => draw(n, [], i === tree.length - 1, 0));
 }
 /** Группа машины из файла (пусто - без группы). */
 const groupOf = k => { const m = root.machines && root.machines[k]; return m && typeof m === "object" ? str(m.group).trim() : ""; };

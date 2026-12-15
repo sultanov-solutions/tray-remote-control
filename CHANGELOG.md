@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The settings window sorts inside a machine: services, tunnels and commands are dragged to a new place in their list, and the menu follows that order.
+- The list on the left of the settings window is a tree: connecting lines, *+*/*−* boxes, an icon for each kind (group folder, machine, service, tunnel, proxy, command, key, cluster); sections and groups fold.
 - Groups inside a machine: `"group"` on a service, tunnel or command makes a submenu in the machine menu, and one group can hold all three kinds. In the settings window: the *Group* field, group headings inside the machine, and dragging onto a heading or a row of another group.
 
 ## [0.11.0] - 2026-12-14
