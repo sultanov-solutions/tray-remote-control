@@ -352,6 +352,8 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
     if !m.services.is_empty() || !m.tunnels.is_empty() || !m.commands.is_empty() {
         items.push(Item::sep(format!("s:{i}:2")));
     }
+    // пункты служб, туннелей и команд с их группой: без группы - прямо в меню, группа - подменю
+    let mut kids: Vec<(&str, Item)> = Vec::new();
     for svc in &m.services {
         let state = svc_state(s, svc);
         let color = match state {
@@ -360,8 +362,10 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
             Some((SvcState::Starting, _)) => Color::AMBER,
             Some((SvcState::Off, _)) => Color::GRAY,
         };
-        items.push(Item { id: format!("m:{i}:svc:{}", svc.id), text: svc_text(svc, state.clone()), enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) });
+        kids.push((svc.group.as_str(), Item { id: format!("m:{i}:svc:{}", svc.id), text: svc_text(svc, state.clone()), enabled: can && state.is_some(), kind: Kind::Action, dot: Some(color) }));
     }
+    let (top, mut kids): (Vec<_>, Vec<_>) = kids.into_iter().partition(|(g, _)| g.is_empty());
+    items.extend(top.into_iter().map(|(_, it)| it));
     // один прокси на машину: его состояние приходит в тех же списках, что и туннели ("proxy:<машина>[:<порт>]")
     if m.tunnels.iter().any(|t| t.socks) {
         let id = format!("m:{i}:proxy");
@@ -379,19 +383,33 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
         let id = format!("m:{i}:tun:{}", t.id);
         let miss = missing(m, s, t);
         let need = if miss.is_empty() { String::new() } else { tr!("menu.turn_on_first_v1", v1 = miss.join(", ")) };
-        if t.socks {
-            items.push(Item { id, text: tr!("menu.label_open_in_browser_via", label = t.label, need = need), enabled: can && miss.is_empty(), kind: Kind::Action, dot: None });
+        let it = if t.socks {
+            Item { id, text: tr!("menu.label_open_in_browser_via", label = t.label, need = need), enabled: can && miss.is_empty(), kind: Kind::Action, dot: None }
         } else if open_tunnels.contains(&key) {
-            items.push(Item { id, text: tr!("menu.label_tunnel_open_close", label = t.label), enabled: true, kind: Kind::Check(true), dot: None });
+            Item { id, text: tr!("menu.label_tunnel_open_close", label = t.label), enabled: true, kind: Kind::Check(true), dot: None }
         } else if starting.contains(&key) {
-            items.push(Item { id, text: tr!("menu.label_opening", label = t.label), enabled: false, kind: Kind::Check(false), dot: None });
+            Item { id, text: tr!("menu.label_opening", label = t.label), enabled: false, kind: Kind::Check(false), dot: None }
         } else {
-            items.push(Item { id, text: format!("{}: {}{need}", t.label, crate::lang::t("menu.open_page")), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None });
-        }
+            Item { id, text: format!("{}: {}{need}", t.label, crate::lang::t("menu.open_page")), enabled: s.online() && !s.busy && miss.is_empty(), kind: Kind::Check(false), dot: None }
+        };
+        kids.push((t.group.as_str(), it));
     }
     for c in &m.commands {
         // команда открывается в терминале: там видно, что она делает, и там же sudo спросит пароль
-        items.push(Item::action(format!("m:{i}:cmd:{}", c.id), if c.icon.is_empty() { c.label.clone() } else { format!("{}  {}", c.icon, c.label) }, m.local || s.online()));
+        kids.push((c.group.as_str(), Item::action(format!("m:{i}:cmd:{}", c.id), if c.icon.is_empty() { c.label.clone() } else { format!("{}  {}", c.icon, c.label) }, m.local || s.online())));
+    }
+    let mut groups: Vec<(&str, Vec<Item>)> = Vec::new();
+    for (g, it) in kids {
+        if g.is_empty() {
+            items.push(it);
+        } else if let Some((_, v)) = groups.iter_mut().find(|(x, _)| *x == g) {
+            v.push(it);
+        } else {
+            groups.push((g, vec![it]));
+        }
+    }
+    for (n, (g, sub)) in groups.into_iter().enumerate() {
+        items.push(Item { id: format!("sub:{i}:g{n}"), text: g.to_string(), enabled: true, kind: Kind::Sub(sub), dot: None });
     }
     if let Some(st) = &s.status {
         if let Some(list) = &st.containers {

@@ -424,6 +424,7 @@
   "page.settings.icon": "Icon",
   "page.settings.interfaces_ifaces_services_count": "Interfaces: {ifaces}. Services: {count}",
   "page.settings.invalid_filter_bad_lowercase_latin": "Invalid filter: {bad} - lowercase Latin letters, digits, dot, hyphen and *",
+  "page.settings.item_group_hint": "A submenu inside the machine; services, tunnels and commands can share one group. Empty: right in the machine menu. Order and group are easy to change by dragging in the list on the left.",
   "page.settings.key": "key",
   "page.settings.key_file": "Key file",
   "page.settings.kubeconfig_file": "kubeconfig file",

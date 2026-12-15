@@ -424,6 +424,7 @@
   "page.settings.icon": "Значок",
   "page.settings.interfaces_ifaces_services_count": "Интерфейсы: {ifaces}. Служб: {count}",
   "page.settings.invalid_filter_bad_lowercase_latin": "Недопустимый фильтр: {bad} - строчные латинские буквы, цифры, точка, дефис и *",
+  "page.settings.item_group_hint": "Подменю внутри машины; в одну группу можно сложить службы, туннели и команды. Пусто - прямо в меню машины. Порядок и группу удобно менять перетаскиванием в списке слева.",
   "page.settings.key": "ключ",
   "page.settings.key_file": "Файл ключа",
   "page.settings.kubeconfig_file": "Файл kubeconfig",

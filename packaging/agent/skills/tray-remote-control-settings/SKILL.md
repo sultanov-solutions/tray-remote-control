@@ -97,6 +97,7 @@ Either `type`, or the explicit keys:
 | `toggle` | `{ "on": "...", "off": "..." }` | Commands to switch. Without `toggle`: `sudo systemctl start/stop <unit>`. Without `systemctl`, both `on` and `off` are required. |
 | `type` | `unit:NAME`, `unit:NAME:IFACE` | Short form; do not combine with the keys above. |
 | `label` | text | Menu title. |
+| `group` | text | Submenu inside the machine menu; services, tunnels and commands may share one group. Also on tunnels and commands. |
 
 - `systemctl` or `iface` is required (or `type`).
 - Short form: `"docker": "unit:docker"`.
@@ -118,6 +119,7 @@ Either `type`, or the explicit keys:
 | `browser` | full path | Browser for this tunnel only. |
 | `profile` | name | Browser profile folder name for this socks tunnel. |
 | `label` | text | Menu title. |
+| `group` | text | Submenu inside the machine menu (see services). |
 
 A forward may have `path` or `url`, not both. A socks tunnel may not have `path` or `https`; it
 uses one proxy per machine (shared with clusters that go through it; menu item "Proxy") and starts the browser with a profile of the machine (in the system temp folder) that resolves names through
@@ -132,7 +134,7 @@ the proxy; `port` is optional for socks (preferred port, otherwise a free one) (
 }
 ```
 
-`run` is required (short form: the string is the command and the label). Up to 300 characters;
+`run` is required (short form: the string is the command and the label); `group` puts it into a submenu inside the machine, as for services. Up to 300 characters;
 not allowed: `"`, `'`, `%`, backticks, `{`, `}`, control characters, a trailing `\`. A click opens a
 terminal on the machine (`ssh -t`) and runs it there. `icon`: `terminal`,
 `edit`, `gear`, `play`, `stop`, `refresh`, `star`, `bolt`, `check`, `cross`, `warn`, `list`,

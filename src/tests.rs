@@ -1491,6 +1491,18 @@ fn prod_machine_is_marked_in_the_menu() {
 }
 
 #[test]
+fn machine_items_are_grouped() {
+    let c = Config::from_text(r#"{ "local": false, "machines": { "shop": { "host": "10.0.0.1", "user": "u",
+        "commands": { "top": { "run": "htop", "group": "Tools" }, "up": "uptime", "df": { "run": "df -h", "group": "Shop" } },
+        "tunnels": { "web": { "port": 8080, "to": "10.0.0.2:80", "group": "Shop" } } } } }"#);
+    let mut t = String::new();
+    model::dump(&model::build(&c, &[MState::default()], &[], &[], false), 0, &mut t);
+    // без группы - прямо в меню машины; группы - подменю в порядке первого появления, туннели раньше команд
+    let (up, shop, web, df, tools, top) = ["uptime", "Shop", "web", "df -h", "Tools", "htop"].map(|x| t.find(x).unwrap_or_else(|| panic!("{x}: {t}"))).into();
+    assert!(up < shop && shop < web && web < df && df < tools && tools < top, "{t}");
+}
+
+#[test]
 fn chosen_terminal_arguments() {
     use crate::platform::{terminal_line, terminal_name, Term};
     assert_eq!(terminal_name("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe"), "wt");

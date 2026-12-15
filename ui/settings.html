@@ -28,6 +28,7 @@
   .item.sel::before { content: ""; position: absolute; left: 0; top: 9px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .tag { color: var(--faint); font-size: 11px; margin-left: 8px; }
+  .group.kid { margin-left: 32px; cursor: default; }
   .group { margin: 10px 16px 2px 24px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; cursor: grab; }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   .chev { width: 20px; height: 32px; margin: 0 2px 0 -6px; display: flex; align-items: center; justify-content: center; flex: none; }
@@ -343,27 +344,46 @@ function renderSide() {
     if (!mine) { row.draggable = true; row.ondragstart = e => { dragging = name; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); }; row.ondragend = () => { dragging = null; }; }
     zone(row, place, name === LOCAL_V ? "" : groupOf(name));
     if (!isOpen) return;
-    // перетаскивание внутри машины: только в своём списке (службы, туннели, команды), порядок ключей = порядок меню
-    const child = (list, id, row) => {
-      row.draggable = true;
-      row.ondragstart = e => { draggingChild = { machine: name, list, id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); };
-      row.ondragend = () => { draggingChild = null; };
+    // перетаскивание внутри машины: на строку своего списка - новое место и её группа,
+    // на строку другого списка или на заголовок - только группа; порядок ключей = порядок меню
+    const drop = (row, can, put) => {
       const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
       const clear = () => row.classList.remove("drop-before", "drop-after");
-      const can = () => draggingChild && draggingChild.machine === name && draggingChild.list === list && draggingChild.id !== id;
       row.ondragover = e => { if (!can()) return; e.preventDefault(); e.stopPropagation(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
       row.ondragleave = clear;
-      row.ondrop = e => { e.preventDefault(); e.stopPropagation(); clear(); if (!can()) return; moveChild(m[list], draggingChild.id, id, half(e)); draggingChild = null; renderSide(); };
+      row.ondrop = e => { e.preventDefault(); e.stopPropagation(); clear(); if (!can()) return; put(half(e)); draggingChild = null; renderSide(); };
     };
+    const mine2 = () => draggingChild && draggingChild.machine === name;
+    const regroup = g => { const d = m[draggingChild.list][draggingChild.id]; set(d, "group", g); };
+    const kids = [];
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
-      child("services", sid, item(titleOf(sid, m.services[sid]), tx("page.settings.service"), "child", { kind: "service", name: sid, machine: name }));
+      kids.push(["services", sid, m.services[sid], tx("page.settings.service"), "service"]);
     }
     for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
-      if (typeof t === "object" && t !== null) child("tunnels", tid, item(titleOf(tid, t), t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "child", { kind: "tunnel", name: tid, machine: name }));
+      if (typeof t === "object" && t !== null) kids.push(["tunnels", tid, t, t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "tunnel"]);
     for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
       if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
-      child("commands", cid, item(titleOf(cid, m.commands[cid]), tx("page.settings.command"), "child", { kind: "command", name: cid, machine: name }));
+      kids.push(["commands", cid, m.commands[cid], tx("page.settings.command"), "command"]);
+    }
+    // как в меню: без группы - сразу, затем группы по первому появлению
+    const kg = k => str(k[2].group).trim(), kgroups = [...new Set(kids.map(kg).filter(Boolean))];
+    for (const g of [""].concat(kgroups)) {
+      if (g) {
+        const h = el("div", { className: "group kid", textContent: g });
+        drop(h, () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g, () => regroup(g));
+        side.append(h);
+      }
+      for (const [list, id, d, tag, kind] of kids.filter(k => kg(k) === g)) {
+        const row = item(titleOf(id, d), tag, "child", { kind, name: id, machine: name });
+        row.draggable = true;
+        row.ondragstart = e => { draggingChild = { machine: name, list, id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); };
+        row.ondragend = () => { draggingChild = null; };
+        drop(row, () => mine2() && !(draggingChild.list === list && draggingChild.id === id), after => {
+          regroup(g);
+          if (draggingChild.list === list) moveChild(m[list], draggingChild.id, id, after);
+        });
+      }
     }
     const a1 = el("span", { textContent: tx("page.settings.service_2") }), a2 = el("span", { textContent: tx("page.settings.tunnel_2") }), a3 = el("span", { textContent: tx("page.settings.command_2") });
     a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("page.settings.new_command"));
@@ -515,6 +535,13 @@ function rowLabel(d) {
     tx("page.settings.how_the_entry_is_named"));
 }
 
+/** Группа службы, туннеля или команды: подменю внутри машины, общее для всех трёх. */
+function rowKidGroup(m, d) {
+  const all = ["services", "tunnels", "commands"].flatMap(l => Object.values(m[l] && typeof m[l] === "object" ? m[l] : {}));
+  form.append(el("datalist", { id: "dl-kgroups" }, ...[...new Set(all.map(x => x && typeof x === "object" ? str(x.group).trim() : "").filter(Boolean))].map(g => el("option", { value: g }))));
+  const gi = rowText(tx("page.settings.group"), () => str(d.group), v => set(d, "group", v), tx("page.settings.item_group_hint"));
+  gi.setAttribute("list", "dl-kgroups"); gi.addEventListener("change", renderSide);
+}
 function renderForm() {
   form = $("form"); form.textContent = ""; help("");
   const machines = obj(root, "machines"), keys = obj(root, "keys");
@@ -582,6 +609,7 @@ function renderForm() {
     head(titleOf(sel.name, d), tx("page.settings.service_3"), true);
     rowName(machines[sel.machine].services, tx("page.settings.tunnels_refer_to_this_name"));
     rowLabel(d);
+    rowKidGroup(machines[sel.machine], d);
     const nc = netCache[sel.machine] || (netCache[sel.machine] = {});
     const dlU = el("datalist", { id: "dl-units" }), dlI = el("datalist", { id: "dl-ifaces" });
     dlU.replaceChildren(...(nc.units || []).map(([n, st]) => el("option", { value: n, textContent: st })));
@@ -600,6 +628,7 @@ function renderForm() {
     head(titleOf(sel.name, d), tx("page.settings.command_3"), true);
     rowName(machines[sel.machine].commands, tx("page.settings.a_short_identifier_in_latin_2"));
     rowLabel(d);
+    rowKidGroup(machines[sel.machine], d);
     rowText(tx("page.settings.command_3"), () => str(d.run), v => set(d, "run", v), tx("page.settings.the_menu_item_opens_a"), true);
     rowPick(tx("page.settings.menu_icon"), ICONS.map((o, n) => [o[0], tx(o[1], ICONS_EN[n])]), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.the_symbol_before_the_menu"));
   } else if (sel.kind === "tunnel") {
@@ -611,6 +640,7 @@ function renderForm() {
     head(titleOf(sel.name, d), socks ? tx("page.settings.tunnel_proxy") : tx("page.settings.tunnel_port_forwarding"), true);
     rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
     rowLabel(d);
+    rowKidGroup(m, d);
     rowPick(tx("page.settings.type"), [["", tx("page.settings.port_forwarding_a_single_page")], ["socks", tx("page.settings.proxy_the_whole_site_in")]], () => socks ? "socks" : "",
       v => { set(d, "type", v); if (v !== "socks") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
     // у прокси порт свой у сервера и выбирается сам: поле только у проброса
