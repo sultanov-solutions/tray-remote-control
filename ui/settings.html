@@ -163,6 +163,7 @@ const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
 let draggingQGroup = null;              // группа быстрых ссылок, которую тащат за заголовок
+let draggingChild = null;               // служба, туннель или команда, которую тащат внутри машины: { machine, list, id }
 let draggingQuick = null;               // быстрая ссылка (сайт "машина/сайт" или программа), которую тащат
 /** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
 /** Весь список как в файле: сайты ("машина/сайт" или {site, group}) и программы {label, path, icon, group}. */
@@ -342,15 +343,27 @@ function renderSide() {
     if (!mine) { row.draggable = true; row.ondragstart = e => { dragging = name; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); }; row.ondragend = () => { dragging = null; }; }
     zone(row, place, name === LOCAL_V ? "" : groupOf(name));
     if (!isOpen) return;
+    // перетаскивание внутри машины: только в своём списке (службы, туннели, команды), порядок ключей = порядок меню
+    const child = (list, id, row) => {
+      row.draggable = true;
+      row.ondragstart = e => { draggingChild = { machine: name, list, id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); };
+      row.ondragend = () => { draggingChild = null; };
+      const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
+      const clear = () => row.classList.remove("drop-before", "drop-after");
+      const can = () => draggingChild && draggingChild.machine === name && draggingChild.list === list && draggingChild.id !== id;
+      row.ondragover = e => { if (!can()) return; e.preventDefault(); e.stopPropagation(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
+      row.ondragleave = clear;
+      row.ondrop = e => { e.preventDefault(); e.stopPropagation(); clear(); if (!can()) return; moveChild(m[list], draggingChild.id, id, half(e)); draggingChild = null; renderSide(); };
+    };
     for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
       if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
-      item(titleOf(sid, m.services[sid]), tx("page.settings.service"), "child", { kind: "service", name: sid, machine: name });
+      child("services", sid, item(titleOf(sid, m.services[sid]), tx("page.settings.service"), "child", { kind: "service", name: sid, machine: name }));
     }
     for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
-      if (typeof t === "object" && t !== null) item(titleOf(tid, t), t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "child", { kind: "tunnel", name: tid, machine: name });
+      if (typeof t === "object" && t !== null) child("tunnels", tid, item(titleOf(tid, t), t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "child", { kind: "tunnel", name: tid, machine: name }));
     for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
       if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
-      item(titleOf(cid, m.commands[cid]), tx("page.settings.command"), "child", { kind: "command", name: cid, machine: name });
+      child("commands", cid, item(titleOf(cid, m.commands[cid]), tx("page.settings.command"), "child", { kind: "command", name: cid, machine: name }));
     }
     const a1 = el("span", { textContent: tx("page.settings.service_2") }), a2 = el("span", { textContent: tx("page.settings.tunnel_2") }), a3 = el("span", { textContent: tx("page.settings.command_2") });
     a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("page.settings.new_command"));
@@ -400,6 +413,13 @@ function moveGroup(name, target, after) {
   if (!mine.length || !there.length) return;
   rest.splice(after ? there[there.length - 1] + 1 : there[0], 0, ...mine);
   writeOrder(rest);
+}
+/** Ставит запись `key` объекта перед `target` или после него (порядок ключей в файле). */
+function moveChild(o, key, target, after) {
+  const all = Object.entries(o), v = o[key], order = all.map(([k]) => k).filter(k => k !== key);
+  order.splice(order.indexOf(target) + (after ? 1 : 0), 0, key);
+  for (const k of Object.keys(o)) delete o[k];
+  for (const k of order) o[k] = k === key ? v : all.find(([x]) => x === k)[1];
 }
 /** Переписывает машины в файле в этом порядке (прочие записи - в конец). */
 function writeOrder(order) {

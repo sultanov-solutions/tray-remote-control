@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The settings window sorts inside a machine: services, tunnels and commands are dragged to a new place in their list, and the menu follows that order.
+
 ## [0.11.0] - 2026-12-14
 
 Terminals open in the program you choose, with a window and tabs per machine; production machines ask before risky actions; the connection IP is one click away.
