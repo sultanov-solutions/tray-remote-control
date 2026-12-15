@@ -169,6 +169,7 @@ const open = new Set();                 // раскрытые машины
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
 let draggingQGroup = null;              // группа быстрых ссылок, которую тащат за заголовок
+let draggingKGroup = null;              // группа внутри машины, которую тащат за папку: { machine, g }
 let draggingChild = null;               // служба, туннель или команда, которую тащат внутри машины: { machine, list, id }
 let draggingQuick = null;               // быстрая ссылка (сайт "машина/сайт" или программа), которую тащат
 /** «Быстрые ссылки»: список "машина/сайт" по порядку меню; пустой список из файла убирается. */
@@ -385,7 +386,9 @@ function renderSide() {
       kids.push(["commands", cid, m.commands[cid], tx("page.settings.command"), "command", "command"]);
     }
     // как в меню: без группы - сразу, затем группы по первому появлению
-    const kg = k => str(k[2].group).trim(), kgroups = [...new Set(kids.map(kg).filter(Boolean))];
+    // порядок групп как в меню: из "groups" машины, остальные - по первому появлению
+    const named = Array.isArray(m.groups) ? m.groups.map(str) : [], rank = g => { const i = named.indexOf(g); return i < 0 ? named.length : i; };
+    const kg = k => str(k[2].group).trim(), kgroups = [...new Set(kids.map(kg).filter(Boolean))].map((g, i) => [g, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
     const leaf = ([list, id, d, tag, kind, icon], g) => ({ text: titleOf(id, d), icon, tip: tag, cls: "child", target: { kind, name: id, machine: name }, kids: [],
       hook: row => {
         drag(row, () => { draggingChild = { machine: name, list, id }; }, () => { draggingChild = null; });
@@ -394,7 +397,22 @@ function renderSide() {
     node.kids = kids.filter(k => !kg(k)).map(k => leaf(k, ""));
     for (const g of kgroups)
       node.kids.push(Object.assign({ text: g, icon: "folder", cls: "child", kids: kids.filter(k => kg(k) === g).map(k => leaf(k, g)),
-        hook: row => drop(row, () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g, () => regroup(g)) }, folder("kg:" + name + ":" + g)));
+        hook: row => {
+          // папку группы можно тащить на другую папку этой машины: новый порядок пишется в "groups"
+          drag(row, () => { draggingKGroup = { machine: name, g }; }, () => { draggingKGroup = null; });
+          const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
+          const clear = () => row.classList.remove("drop-before", "drop-after");
+          const canG = () => draggingKGroup && draggingKGroup.machine === name && draggingKGroup.g !== g;
+          const canC = () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g;
+          row.ondragover = e => { if (!canG() && !canC()) return; e.preventDefault(); e.stopPropagation(); const a = canG() && half(e); row.classList.toggle("drop-before", canG() && !a); row.classList.toggle("drop-after", !!a || canC()); };
+          row.ondragleave = clear;
+          row.ondrop = e => {
+            e.preventDefault(); e.stopPropagation(); clear();
+            if (canG()) { const order = kgroups.filter(x => x !== draggingKGroup.g); order.splice(order.indexOf(g) + (half(e) ? 1 : 0), 0, draggingKGroup.g); m.groups = order; }
+            else if (canC()) regroup(g);
+            draggingKGroup = draggingChild = null; renderSide();
+          };
+        } }, folder("kg:" + name + ":" + g)));
     const a1 = el("span", { textContent: tx("page.settings.service_2") }), a2 = el("span", { textContent: tx("page.settings.tunnel_2") }), a3 = el("span", { textContent: tx("page.settings.command_2") });
     a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("page.settings.new_command"));
     a1.onclick = () => addChild(mine ? ensureLocal() : name, "services", "service", tx("page.settings.new_service"));
@@ -890,7 +908,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
 const ROOT_ORDER = ["refresh", "browser", "editor", "terminal", "terminal_tabs", "terminal_args", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
-const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "groups", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */

@@ -186,7 +186,7 @@ The name is Latin letters, digits, `.`, `_`, `-` (up to 63 characters).
 | `prod` | `true` - a production machine: *· PROD* next to its name in the menu; restart, stop, shutdown, turning a service off, deleting files, and also turning a service on, starting a container and menu commands ask in a warning window that names the machine first, with *No* as the default (in the file window Enter does not confirm a deletion). |
 | `local` | `true` - this computer: commands run here without SSH (replaces the built-in "This computer" entry). |
 | `mcp` | AI agent access: `read` or `act`; default none. See [AI agents](#ai-agents-mcp). |
-| `services`, `tunnels`, `commands` | See below. Their order in the file is the order in the menu; in the settings window drag them inside the machine to reorder. `"group"` on a service, tunnel or command puts it into a submenu of the machine menu; one group can hold all three kinds (in the settings window: the *Group* field, or drag onto a group heading). |
+| `services`, `tunnels`, `commands` | See below. Their order in the file is the order in the menu; in the settings window drag them inside the machine to reorder. `"group"` on a service, tunnel or command puts it into a submenu of the machine menu; one group can hold all three kinds (in the settings window: the *Group* field, or drag onto a group heading). `"groups": ["...", ...]` on the machine sets the order of these groups (others follow); in the settings window drag a group folder onto another one. |
 
 ### Service (`services.<name>`)
 

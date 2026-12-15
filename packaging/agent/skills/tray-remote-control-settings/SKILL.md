@@ -82,6 +82,7 @@ one, so keep all names unique.
 | `prod` | `true` | Production machine: marked in the menu; risky actions, and also service on, container start and menu commands, ask in a warning dialog with "No" as default. Agents (MCP) are not asked - limit them with `mcp`. |
 | `local` | `true` | This computer, no SSH; replaces the built-in entry (the settings window shows it as the fixed "This computer" entry); to give agents access: `"machines": { "local": { "local": true, "mcp": "read" } }`. Without `docker` it behaves like the built-in one (containers shown if docker is installed). `services` work except on Windows; tunnels are skipped; `jump` is ignored; there is no file window, SSH terminal or shutdown. On Windows its `commands` run in `cmd.exe` (no `sudo`). |
 | `mcp` | `"read"` or `"act"` | AI agent access through MCP; default none (the agent does not see the machine). `read`: state, logs, any file the SSH user can read; `act`: also commands, file writes, container and service actions. Set it only when the person asks. |
+| `groups` | `["name", ...]` | Order of the groups inside the machine (`group` of services, tunnels, commands); groups not named here follow. |
 | `services` | object | See below. |
 | `tunnels` | object | See below. |
 | `commands` | object | See below. |

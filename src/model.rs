@@ -409,6 +409,8 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
             groups.push((g, vec![it]));
         }
     }
+    // порядок групп - из "groups" машины, не названные там - после, по первому появлению
+    groups.sort_by_key(|(g, _)| m.groups.iter().position(|x| x == g).unwrap_or(usize::MAX));
     for (n, (g, sub)) in groups.into_iter().enumerate() {
         items.push(Item { id: format!("sub:{i}:g{n}"), text: g.to_string(), enabled: true, kind: Kind::Sub(sub), dot: None });
     }

@@ -1500,6 +1500,12 @@ fn machine_items_are_grouped() {
     // без группы - прямо в меню машины; группы - подменю в порядке первого появления, туннели раньше команд
     let (up, shop, web, df, tools, top) = ["uptime", "Shop", "web", "df -h", "Tools", "htop"].map(|x| t.find(x).unwrap_or_else(|| panic!("{x}: {t}"))).into();
     assert!(up < shop && shop < web && web < df && df < tools && tools < top, "{t}");
+    // "groups" у машины задаёт порядок групп
+    let c = Config::from_text(r#"{ "local": false, "machines": { "shop": { "host": "10.0.0.1", "user": "u", "groups": ["Tools"],
+        "commands": { "df": { "run": "df -h", "group": "Shop" }, "top": { "run": "htop", "group": "Tools" } } } } }"#);
+    let mut t = String::new();
+    model::dump(&model::build(&c, &[MState::default()], &[], &[], false), 0, &mut t);
+    assert!(t.find("Tools").unwrap() < t.find("Shop").unwrap(), "{t}");
 }
 
 #[test]
