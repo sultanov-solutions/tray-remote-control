@@ -73,6 +73,8 @@ jobs:
 
   build:
     needs: release
+    # always(): the skipped gate (tag, by hand) would otherwise skip every job after it
+    if: always() && needs.release.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -184,7 +186,7 @@ jobs:
   # token, public_repo); without it the job only says so.
   winget:
     needs: build
-    if: github.event_name != 'workflow_run'
+    if: always() && github.event_name != 'workflow_run' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
