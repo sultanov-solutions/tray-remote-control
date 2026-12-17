@@ -607,6 +607,7 @@ function renderForm() {
     rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
     form.append(el("div"));
     rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
+    rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true);
     rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
     rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
   } else if (sel.kind === "key") {

@@ -1617,3 +1617,10 @@ fn picture_with_state_dot() {
     assert_eq!(at(12, 8)[3], 0, "прозрачная кайма вокруг точки");
     assert_eq!(at(2, 2), &[200, 200, 200, 200][..], "остальная картинка не тронута");
 }
+
+#[test]
+fn launch_parameters_split() {
+    use crate::platform::split_args;
+    assert_eq!(split_args(r#"--d="A\B" -x  "two words" """#), [r#"--d=A\B"#, "-x", "two words", ""]);
+    assert!(split_args("  ").is_empty());
+}

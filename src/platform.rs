@@ -521,9 +521,20 @@ pub fn open(target: &str) -> std::io::Result<()> {
 }
 
 /// Запускает программу этого компьютера из «Быстрых ссылок»; рабочая папка - папка программы.
-pub fn launch(path: &str) -> std::io::Result<()> {
+pub fn launch(path: &str, args: &str) -> std::io::Result<()> {
     let dir = Path::new(path).parent().filter(|d| d.is_dir()).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    let mut cmd = if cfg!(windows) {
+    let mut cmd = if cfg!(windows) && !args.is_empty() {
+        // параметры передаются только самой программе: оболочка их ярлыку не передаёт
+        if !path.to_ascii_lowercase().ends_with(".exe") {
+            return Err(std::io::Error::other(crate::lang::t("app.launch_parameters_need_exe")));
+        }
+        #[allow(unused_mut)]
+        let mut c = Command::new(path);
+        // строка как в командной строке Windows, без своих кавычек поверх
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::raw_arg(&mut c, args);
+        c
+    } else if cfg!(windows) {
         // через оболочку: так запускаются и .exe, и ярлыки .lnk
         let mut c = Command::new("rundll32.exe");
         c.args(["url.dll,FileProtocolHandler", path]);
@@ -531,6 +542,9 @@ pub fn launch(path: &str) -> std::io::Result<()> {
     } else if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
         c.arg(path);
+        if !args.is_empty() {
+            c.arg("--args").args(split_args(args));
+        }
         c
     } else if path.ends_with(".desktop") {
         let mut c = Command::new("gio");
@@ -538,12 +552,38 @@ pub fn launch(path: &str) -> std::io::Result<()> {
         c
     } else {
         // xdg-open программы не запускает, а открывает как файлы
-        Command::new(path)
+        let mut c = Command::new(path);
+        c.args(split_args(args));
+        c
     };
     let mut child = cmd.current_dir(dir).stdin(std::process::Stdio::null()).spawn()?;
     // на Linux программа - прямой потомок значка: дождаться, чтобы после неё не висел зомби
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// Строка параметров -> аргументы без оболочки: пробелы делят, двойные кавычки склеивают.
+pub fn split_args(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+    for ch in s.chars() {
+        match ch {
+            '"' => (quoted, any) = (!quoted, true),
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                }
+                any = false;
+            }
+            c => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(cur);
+    }
+    out
 }
 
 /// Открывает текстовый файл для правки.

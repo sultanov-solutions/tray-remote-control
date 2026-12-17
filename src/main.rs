@@ -1499,7 +1499,7 @@ impl App {
             }
             _ if id.starts_with("p:") => {
                 if let Some(config::Quick::Program(p)) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.quick.get(n)).map(|q| &q.what) {
-                    if let Err(e) = platform::launch(&p.path) {
+                    if let Err(e) = platform::launch(&p.path, &p.args) {
                         alert(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
                     }
                 }

@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - *Settings ▸ Notifications* in the tray menu turns background notifications off (machine lost or back online, tunnel closed, command finished); errors of an action you just clicked still show.
+- Quick-links programs take launch parameters (`args`, field *Launch parameters* in the settings window), e.g. HeidiSQL opening a saved session: `--d="Server"`. A path written with quotes and parameters in the program field now gets a clear hint.
 
 ## [0.12.0] - 2026-12-15
 
