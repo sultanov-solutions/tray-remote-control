@@ -434,7 +434,7 @@
   "page.settings.kubernetes_clusters": "Kubernetes clusters",
   "page.settings.language": "Язык / Language",
   "page.settings.launch_parameters": "Launch parameters",
-  "page.settings.launch_parameters_hint": "As on the command line, for example --d=\"Server\". On Windows only for an .exe",
+  "page.settings.launch_parameters_hint": "As on the command line, for example -d=\"Server\". On Windows only for an .exe",
   "page.settings.log_in_via": "Log in via",
   "page.settings.machine": "Machine",
   "page.settings.machine_2": "machine",

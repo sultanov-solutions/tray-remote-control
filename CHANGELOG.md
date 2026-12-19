@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+A switch for notifications; quick-links programs start with your own launch parameters.
+
 ### Added
 
 - *Settings ▸ Notifications* in the tray menu turns background notifications off (machine lost or back online, tunnel closed, command finished); errors of an action you just clicked still show.
-- Quick-links programs take launch parameters (`args`, field *Launch parameters* in the settings window), e.g. HeidiSQL opening a saved session: `--d="Server"`. A path written with quotes and parameters in the program field now gets a clear hint.
+- Quick-links programs take launch parameters (`args`, field *Launch parameters* in the settings window), e.g. HeidiSQL opening a saved session: `-d="Server"`. A path written with quotes and parameters in the program field now gets a clear hint.
 
 ## [0.12.0] - 2026-12-15
 
@@ -294,6 +298,7 @@ First public release: the tray application rewritten in Rust.
 - `--selftest` mode: renders the menu as text from a saved answer, no window and no network.
 - Builds for Windows, Linux and macOS.
 
+[0.13.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.13.0
 [0.12.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.12.0
 [0.11.0]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.11.0
 [0.10.1]: https://github.com/sultanov-solutions/tray-remote-control/releases/tag/v0.10.1
