@@ -7,29 +7,28 @@
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg-window); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-body); display: flex; flex-direction: column; align-items: center; padding: 22px 28px; overflow-y: auto; user-select: none; cursor: default; }
-  h1 { margin: 0 0 14px; font-size: 21px; font-weight: normal; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+  /* всё окно - одна карточка по центру */
+  .card { display: flex; flex-direction: column; align-items: center; padding: 22px 28px 24px; max-width: 100%; }
+  h1 { margin: 0 0 16px; font-size: var(--fs-h1); font-weight: var(--fw-bold); letter-spacing: -.01em; text-align: center; }
   /* QR всегда на белом: так его читают камеры */
-  #qrbox { background: #fff; border-radius: 10px; padding: 0; line-height: 0; }
+  #qrbox { background: #fff; border-radius: var(--r-lg); padding: 0; line-height: 0; border: 1px solid var(--border); }
   #qrbox.off canvas { opacity: .12; }
   canvas { width: 300px; height: 300px; image-rendering: pixelated; display: block; }
   #qrbox.hide { display: none; }
-  #code { margin: 18px 0 4px; font: bold 34px var(--font-mono); letter-spacing: 3px; user-select: text; }
+  #code { margin: 18px 0 4px; font: var(--fw-bold) 34px var(--font-mono); letter-spacing: 3px; user-select: text; }
   #code.off { color: var(--text-faint); text-decoration: line-through; }
-  #timer { color: var(--text-muted); margin-bottom: 14px; }
+  #timer { color: var(--text-muted); font-size: var(--fs-label); font-variant-numeric: tabular-nums; margin-bottom: 14px; }
   #timer.off { color: var(--danger); }
-  p { color: var(--text-muted); line-height: 19px; text-align: center; max-width: 440px; margin: 4px 0; }
+  p { color: var(--text-muted); font-size: var(--fs-label); line-height: var(--lh-body); text-align: center; max-width: 440px; margin: 4px 0; }
   #err, #big { color: var(--danger); text-align: center; max-width: 440px; margin: 10px 0; }
-  #big { font-size: 15px; }
-  #btns { display: flex; gap: 8px; margin-top: 18px; }
-  button { font: inherit; color: var(--text-muted); background: transparent; border: 1px solid var(--border-input); border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
-  button:hover { background: var(--border-subtle); color: var(--text); }
-  button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); padding: 0 20px; }
-  button.primary:hover, button.primary:active { filter: brightness(1.08); }
+  #big { font-size: var(--fs-h3); }
+  #btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+<div class="card">
 <h1 id="title"></h1>
 <div id="err" hidden></div>
 <div id="big" hidden></div>
@@ -39,9 +38,10 @@
 <p id="how"></p>
 <p id="what"></p>
 <div id="btns">
-  <button id="save"></button>
-  <button id="new"></button>
-  <button id="close"></button>
+  <button class="btn" id="save"></button>
+  <button class="btn" id="new"></button>
+  <button class="btn ghost" id="close"></button>
+</div>
 </div>
 <script>
 "use strict";
@@ -75,7 +75,7 @@ let shown = null;
 function draw(size, modules) {
   shown = [size, modules];
   const c = $("qr"), quiet = 4, n = size + quiet * 2, dpr = window.devicePixelRatio || 1;
-  const avail = Math.min(innerWidth - 56, Math.max(200, innerHeight - 400)) * dpr;
+  const avail = Math.min(innerWidth - 100, Math.max(200, innerHeight - 420)) * dpr;      // поля окна и карточки, текст и кнопки под кодом
   const scale = Math.max(1, Math.floor(avail / n));
   c.width = c.height = n * scale;
   c.style.width = c.style.height = c.width / dpr + "px";

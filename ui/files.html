@@ -10,41 +10,40 @@
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg-window); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-body); display: flex; flex-direction: column; overflow: hidden; user-select: none; cursor: default; }
   svg { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-  button { height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--border-input); background: transparent; color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
-  button:hover:not(:disabled) { border-color: var(--text-faint); background: var(--border-subtle); }
+  /* кнопки - как .btn из ui.css */
+  button { height: var(--h-button); padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--border-input); background: var(--bg-button); color: var(--text); font: inherit; font-size: var(--fs-control); font-weight: var(--fw-medium); cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--text-faint); }
   button:disabled { color: var(--text-faint); cursor: default; }
-  button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+  button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); font-weight: var(--fw-semibold); }
   button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); filter: brightness(1.08); }
-  button.nav { width: 32px; padding: 0; border-color: transparent; display: flex; align-items: center; justify-content: center; flex: none; color: var(--text-muted); }
-  button.nav:hover:not(:disabled) { color: var(--text); border-color: transparent; background: var(--accent-soft); }
+  button.nav { width: 32px; padding: 0; border-color: transparent; background: none; display: flex; align-items: center; justify-content: center; flex: none; color: var(--text-muted); }
+  button.nav:hover:not(:disabled) { color: var(--text); border-color: transparent; background: var(--border-subtle); }
   button.nav:disabled { color: var(--text-faint); opacity: .5; }
-  button.tool { border-color: transparent; padding: 0 10px; display: flex; align-items: center; gap: 7px; color: var(--text); }
-  button.tool:hover:not(:disabled) { border-color: transparent; background: var(--accent-soft); }
+  button.tool { border-color: transparent; background: none; padding: 0 10px; display: flex; align-items: center; gap: 7px; color: var(--text); }
+  button.tool:hover:not(:disabled) { border-color: transparent; background: var(--border-subtle); }
   button.tool svg { color: var(--text-muted); } button.tool:disabled svg { opacity: .5; }
-  input[type=text] { height: 32px; padding: 0 10px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-input); border-radius: 7px; font: inherit; outline: none; user-select: text; }
-  input[type=text]:focus { border-color: var(--accent); }
+  input[type=text] { height: 32px; padding: 0 10px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-md); font: inherit; font-size: var(--fs-control); outline: none; user-select: text; }
+  input[type=text]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
 
   /* адресная строка */
-  #top { display: flex; gap: 4px; padding: 10px 12px 8px; background: var(--bg-rail); align-items: center; }
-  #address { flex: 1; min-width: 0; height: 32px; margin: 0 4px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: 7px; display: flex; align-items: center; overflow: hidden; cursor: text; }
+  #top { display: flex; gap: 4px; padding: 10px 12px 8px; background: var(--bg-surface); align-items: center; }
+  #address { flex: 1; min-width: 0; height: 32px; margin: 0 4px; background: var(--bg-input); border: 1px solid var(--border-input); border-radius: var(--r-md); display: flex; align-items: center; overflow: hidden; cursor: text; }
   #address:hover { border-color: var(--text-faint); }
   #crumbs { display: flex; align-items: center; padding: 0 4px; white-space: nowrap; overflow: hidden; flex: none; max-width: 100%; }
   #crumbs span.seg { padding: 4px 7px; border-radius: 5px; cursor: pointer; }
-  #crumbs span.seg:hover { background: var(--accent-soft); }
+  #crumbs span.seg:hover { background: var(--border-subtle); }
   #crumbs span.sep { color: var(--text-faint); padding: 0 1px; }
-  #address input { display: none; flex: 1; min-width: 0; height: 30px; border: none; background: transparent; }
+  #address input { display: none; flex: 1; min-width: 0; height: 30px; border: none; background: transparent; box-shadow: none; }
   #address.edit { border-color: var(--accent); } #address.edit #crumbs { display: none; } #address.edit input { display: block; }
   #filter { width: 170px; flex: none; }
   /* строка команд */
-  #bar { display: flex; gap: 2px; padding: 0 12px 8px; background: var(--bg-rail); border-bottom: 1px solid var(--border); align-items: center; }
+  /* строка команд: в узком окне переносится на следующую строку, подписи остаются */
+  #bar { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 12px 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); align-items: center; }
   #bar .split { width: 1px; height: 18px; background: var(--border-input); margin: 0 6px; flex: none; }
   #bar .gap { flex: 1; min-width: 4px; }
   #bar button { flex: none; }
-  /* в узком окне у действий над выбранным остаются одни значки */
-  @media (max-width: 1120px) { #bar button.sel-act { font-size: 0; gap: 0; padding: 0 9px; } }
-  @media (max-width: 1010px) { #auto span, #dots span { display: none; } #auto, #dots { padding: 0 9px; } }
-  @media (max-width: 760px) { #bar button.tool { font-size: 0; gap: 0; padding: 0 9px; } #bar button.tool span { display: none; } #filter { width: 120px; } #side { display: none; } }
-  #changed { display: none; padding: 8px 14px; background: var(--warn-bg); border-bottom: 1px solid var(--border); align-items: center; gap: 10px; }
+  @media (max-width: 760px) { #filter { width: 120px; } #side { display: none; } }
+  #changed { display: none; padding: 8px 14px; background: var(--warn-bg); color: var(--warn-ink); border-bottom: 1px solid var(--border); align-items: center; gap: 10px; font-size: var(--fs-label); }
   #changed.on { display: flex; }
   #changed .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -56,7 +55,7 @@
   body.con #console { display: flex; } body.con #congrip { display: block; }
   body.conmax #top, body.conmax #bar, body.conmax #changed, body.conmax #body, body.conmax #congrip, body.conmax #status { display: none; }
   body.conmax #console { flex: 1; height: auto; }
-  #conhead { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; color: var(--text-muted); font-size: 12px; background: var(--bg-rail); border-bottom: 1px solid var(--border); }
+  #conhead { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; color: var(--text-muted); font-size: var(--fs-hint); background: var(--bg-rail); border-bottom: 1px solid var(--border); }
   #conhead .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #conhead .state { white-space: nowrap; } #conhead .state.err { color: var(--danger); } #conhead .state.run { color: var(--accent); }
   #conhead button.nav { width: 26px; height: 24px; }
@@ -68,17 +67,18 @@
   body.dragging-in #drop { display: flex; }
   body.dragging-out, body.dragging-out * { cursor: grabbing !important; }
   /* боковая панель */
-  #side { width: 190px; flex: none; background: var(--bg-rail); border-right: 1px solid var(--border); overflow-y: auto; padding: 8px 0; }
-  #side .cap { margin: 10px 16px 4px; color: var(--text-faint); font-size: var(--fs-caps); font-weight: bold; letter-spacing: .3px; }
-  #side .place { display: flex; align-items: center; gap: 9px; height: 30px; margin: 1px 8px; padding: 0 9px; border-radius: 6px; cursor: pointer; color: var(--text-muted); }
-  #side .place:hover { background: var(--border-subtle); color: var(--text); }
-  #side .place.on { background: var(--accent-soft); color: var(--text); }
+  /* «Места» - как список .list из ui.css */
+  #side { width: 200px; flex: none; background: var(--bg-list); border-right: 1px solid var(--border-rail); overflow-y: auto; padding: 4px 8px 12px; }
+  #side .cap { padding: 12px 10px 5px; color: var(--text-faint); font-size: var(--fs-caps); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; }
+  #side .place { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 6px 10px; border-radius: var(--r-md); cursor: pointer; color: var(--text); font-weight: var(--fw-medium); }
+  #side .place:hover { background: var(--border-subtle); }
+  #side .place.on { background: var(--accent-soft); color: var(--accent-ink); }
   #side .place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #side .place svg { color: var(--accent); }
   /* список */
   #pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #head, .row { display: grid; grid-template-columns: 30px minmax(120px, 1fr) 150px 130px 100px; align-items: center; padding: 0 8px 0 10px; }
-  #head { height: 30px; color: var(--text-muted); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
+  #head { height: 32px; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-medium); border-bottom: 1px solid var(--border); background: var(--bg-surface); flex: none; }
   #head span { height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-left: 1px solid transparent; }
   #head span.col { cursor: pointer; } #head span.col:hover { background: var(--border-subtle); color: var(--text); }
   #head span.col + span.col { border-left-color: var(--border); }
@@ -86,13 +86,14 @@
   #head i { font-style: normal; font-size: 9px; color: var(--accent); }
   #list { flex: 1; overflow-y: auto; outline: none; padding: 4px 0 30px; }
   #list:focus-visible { box-shadow: none; }      /* фокус списка виден по рамке текущей строки */
-  .row { height: 28px; margin: 0 4px; padding: 0 4px 0 6px; border: 1px solid transparent; border-radius: 5px; }
+  .row { height: 30px; margin: 0 4px; padding: 0 4px 0 6px; border: 1px solid transparent; border-radius: var(--r-xs); }
   .row:hover { background: var(--border-subtle); }
   .row.sel { background: var(--accent-soft); }
   .row.cur { border-color: var(--accent); }
   .row > span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row > span.ico { padding: 0; display: flex; justify-content: center; }
-  .row .size, .row .time, .row .type { color: var(--text-muted); font-size: 12px; }
+  .row .size, .row .time, .row .type { color: var(--text-muted); font-size: var(--fs-label); }
+  .row .size { font-variant-numeric: tabular-nums; }
   .row svg { color: var(--text-muted); } .row.dir svg { color: var(--accent); fill: var(--accent-soft); }
   .row.other .name { color: var(--text-muted); } .row.hidden .name { color: var(--text-faint); } .row.hidden svg { opacity: .7; }
   /* вид «Список»: только имена, в несколько столбцов */
@@ -106,13 +107,14 @@
   body.v-tiles .row .ico svg { width: 40px; height: 40px; stroke-width: 1; }
   body.v-tiles .row .name { white-space: normal; word-break: break-word; line-height: 1.3; margin-top: 6px; padding: 0 2px; width: 100%; flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   body.v-tiles .row .time, body.v-tiles .row .type { display: none; }
-  body.v-tiles .row .size { padding: 2px 0 0; font-size: 11px; color: var(--text-faint); }
+  body.v-tiles .row .size { padding: 2px 0 0; font-size: var(--fs-caps); color: var(--text-faint); }
   body.v-list .blank, body.v-tiles .blank { grid-column: 1 / -1; }
   .blank span.link { color: var(--accent); cursor: pointer; } .blank span.link:hover { text-decoration: underline; }
   button.tool.active { color: var(--accent); } button.tool.active svg { color: var(--accent); }
   .blank { padding: 50px 14px; color: var(--text-faint); text-align: center; line-height: 1.6; }
   .blank.err { color: var(--danger); }
-  #status { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 14px; color: var(--text-muted); font-size: 12px; border-top: 1px solid var(--border); background: var(--bg-rail); flex: none; }
+  /* строка состояния - как .hint */
+  #status { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 14px; color: var(--text-faint); font-size: var(--fs-hint); border-top: 1px solid var(--border); background: var(--bg-surface); flex: none; }
   #status { position: relative; }
   #status .msg { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* ход передачи: полоска над строкой состояния; без известного объёма - бегущая */
@@ -124,20 +126,20 @@
   #status.err .msg { color: var(--danger); }
 
   /* контекстное меню */
-  #menu { position: fixed; display: none; min-width: 220px; background: var(--bg-surface); border: 1px solid var(--border-input); border-radius: 8px; padding: 5px; box-shadow: var(--shadow-pop); z-index: 5; }
+  #menu { position: fixed; display: none; min-width: 220px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px; box-shadow: var(--shadow-pop); z-index: 5; }
   #menu.on { display: block; }
   #menu .mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 5px; cursor: pointer; }
-  #menu .mi:hover { background: var(--accent-soft); }
+  #menu .mi:hover { background: var(--border-subtle); }
   #menu .mi.off { color: var(--text-faint); cursor: default; } #menu .mi.off:hover { background: transparent; }
   #menu .mi.danger:hover { color: var(--danger); }
-  #menu .mi svg { color: var(--text-muted); } #menu .mi .key { margin-left: auto; padding-left: 24px; color: var(--text-faint); font-size: 11.5px; }
+  #menu .mi svg { color: var(--text-muted); } #menu .mi .key { margin-left: auto; padding-left: 24px; color: var(--text-faint); font-size: var(--fs-meta); }
   #menu .ms { height: 1px; background: var(--border-input); margin: 5px 6px; }
 
   #ask { position: fixed; inset: 0; background: rgba(10,12,16,.45); display: none; align-items: center; justify-content: center; z-index: 9; }
   #ask.on { display: flex; }
-  #ask .box { width: 420px; max-width: calc(100% - 40px); background: var(--bg-surface); border: 1px solid var(--border-input); border-radius: 10px; padding: 20px; }
+  #ask .box { width: 440px; max-width: calc(100% - 40px); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-xl); padding: 22px 24px 18px; box-shadow: var(--shadow-pop); }
   #ask .text { line-height: 1.5; margin-bottom: 14px; white-space: pre-wrap; word-break: break-word; }
-  #ask input { width: 100%; margin-bottom: 16px; display: none; }
+  #ask input { width: 100%; height: var(--h-control); margin-bottom: 16px; display: none; }
   #ask .btns { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
