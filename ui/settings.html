@@ -13,6 +13,10 @@
   .list-body .empty { padding: 20px 10px; }
   .list-caption { cursor: grab; }
   .list-group-items .list-row { min-height: 30px; }
+  .prog-icon { display: inline-grid; place-items: center; flex: none; }
+  .tile .prog-icon img.app-icon { width: 28px; height: 28px; }
+  .tile.md .prog-icon img.app-icon { width: 20px; height: 20px; }
+  .input-row > .tile { align-self: center; }
   .dim { opacity: .5; }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   .detail-head .row > .icon-btn:first-child { margin-left: -6px; }
@@ -151,6 +155,12 @@ function mock(cmd, args) {
   if (cmd === "ifaces") return { ifaces: [["eth0", "10.0.0.5"], ["wg0", "10.8.0.2"], ["docker0", ""]], units: [["ssh", "active, running"], ["docker", "active, running"], ["netbird", "enabled"], ["wg-quick@wg0", "inactive, dead"]] };
   if (cmd === "pick") return { path: "" };
   if (cmd === "pair") return {};
+  if (cmd === "app_icon") {
+    if (!/heidi/i.test(args.src)) return {};
+    const c = document.createElement("canvas"); c.width = c.height = 16; const g = c.getContext("2d");
+    g.fillStyle = "seagreen"; g.fillRect(1, 1, 14, 14); g.fillStyle = "white"; g.font = "bold 11px sans-serif"; g.fillText("H", 4, 12);
+    return { url: c.toDataURL() };
+  }
   return {};
 }
 
@@ -261,7 +271,7 @@ const icon = (name, cls) => { const s = document.createElementNS("http://www.w3.
 // раздел полосы: [ключ, значок, подпись]
 const SECTIONS = [["general", "settings", "page.settings.general"], ["machines", "machine", "page.settings.machines"], ["clusters", "cluster", "page.settings.rail_clusters"],
   ["keys", "key", "page.settings.rail_keys"], ["links", "link", "page.settings.rail_links"]];
-const sectionOf = s => ({ general: "general", cluster: "clusters", key: "keys", program: "links", none: section })[s.kind] || "machines";
+const sectionOf = s => ({ general: "general", cluster: "clusters", key: "keys", program: "links", site: "links", none: section })[s.kind] || "machines";
 let section = "general";
 let tab = "connection";                 // вкладка карточки машины: connection | services | tunnels | commands
 let query = "";                         // поиск по списку раздела
@@ -291,8 +301,8 @@ function firstOf(key) {
   if (key === "machines") { const lk = localKey(); return { kind: "machine", name: lk || LOCAL_V }; }
   if (key === "clusters") { const n = Object.keys(obj(root, "clusters")).find(k => root.clusters[k] && typeof root.clusters[k] === "object"); return n ? { kind: "cluster", name: n } : { kind: "none" }; }
   if (key === "keys") { const n = Object.keys(obj(root, "keys"))[0]; return n ? { kind: "key", name: n } : { kind: "none" }; }
-  const p = quickOrder().find(isProg);
-  return p ? { kind: "program", name: String(quickAll().indexOf(p)) } : { kind: "none" };
+  const p = quickOrder()[0];
+  return !p ? { kind: "none" } : isProg(p) ? { kind: "program", name: String(quickAll().indexOf(p)) } : { kind: "site", name: siteOf(p) };
 }
 function openSection(key, force) {
   if (key === section && sel.kind !== "none" && !force) return;
@@ -309,6 +319,32 @@ function select(target) {
 }
 function render() { renderRail(); renderList(); renderForm(); updateSavebar(); }
 const renderSide = () => { renderList(); updateSavebar(); };
+
+/** Значок программы (своя картинка или сама программа): сразу заглушка, картинка - когда программа окна её сделает. */
+const iconUrls = Object.create(null), iconQueue = [];
+let iconBusy = false;
+function progIcon(src) {
+  const box = el("span", { className: "prog-icon" });
+  box.dataset.iconSrc = src;
+  if (iconUrls[src]) box.append(el("img", { className: "app-icon", src: iconUrls[src], alt: "" }));
+  else {
+    box.append(icon("program"));
+    if (src && !(src in iconUrls) && !iconQueue.includes(src)) { iconQueue.push(src); nextIcon(); }
+  }
+  return box;
+}
+async function nextIcon() {
+  if (iconBusy || !iconQueue.length) return;
+  iconBusy = true;
+  const src = iconQueue.shift(), r = await call("app_icon", { src });
+  iconUrls[src] = (r && r.url) || "";
+  if (iconUrls[src]) for (const b of document.querySelectorAll(".prog-icon")) if (b.dataset.iconSrc === src) {
+    b.replaceChildren(el("img", { className: "app-icon", src: iconUrls[src], alt: "" }));
+    if (b.parentNode.classList.contains("tile")) b.parentNode.classList.add("has-image");
+  }
+  iconBusy = false; nextIcon();
+}
+const progSrc = d => str(d.icon) || str(d.path);
 
 // строка списка: значок, название и подпись, число справа
 function listRow(ico, title, sub, num, on, pick, mono) {
@@ -416,12 +452,12 @@ function listLinks(body, head) {
     if (isProg(ref)) {
       const title = str(ref.label) || stemOf(ref.path);
       if (!matches(title, ref.path, g)) return;
-      row = listRow(icon("program"), title, "", "", sel.kind === "program" && sel.name === String(i), () => select({ kind: "program", name: String(i) }));
+      row = listRow(progIcon(progSrc(ref)), title, "", "", sel.kind === "program" && sel.name === String(i), () => select({ kind: "program", name: String(i) }));
     } else {
       const [mid, tid] = siteOf(ref).split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
       const title = t ? titleOf(tid, t) : siteOf(ref), sub = t ? titleOf(mid, m) : "";
       if (!matches(title, sub, g)) return;
-      row = listRow(icon("page-tunnel"), title, sub, "", false, t ? () => select({ kind: "tunnel", name: tid, machine: mid }) : null);
+      row = listRow(icon("page-tunnel"), title, sub, "", sel.kind === "site" && sel.name === siteOf(ref), () => select({ kind: "site", name: siteOf(ref) }));
       if (!t) row.classList.add("dim");
     }
     n++;
@@ -573,7 +609,9 @@ function head(ico, title, sub, onDelete, subMono, tileCls) {
     row.append(burger);
   }
   titleNode = el("h1", { textContent: title });
-  row.append(el("div", { className: "tile" + (tileCls ? " " + tileCls : "") }, icon(ico, "i")),
+  const tile = el("div", { className: "tile" + (tileCls ? " " + tileCls : "") }, typeof ico === "string" ? icon(ico, "i") : ico);
+  if (tile.querySelector("img")) tile.classList.add("has-image");
+  row.append(tile,
     el("div", { className: "names" }, el("div", { className: "title-line" }, titleNode), sub ? el("div", { className: "sub" + (subMono ? " mono" : ""), textContent: sub, title: sub }) : null));
   if (onDelete) {
     const more = el("button", { className: "icon-btn", type: "button", title: tx("page.settings.more") }, icon("more"));
@@ -686,28 +724,9 @@ function renderForm() {
   } else if (sel.kind === "cluster") {
     renderCluster();
   } else if (sel.kind === "program") {
-    const d = quickAll()[+sel.name];
-    if (!d || typeof d !== "object") { openSection("links"); return; }
-    head("program", str(d.label) || stemOf(d.path), tx("page.settings.program_on_this_computer"), [tx("page.settings.delete"), removeSelected], false, "teal");
-    card(null, 2);
-    rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
-    rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
-    rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
-    rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true, true);
-    rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
-    // пробросы, которые трей поднимает перед запуском программы
-    const ms = root.machines && typeof root.machines === "object" ? root.machines : {};
-    const fw = [];
-    for (const [mid, mm] of Object.entries(ms)) {
-      const ts = mm && typeof mm === "object" && mm.tunnels && typeof mm.tunnels === "object" ? mm.tunnels : {};
-      for (const [tid, tt] of Object.entries(ts)) if (tt && typeof tt === "object" && tt.type !== "socks" && (str(tt.to) || tt.type === "forward")) fw.push([mid + "/" + tid, (str(mm.label) || mid) + " · " + (str(tt.label) || tid)]);
-    }
-    const want = () => Array.isArray(d.tunnels) ? d.tunnels.map(str) : str(d.tunnels) ? [str(d.tunnels)] : [];
-    const tbox = el("div", { className: "picks" });
-    if (!fw.length) tbox.append(el("span", { className: "none", textContent: tx("page.settings.no_forwarding_tunnels_yet") }));
-    for (const [ref, name] of fw)
-      tbox.append(pick(name, want().some(w => w.toLowerCase() === ref.toLowerCase()), on => { const r = want().filter(w => w.toLowerCase() !== ref.toLowerCase()); if (on) r.push(ref); set(d, "tunnels", r.length ? r : ""); }));
-    cell(tx("page.settings.tunnels_before_start"), tbox, tx("page.settings.tunnels_before_start_hint"), true);
+    renderProgram();
+  } else if (sel.kind === "site") {
+    renderSite();
   } else if (sel.kind === "key") {
     head("key", sel.name, tx("page.settings.ssh_key"), [tx("page.settings.delete"), removeSelected]);
     card(null, 2);
@@ -725,6 +744,72 @@ const KIDS = () => ({
   tunnels: [tx("page.settings.tunnels"), tx("page.settings.tunnel_2"), tx("page.settings.new_tunnel"), tx("page.settings.delete_tunnel")],
   commands: [tx("page.settings.commands"), tx("page.settings.command_2"), tx("page.settings.new_command"), tx("page.settings.delete_command")],
 });
+/** Программа из «Быстрых ссылок». */
+function renderProgram() {
+  const d = quickAll()[+sel.name];
+  if (!isProg(d)) { openSection("links", true); return; }
+  head(progIcon(progSrc(d)), str(d.label) || stemOf(d.path), str(d.path) || tx("page.settings.program_on_this_computer"), [tx("page.settings.delete"), removeSelected], !!str(d.path), "teal");
+  card(null, 2);
+  rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
+  rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
+  rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); preview(); }, tx("page.settings.program_path_hint"), true);
+  rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true, true);
+  // значок: превью, путь к своей картинке (можно вписать «файл,номер»), выбрать или сбросить
+  const pv = el("span", { className: "tile md teal" });
+  const preview = () => { pv.classList.remove("has-image"); pv.replaceChildren(progIcon(progSrc(d))); if (iconUrls[progSrc(d)]) pv.classList.add("has-image"); };
+  preview();
+  const ii = el("input", { className: "input mono", type: "text", value: str(d.icon), spellcheck: false, placeholder: tx("page.settings.icon_of_the_program") });
+  ii.oninput = () => set(d, "icon", ii.value.trim());
+  ii.onchange = () => { preview(); renderSide(); };
+  const pickB = el("button", { className: "btn", type: "button", textContent: tx("page.settings.own_picture_pick") });
+  pickB.onclick = async () => { const r = await call("pick", { images: true, current: ii.value }); if (r && r.path) { ii.value = r.path; set(d, "icon", r.path); preview(); renderSide(); updateSavebar(); } };
+  const resetB = el("button", { className: "btn ghost", type: "button", textContent: tx("page.settings.reset") });
+  resetB.onclick = () => { ii.value = ""; set(d, "icon", ""); preview(); renderSide(); };
+  cell(tx("page.settings.icon"), el("div", { className: "input-row" }, pv, ii, pickB, resetB), tx("page.settings.program_icon_hint"), true);
+  // пробросы, которые трей поднимает перед запуском программы
+  const ms = root.machines && typeof root.machines === "object" ? root.machines : {};
+  const fw = [];
+  for (const [mid, mm] of Object.entries(ms)) {
+    const ts = mm && typeof mm === "object" && mm.tunnels && typeof mm.tunnels === "object" ? mm.tunnels : {};
+    for (const [tid, tt] of Object.entries(ts)) if (tt && typeof tt === "object" && tt.type !== "socks" && (str(tt.to) || tt.type === "forward")) fw.push([mid + "/" + tid, (str(mm.label) || mid) + " · " + (str(tt.label) || tid)]);
+  }
+  const want = () => Array.isArray(d.tunnels) ? d.tunnels.map(str) : str(d.tunnels) ? [str(d.tunnels)] : [];
+  const tbox = el("div", { className: "picks" });
+  if (!fw.length) tbox.append(el("span", { className: "none", textContent: tx("page.settings.no_forwarding_tunnels_yet") }));
+  for (const [ref, name] of fw)
+    tbox.append(pick(name, want().some(w => w.toLowerCase() === ref.toLowerCase()), on => { const r = want().filter(w => w.toLowerCase() !== ref.toLowerCase()); if (on) r.push(ref); set(d, "tunnels", r.length ? r : ""); }));
+  cell(tx("page.settings.tunnels_before_start"), tbox, tx("page.settings.tunnels_before_start_hint"), true);
+}
+
+/** Ссылка на сайт: поля прокси-туннеля машины и группа ссылки; сам туннель - в карточке машины. */
+function renderSite() {
+  const ref = sel.name, [mid, tid] = ref.split("/"), machines = obj(root, "machines"), m = machines[mid], d = m && m.tunnels && m.tunnels[tid];
+  if (!quickList().includes(ref)) { openSection("links", true); return; }
+  const drop = async () => {
+    if (!await ask(tf("page.settings.remove_link_name", { name: d ? titleOf(tid, d) : ref }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.remove_from_quick_links"), "primary", true]])) return;
+    mapQuick(r => r === ref ? null : r); openSection("links", true);
+  };
+  head("page-tunnel", d ? titleOf(tid, d) : ref, d ? [str(d.url), tf("page.settings.via_v1", { name: titleOf(mid, m) })].filter(Boolean).join(" · ") : "", [tx("page.settings.remove_from_quick_links"), drop], false, "violet");
+  if (!d || typeof d !== "object") {
+    $("dbody").append(el("div", { className: "note warn" }, icon("warning"), el("span", { textContent: tf("page.settings.link_target_missing", { ref }) })));
+    return;
+  }
+  card(null, 2);
+  rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true, true);
+  rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"), false, true);
+  rowQuickGroup(() => qGroup(quickAll().find(r => siteOf(r) === ref)), v => { setQuick(quickAll().map(r => siteOf(r) === ref ? withGroup(r, v.trim()) : r)); renderSide(); });
+  rowFile(tx("page.settings.browser"), () => str(d.browser), v => set(d, "browser", v), tx("page.settings.optional_a_browser_of_its"), true);
+  const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
+  const box = el("div", { className: "picks" });
+  if (!names.length) box.append(el("span", { className: "none", textContent: tx("page.settings.this_machine_has_no_services") }));
+  for (const n of names)
+    box.append(pick(n, requiresOf(d).includes(n), on => { const r = requiresOf(d).filter(x => x !== n); if (on) r.push(n); set(d, "requires", r.length ? r : ""); }));
+  cell(tx("page.settings.required_services"), box, tx("page.settings.until_the_ticked_services_are"), true);
+  const go = el("button", { className: "btn ghost", type: "button" }, el("span", { textContent: tx("page.settings.open_tunnel_in_machine") }), icon("chevron-right", "i xs"));
+  go.onclick = () => select({ kind: "tunnel", name: tid, machine: mid });
+  $("dbody").append(el("div", null, go));
+}
+
 /** Машина: шапка, вкладки; на вкладках служб, туннелей и команд - раскрывающиеся строки. */
 function renderMachine() {
   const machines = obj(root, "machines"), mname = sel.kind === "machine" ? sel.name : sel.machine;
@@ -1189,7 +1274,7 @@ function revert() {
   if (savedJson === null) return;
   root = JSON.parse(savedJson);
   const machines = obj(root, "machines");
-  const alive = sel.kind === "key" ? sel.name in obj(root, "keys") : sel.kind === "cluster" ? sel.name in obj(root, "clusters") : sel.kind === "program" ? isProg(quickAll()[+sel.name])
+  const alive = sel.kind === "key" ? sel.name in obj(root, "keys") : sel.kind === "cluster" ? sel.name in obj(root, "clusters") : sel.kind === "program" ? isProg(quickAll()[+sel.name]) : sel.kind === "site" ? quickList().includes(sel.name)
     : sel.kind === "machine" ? isLocalName(sel.name) || sel.name in machines : isKid(sel.kind) ? !!(machines[sel.machine] && machines[sel.machine][sel.kind + "s"] && machines[sel.machine][sel.kind + "s"][sel.name]) : true;
   if (!alive) sel = isKid(sel.kind) && machines[sel.machine] ? { kind: "machine", name: sel.machine } : firstOf(section);
   help(""); render();
@@ -1240,11 +1325,12 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => rend
   // прежняя запись: программы отдельным списком - в общий список «Быстрых ссылок», в конец
   if (Array.isArray(root.programs)) { setQuick(quickAll().concat(root.programs.filter(p => p && typeof p === "object"))); delete root.programs; }
   delete root.title;      // названия программы в настройках больше нет
-  // для снимков при проверке: ?show=machine|tunnel|service|command|key|cluster|links
+  // для снимков при проверке: ?show=machine|tunnel|service|command|key|cluster|links|program
   const want = new URLSearchParams(location.search).get("show"), first = Object.keys(obj(root, "machines")).find(k => !isLocalName(k));
   if (want === "machine" && first) sel = { kind: "machine", name: first };
   if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) { sel = { kind: want, name: n, machine: first }; tab = want + "s"; } }
   if (want === "key" || want === "cluster" || want === "links") sel = firstOf(want === "links" ? "links" : want + "s");
+  if (want === "program") { const p = quickOrder().find(isProg); if (p) sel = { kind: "program", name: String(quickAll().indexOf(p)) }; }
   section = sectionOf(sel);
   render();
   savedText = write(); savedJson = JSON.stringify(root);

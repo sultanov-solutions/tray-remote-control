@@ -22,7 +22,7 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     (std::fs::metadata(path).ok()?.len() <= MAX).then(|| std::fs::read(path).ok()).flatten()
 }
 
-fn icon(src: &str) -> Option<Vec<u8>> {
+pub fn icon(src: &str) -> Option<Vec<u8>> {
     // «файл,номер» - значок по номеру из .dll или .exe, как пишет его Windows
     let (src, index) = crate::config::icon_source(src);
     let lower = src.to_ascii_lowercase();

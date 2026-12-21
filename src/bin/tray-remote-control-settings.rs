@@ -205,9 +205,25 @@ fn cluster_from(c: &config::Config, id: &str) -> Result<(config::Cluster, Option
 }
 
 /// Ответы страницы о кластерах; выполняются в фоне, окно при этом не замирает.
+/// Значок программы для страницы: 16x16 из того же кода, что у значка в трее, картинкой PNG (data:).
+fn app_icon_url(src: &str) -> Option<String> {
+    let px = app_icon::icon(src).filter(|p| p.len() == 16 * 16 * 4)?;
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, 16, 16);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().ok()?.write_image_data(&px).ok()?;
+    }
+    Some(format!("data:image/png;base64,{}", term::base64(&out)))
+}
+
+/// Долгие ответы странице (кластер, машина, значок программы) - в своём потоке.
 fn kube_reply(cmd: &str, args: &Value) -> Value {
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
     match cmd {
+        // недоступный сетевой путь может держать оболочку Windows долго: страница ждёт без значка
+        "app_icon" => app_icon_url(&s("src")).map(|u| json!({ "url": u })).unwrap_or_else(|| json!({})),
         "kube_contexts" => match kube::contexts(&s("kubeconfig")) {
             Ok((list, current)) => json!({ "contexts": list, "current": current }),
             Err(e) => json!({ "error": e }),
@@ -800,7 +816,7 @@ fn main() {
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let args = &msg["args"];
                 let id = msg["id"].as_u64().unwrap_or(0);
-                if let Some(cmd) = msg["cmd"].as_str().filter(|c| c.starts_with("kube_") || *c == "ifaces") {
+                if let Some(cmd) = msg["cmd"].as_str().filter(|c| c.starts_with("kube_") || *c == "ifaces" || *c == "app_icon") {
                     let (cmd, args, proxy) = (cmd.to_string(), args.clone(), reply_proxy.clone());
                     std::thread::spawn(move || {
                         let reply = kube_reply(&cmd, &args);
