@@ -818,6 +818,11 @@ fn main() {
                         Ok(()) => json!({ "enabled": agents::enabled_for(&file) }),
                         Err(e) => json!({ "error": e.to_string() }),
                     },
+                    // «Телефон» в полосе разделов: то же окно переноса, что открывает меню значка
+                    "pair" => match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--pair").arg(&file).spawn()) {
+                        Ok(_) => json!({}),
+                        Err(e) => json!({ "error": e.to_string() }),
+                    },
                     "pref" => {
                         if let Some(dir) = prefs_file().parent() {
                             let _ = std::fs::create_dir_all(dir);

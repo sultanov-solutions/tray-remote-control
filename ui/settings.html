@@ -5,117 +5,111 @@
 <!--THEME--><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><!--/THEME-->
 <title>Tray Remote Control - настройки</title>
 <style>
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { background: var(--bg-window); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-body); display: flex; overflow: hidden; user-select: none; cursor: default; }
-
-  /* боковая панель */
-  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--bg-rail); overflow-y: auto; overflow-x: hidden; padding: 10px 0; flex: none; }
-  #grip { width: 6px; flex: none; background: var(--bg-rail); border-right: 1px solid var(--border); cursor: col-resize; }
-  body.noside #side, body.noside #grip { display: none; }
-  /* дерево: строка = рельсы предков + своя связь (с квадратиком +/-) + значок + название */
-  .item { position: relative; display: flex; align-items: center; height: 26px; margin: 0 8px; padding: 0 6px 0 4px; border-radius: 5px; cursor: pointer; color: var(--text); white-space: nowrap; }
-  .item:hover { background: var(--border-subtle); }
-  .item.dim { opacity: .5; }
-  .item.sel { background: var(--accent-soft); }
-  .item.child { color: var(--text-muted); } .item.sel.child { color: var(--text); }
-  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; }
-  .item button.plus { width: 22px; height: 22px; margin-left: 6px; }
-  .tree-rail { position: relative; width: 18px; min-height: 26px; align-self: stretch; flex: none; }
-  .tree-rail.v::before, .tree-rail.t::before, .tree-rail.l::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px dotted var(--text-faint); }
-  .tree-rail.l::before { bottom: auto; height: 13px; }
-  .tree-rail.t::after, .tree-rail.l::after { content: ""; position: absolute; left: 9px; right: 0; top: 13px; border-top: 1px dotted var(--text-faint); }
-  .tree-rail .box { position: absolute; z-index: 1; left: 3px; top: 8px; width: 11px; height: 11px; border: 1px solid var(--text-faint); border-radius: 2px; background: var(--bg-rail);
-    color: var(--text-muted); font: 10px/9px var(--font-sans); text-align: center; cursor: pointer; }
-  .tree-rail .box:hover { border-color: var(--text-muted); color: var(--text); }
-  .item svg.ico { flex: none; }
-  svg.k-folder { stroke: var(--warn-ink); } svg.k-machine, svg.k-machines { stroke: var(--accent); } svg.k-clusters { stroke: var(--tint-teal-ink); } svg.k-keys, svg.k-quick { stroke: var(--warn-ink); }
-  svg.k-service { stroke: var(--ok-ink); } svg.k-proxy, svg.k-tunnel { stroke: var(--tint-violet-ink); } svg.k-command, svg.k-program { stroke: var(--text-muted); }
-  .item.adds { cursor: default; color: var(--text-faint); height: auto; min-height: 26px; white-space: normal; } .item.adds:hover { background: none; }
-  .addl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: 2px; padding: 5px 0; min-width: 0; } .addl span { white-space: nowrap; } .addl span { cursor: pointer; } .addl span:hover { color: var(--text); }
+  /* каркас: полоса разделов → список → карточка (ui.css); здесь - только своё для этой страницы */
+  body { overflow: hidden; }
+  body.nolist .list, body.noside .list { display: none; }
+  .rail-item { font: inherit; font-size: var(--fs-caps); display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+  .list-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-body .empty { padding: 20px 10px; }
+  .list-caption { cursor: grab; }
+  .list-group-items .list-row { min-height: 30px; }
+  .dim { opacity: .5; }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
-  svg.ico { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
-
-  /* правая часть */
-  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #scroll { flex: 1; overflow-y: auto; padding: 22px 36px 8px; }
-  #form { max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
-  .wide { grid-column: 1 / 3; }
-  .head { display: flex; align-items: flex-start; margin-bottom: 22px; }
-  .head .names { flex: 1; min-width: 0; }
-  .head h1 { margin: 0; font-size: 21px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head .sub { color: var(--text-faint); font-size: 12px; margin: 5px 0 0 1px; }
-  .cell { margin-bottom: 16px; min-width: 0; }
-  .cell label.cap { display: block; color: var(--text-muted); font-size: 12px; margin: 0 0 7px 1px; }
-  input[type=text], select { width: 100%; height: 36px; padding: 0 10px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-input); border-radius: 7px; font: inherit; outline: none; user-select: text; }
-  input[type=text]:hover, select:hover { border-color: var(--text-faint); }
-  input[type=text]:focus, select:focus { border-color: var(--accent); }
-  /* стрелка списка из двух полосок: цвет берётся из темы */
-  select { appearance: none; cursor: pointer; padding-right: 32px; background-repeat: no-repeat; background-size: 5px 5px;
-    background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-    background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; }
-  select option { background: var(--bg-surface); color: var(--text); }
-  .file { display: flex; gap: 8px; } .file input { flex: 1; min-width: 0; }
-  .check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; margin: 2px 22px 6px 0; }
-  .check input { display: none; }
-  .check i { width: 18px; height: 18px; border-radius: 5px; background: var(--bg-input); border: 1px solid var(--text-faint); flex: none; display: flex; align-items: center; justify-content: center; }
-  .check input:checked + i { background: var(--accent-strong); border-color: var(--accent-strong); }
-  .check i svg { display: none; stroke: var(--on-accent); stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .check input:checked + i svg { display: block; }
-  .none { color: var(--text-faint); }
-
-  button { font: inherit; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
-  button:hover { background: var(--border-subtle); color: var(--text); } button:active { background: var(--border); }
-  button.outline { border-color: var(--border-input); color: var(--text-label); }
-  button.primary { background: var(--accent-strong); color: var(--on-accent); padding: 0 20px; }
-  button.primary:hover, button.primary:active { background: var(--accent-strong); filter: brightness(1.08); }
-  button.icon { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
-  button.plus { width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; }
-  #burger { margin: 0 8px 0 -8px; flex: none; }
-
-  #bar { height: 66px; flex: none; border-top: 1px solid var(--border); display: flex; align-items: center; padding: 0 36px; gap: 8px; }
-  #help { flex: 1; min-width: 0; color: var(--text-muted); font-size: 12px; line-height: 17px; max-height: 34px; overflow: hidden; margin-right: 12px; }
-  #help.bad { color: var(--danger); }
-
-  /* вопрос поверх окна */
-  #ask { position: fixed; inset: 0; background: rgba(10,12,16,.45); display: none; align-items: center; justify-content: center; }
-  #ask.on { display: flex; }
-  #ask .box { background: var(--bg-surface); box-shadow: var(--shadow-pop); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px 18px; max-width: 520px; min-width: 320px; }
-  #ask .text { white-space: pre-wrap; line-height: 19px; user-select: text; max-height: 50vh; overflow-y: auto; }
-  #ask .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-
+  .detail-head .row > .icon-btn:first-child { margin-left: -6px; }
+  .detail-body > .empty { margin: 40px auto 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .detail-body > * { flex: none; }      /* карточки не сжимаются: прокручивается вся колонка */
+  .card > .grid:empty { display: none; }
+  .card > h3 + .setting { padding-top: 0; }
+  .card > .grid + .setting { margin-top: 10px; }
+  .field > .hint.bad { color: var(--danger); }
+  .input-row .btn { height: var(--h-control); }
+  .checks { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 4px; }
+  .none { color: var(--text-faint); font-weight: var(--fw-regular); }
+  /* вложенные записи машины: группы - заголовки внутри списка */
+  .kgroup { display: flex; align-items: center; gap: 8px; padding: 12px 16px 5px 14px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-caps);
+    font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); cursor: grab; }
+  .xrow-head { cursor: pointer; text-align: left; }
+  .xrow-head .tile.sm { width: 30px; height: 30px; }
+  .card.flush > .empty { border-top: 1px solid var(--border-subtle); }
+  /* меню «Ещё» в шапке */
+  .popmenu { position: fixed; z-index: 6; min-width: 200px; padding: 5px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
+  .popmenu .btn { width: 100%; justify-content: flex-start; }
+  /* сообщение внизу карточки: сохранено, ошибка */
+  #toast { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(640px, 90%); box-shadow: var(--shadow-pop); z-index: 3; }
+  #toast[hidden] { display: none; }
   /* кластеры: проверка подключения, пространства имён и фильтры подов */
   .ktest { display: flex; align-items: center; gap: 14px; }
-  .kres { color: var(--text-muted); font-size: 12px; line-height: 17px; user-select: text; }
+  .kres { font-size: var(--fs-hint); color: var(--text-muted); user-select: text; }
   .kres.ok { color: var(--ok-ink); } .kres.bad { color: var(--danger); }
-  .nslist { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow-y: auto; }
-  .nsfind { position: relative; margin-bottom: 8px; }
-  .nsfind input { padding-left: 32px; }
-  .nsfind svg { position: absolute; left: 11px; top: 11px; }
-  .nsfind .cnt { position: absolute; right: 12px; top: 10px; color: var(--text-faint); font-size: 12px; }
-  .ns { padding: 6px 0; border-bottom: 1px solid var(--border); } .ns:last-child { border-bottom: 0; }
-  .ns .check { margin: 2px 0; }
-  .ns .pats { margin: 6px 0 4px 28px; }
-  .ns .pats input { height: 32px; }
+  .nslist { border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 12px; max-height: 420px; overflow-y: auto; }
+  .ns { padding: 7px 0; border-bottom: 1px solid var(--border-subtle); } .ns:last-child { border-bottom: 0; }
+  .ns .pats { margin: 8px 0 4px 24px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; align-items: center; }
-  .chip { border: 1px solid var(--border-input); border-radius: 12px; padding: 2px 9px; font-size: var(--fs-meta); color: var(--text-label); cursor: pointer; }
-  .chip:hover { border-color: var(--accent); color: var(--text); }
-  .link { color: var(--accent); cursor: pointer; font-size: 12px; } .link:hover { text-decoration: underline; }
-  .addns { display: flex; gap: 8px; margin-top: 10px; } .addns input { flex: 1; height: 32px; } .addns button { height: 32px; }
+  .link { color: var(--accent); cursor: pointer; font-size: var(--fs-hint); } .link:hover { text-decoration: underline; }
+  .addns { display: flex; gap: 8px; margin-top: 10px; } .addns .input { flex: 1; }
+  .nsfind { position: relative; margin-bottom: 8px; }
+  .nsfind .cnt { position: absolute; right: 12px; top: 9px; color: var(--text-faint); font-size: var(--fs-hint); }
 </style>
 </head>
 <body>
-<div id="side"></div>
-<div id="grip"></div>
-<div id="main">
-  <div id="scroll"><div id="form"></div></div>
-  <div id="bar">
-    <div id="help"></div>
-    <button id="cancel" data-t="page.settings.close"></button>
-    <button id="save" class="primary" data-t="page.settings.save"></button>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v3 M12 19v3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M2 12h3 M19 12h3 M4.9 19.1L7 17 M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-machine" viewBox="0 0 24 24"><path d="M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01"/></symbol>
+  <symbol id="i-cluster" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 22V12 M21 7l-9 5-9-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M8 14a4 4 0 1 1 3.5-6 M11.5 8H21v3h-2v3h-3v-3h-4.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 2h10v20H7z M11 18h2"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-service" viewBox="0 0 24 24"><path d="M12 3v9 M6.3 6.3a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="i-mesh" viewBox="0 0 24 24"><path d="M5 6a2 2 0 1 0 0 .01 M19 6a2 2 0 1 0 0 .01 M12 19a2 2 0 1 0 0 .01 M6.5 7.5l4.5 9.5 M17.5 7.5L13 17 M7 6h10"/></symbol>
+  <symbol id="i-container" viewBox="0 0 24 24"><path d="M4 8h16v11H4z M8 8V5h8v3"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="M4 7h4l8 10h4 M4 17h4l2-2.5 M14 9.5L16 7h4"/></symbol>
+  <symbol id="i-proxy" viewBox="0 0 24 24"><path d="M7 7h13l-3-3 M17 17H4l3 3"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3a14 14 0 0 1 0 18 M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-page-tunnel" viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M9 14h6 M13 12l2 2-2 2"/></symbol>
+  <symbol id="i-program" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 9h18 M7 7h.01"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-5-6-5 M12 19h8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7 M20 4v5h-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v10H6z M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.3-4.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14 M5 12h14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01 M12 12h.01 M19 12h.01"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12 M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 7.5h.01"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 8v5 M12 16.5h.01 M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+</svg>
+<div class="shell">
+  <nav class="rail" id="rail"></nav>
+  <div class="list">
+    <div class="list-head" id="lhead"></div>
+    <div class="list-search"><label class="search"><svg class="i sm"><use href="#i-search"/></svg><input class="input" id="find" spellcheck="false" data-t-placeholder="page.settings.search"></label></div>
+    <div class="list-body" id="lbody" role="listbox"></div>
+  </div>
+  <div class="detail">
+    <div class="detail-head" id="dhead"></div>
+    <div class="detail-body" id="dbody"></div>
+    <div class="note" id="toast" hidden></div>
+    <div class="savebar" id="savebar" role="status" hidden>
+      <span data-t="page.settings.unsaved_changes"></span><span class="problems" id="problems"></span>
+      <button class="btn ghost sm" id="revert" data-t="page.settings.revert"></button>
+      <button class="btn primary sm" id="save" data-t="page.settings.save"></button>
+    </div>
   </div>
 </div>
-<div id="ask"><div class="box"><div class="text"></div><div class="btns"></div></div></div>
+<div class="dialog-backdrop" id="ask"><div class="dialog" role="dialog" aria-modal="true"><div class="text"></div><div class="btns"></div></div></div>
 
 <script>
 "use strict";
@@ -133,6 +127,7 @@ function applyLang(lang) {
   document.documentElement.lang = lang;
   document.title = "Tray Remote Control - " + tx("page.settings.settings");
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = tx(e.dataset.t);
+  for (const e of document.querySelectorAll("[data-t-placeholder]")) e.placeholder = tx(e.dataset.tPlaceholder);
 }
 function call(cmd, args) {
   if (!window.ipc) return Promise.resolve(mock(cmd, args));
@@ -146,7 +141,7 @@ function mock(cmd, args) {
       tunnels: { admin: { label: "Admin panel", port: 8080, to: "10.0.5.1:80", path: "/admin", requires: ["vpn"] }, wiki: { label: "Wiki", type: "socks", port: 1080, url: "https://wiki.example.com", requires: ["vpn"] } } },
     web1: { label: "Web 1", host: "10.0.0.21", user: "deploy", identity: "work", jump: "dev", group: "Web" },
     db: { label: "Database", host: "10.0.0.30", user: "deploy", identity: "home", jump: "dev", group: "Web" } },
-    quick: ["dev/wiki", { label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe" }],
+    quick: ["dev/wiki", { label: "HeidiSQL", path: "C:/Program Files/HeidiSQL/heidisql.exe", args: "-d=\"Dev\\db\"", group: "DB", tunnels: ["dev/admin"] }, { label: "DBeaver", path: "C:/Program Files/DBeaver/dbeaver.exe", group: "DB" }],
     clusters: { staging: { label: "Staging", kubeconfig: "C:/Users/me/staging.yaml", via: "dev", namespaces: { market: ["shop-*"], payments: [] } } } }) };
   if (cmd === "check") return { problems: [] };
   if (cmd === "mcp_get" || cmd === "mcp_set") return { enabled: cmd === "mcp_set" ? !!(arguments[1] || {}).on : false };
@@ -155,14 +150,14 @@ function mock(cmd, args) {
   if (cmd === "kube_suggest") return { suggest: ["shop-app-*", "shop-queue-*", "shop-toolbox-*"], pods: [] };
   if (cmd === "ifaces") return { ifaces: [["eth0", "10.0.0.5"], ["wg0", "10.8.0.2"], ["docker0", ""]], units: [["ssh", "active, running"], ["docker", "active, running"], ["netbird", "enabled"], ["wg-quick@wg0", "inactive, dead"]] };
   if (cmd === "pick") return { path: "" };
+  if (cmd === "pair") return {};
   return {};
 }
 
 // ---------------------------------------------------------------- состояние
 let root = {};
 let mcpOn = false;          // общий выключатель доступа агентов: хранится не в настройках
-let sel = { kind: "general" };          // что выбрано: kind, name, machine (имя машины для службы и туннеля)
-const open = new Set();                 // раскрытые машины
+let sel = { kind: "general" };          // что выбрано: kind, name, machine (имя машины для службы, туннеля, команды); none - в разделе нет записей
 let dragging = null;                    // имя машины, которую тащат в списке
 let draggingGroup = null;               // название группы, которую тащат за заголовок
 let draggingQGroup = null;              // группа быстрых ссылок, которую тащат за заголовок
@@ -211,8 +206,6 @@ function moveQuickGroup(name, target, after) {
 const stemOf = path => str(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "");
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) if (k != null) e.append(k); return e; };
-const svg = (w, h, d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("class", cls || "ico");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
 const obj = (parent, key) => { if (typeof parent[key] !== "object" || parent[key] === null || Array.isArray(parent[key])) parent[key] = {}; return parent[key]; };
 const str = v => v == null || typeof v === "object" ? "" : String(v);
 const titleOf = (name, d) => str(d && d.label) || name;
@@ -229,7 +222,6 @@ function ensureLocal() {
   for (const k of Object.keys(machines)) delete machines[k];
   machines[key] = { local: true };
   for (const [k, v] of items) machines[k] = v;
-  if (open.delete(LOCAL_V)) open.add(key);
   if (sel.name === LOCAL_V) sel = Object.assign({}, sel, { name: key });
   return key;
 }
@@ -244,8 +236,14 @@ function localData() {
 }
 const safeName = s => /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(s);
 
-function help(text, bad) { $("help").textContent = text || ""; $("help").className = bad ? "bad" : ""; }
-function hint(node, text) { if (!text) return; const show = () => help(text); node.addEventListener("focusin", show); node.addEventListener("mouseenter", show); }
+/** Сообщение внизу карточки (сохранено, ошибка); само скрывается через несколько секунд. */
+let toastTimer = 0;
+function help(text, bad) {
+  const t = $("toast"); clearTimeout(toastTimer);
+  t.textContent = text || ""; t.className = "note" + (bad ? " warn" : ""); t.hidden = !text;
+  if (text) toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 9000 : 5000);
+}
+function hint(node, text) { if (text) node.title = text; }
 
 /** Заменяет ключ в объекте, сохраняя порядок записей. */
 function renameKey(o, from, to) { const items = Object.entries(o); for (const k of Object.keys(o)) delete o[k]; for (const [k, v] of items) o[k === from ? to : k] = v; }
@@ -256,180 +254,196 @@ function set(o, key, value, number) {
 }
 function requiresOf(d) { const r = d.requires; return Array.isArray(r) ? r.map(str) : typeof r === "string" ? r.split(",").map(x => x.trim()).filter(Boolean) : []; }
 
-// ---------------------------------------------------------------- боковой список
-// дерево как в проводнике: линии-связи, квадратик +/- у узла с детьми, значок вида
-const ICO = {
-  general: "M9 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M7 1.5v2M7 10.5v2M1.5 7h2M10.5 7h2M3.1 3.1l1.4 1.4M9.5 9.5l1.4 1.4M3.1 10.9l1.4-1.4M9.5 4.5l1.4-1.4",
-  quick: "M7 1.5l1.7 3.4 3.8.6-2.8 2.6.7 3.8L7 10.1 3.6 11.9l.7-3.8L1.5 5.5l3.8-.6z",
-  keys: "M6.3 7.7L12.5 1.5M10.3 3.7l1.6 1.6M7 9.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0",
-  clusters: "M7 1.2l5.1 2.9v5.8L7 12.8 1.9 9.9V4.1zM7 4.5v5M4.8 5.8l4.4 2.4M9.2 5.8L4.8 8.2",
-  machines: "M1.5 1.5h11v4.5h-11zM1.5 8h11v4.5h-11zM4 3.75h.5M4 10.25h.5",
-  machine: "M1.5 2.5h11v7h-11zM4.5 12.5h5M7 9.5v3",
-  folder: "M1.5 3h4l1.5 1.5h5.5v7h-11z",
-  service: "M7 1.5v5M4.2 3.4a4.5 4.5 0 1 0 5.6 0",
-  tunnel: "M2 4.5h9M8.5 2l2.5 2.5L8.5 7M12 9.5H3M5.5 7L3 9.5 5.5 12",
-  proxy: "M12.5 7a5.5 5.5 0 1 1-11 0a5.5 5.5 0 1 1 11 0M1.5 7h11M7 1.5c2.2 2.2 2.2 8.8 0 11M7 1.5c-2.2 2.2-2.2 8.8 0 11",
-  command: "M2 3l3.5 3.5L2 10M7 11h5",
-  program: "M1.5 2.5h11v9h-11zM1.5 5h11",
-};
-const shut = new Set();                 // свёрнутые разделы и группы (по умолчанию раскрыты)
-function renderSide() {
-  const side = $("side"); side.textContent = "";
-  // узел: text, icon, target (что выбрать), kids, isOpen/toggle (у раскрываемых), hook(row) - перетаскивание
-  const folder = key => ({ isOpen: () => !shut.has(key), toggle: () => { shut.has(key) ? shut.delete(key) : shut.add(key); renderSide(); } });
-  const draw = (n, rails, last, depth) => {
-    const isSel = n.target && sel.kind === n.target.kind && sel.name === n.target.name && sel.machine === n.target.machine;
-    const row = el("div", { className: "item" + (n.cls ? " " + n.cls : "") + (isSel ? " sel" : "") });
-    for (const r of rails) row.append(el("span", { className: "tree-rail" + (r ? " v" : "") }));
-    const can = !!n.toggle && n.kids.length > 0, isOpen = can && n.isOpen();
-    const own = el("span", { className: "tree-rail own" + (depth ? (last ? " l" : " t") : "") });
-    if (can) { const b = el("span", { className: "box", textContent: isOpen ? "−" : "+" }); b.onclick = e => { e.stopPropagation(); n.toggle(); }; own.append(b); }
-    row.append(own);
-    if (n.icon) row.append(svg(14, 14, ICO[n.icon], "ico k-" + n.icon));
-    row.append(n.custom || el("span", { className: "name", textContent: n.text }));
-    if (n.tip) row.title = n.tip;
-    if (n.add) { const b = el("button", { className: "plus", title: n.add[1] }, svg(10, 10, "M0 5h10M5 0v10")); b.onclick = e => { e.stopPropagation(); n.add[0](); }; row.append(b); }
-    row.onclick = n.target ? () => { if (n.onpick) n.onpick(); select(n.target); } : can ? n.toggle : null;
-    if (n.hook) n.hook(row);
-    side.append(row);
-    if (isOpen) n.kids.forEach((k, i) => draw(k, depth ? rails.concat(!last) : rails, i === n.kids.length - 1, depth + 1));
-  };
-  // перетаскивание машин: место в списке и группа; resolve(после середины?) -> { group, before }
-  // группу (за заголовок) можно бросить на строку другой группы: встанет перед ней или после неё
-  const zone = (node, resolve, g) => {
-    const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
-    const clear = () => node.classList.remove("drop-before", "drop-after");
-    const can = () => dragging || (draggingGroup && g && g !== draggingGroup);
-    node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
-    node.ondragleave = clear;
-    node.ondrop = e => {
-      e.preventDefault(); clear(); if (!can()) return;
-      if (dragging) { const t = resolve(half(e)); moveMachine(dragging, t.group, t.before); } else moveGroup(draggingGroup, g, half(e));
-      dragging = draggingGroup = null; renderSide();
-    };
-  };
-  // как у машин: перетаскивание - место в списке и группа; группу можно тащить за заголовок
-  const qzone = (node, resolve, g) => {
-    const half = e => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
-    const clear = () => node.classList.remove("drop-before", "drop-after");
-    const can = () => draggingQuick != null || (draggingQGroup && g && g !== draggingQGroup);
-    node.ondragover = e => { if (!can()) return; e.preventDefault(); const a = half(e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", a); };
-    node.ondragleave = clear;
-    node.ondrop = e => {
-      e.preventDefault(); clear(); if (!can()) return;
-      if (draggingQuick != null) { const t = resolve(half(e)); if (t.before !== draggingQuick) moveQuick(draggingQuick, t.group, t.before); } else moveQuickGroup(draggingQGroup, g, half(e));
-      draggingQuick = draggingQGroup = null; renderSide();
-    };
-  };
-  const drag = (row, start, end) => { row.draggable = true; row.ondragstart = e => { start(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "x"); }; row.ondragend = end; };
-  const tree = [{ text: tx("page.settings.general"), icon: "general", target: { kind: "general" }, kids: [] }];
 
-  // быстрые ссылки
-  {
-    const qorder = quickOrder(), top = [], groups = new Map();
-    qorder.forEach((ref, k) => {
-      const g = qGroup(ref), n = quickAll().indexOf(ref), next = qorder.slice(k + 1).find(r => qGroup(r) === g) || null;
-      let node;
-      if (isProg(ref)) node = { text: str(ref.label) || stemOf(ref.path), icon: "program", tip: tx("page.settings.program"), target: { kind: "program", name: String(n) }, kids: [] };
-      else {
-        const [mid, tid] = siteOf(ref).split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
-        node = { text: t ? tf("page.settings.quick_site", { label: titleOf(tid, t), machine: titleOf(mid, m) }) : siteOf(ref), icon: "proxy", cls: t ? "" : "dim", target: t ? { kind: "tunnel", name: tid, machine: mid } : null, kids: [] };
-      }
-      node.hook = row => { drag(row, () => { draggingQuick = ref; }, () => { draggingQuick = null; }); qzone(row, after => ({ group: g, before: after ? next : ref }), g); };
-      if (!g) top.push(node);
-      else {
-        if (!groups.has(g)) groups.set(g, Object.assign({ text: g, icon: "folder", kids: [],
-          hook: row => { drag(row, () => { draggingQGroup = g; }, () => { draggingQGroup = null; }); qzone(row, () => ({ group: g, before: ref }), g); } }, folder("qg:" + g)));
-        groups.get(g).kids.push(node);
-      }
-    });
-    tree.push(Object.assign({ text: tx("page.settings.quick_links"), icon: "quick", add: [addProgram, tx("page.settings.add_program")], kids: top.concat([...groups.values()]),
-      hook: row => qzone(row, () => ({ group: "", before: quickOrder().find(r => !qGroup(r)) || null })) }, folder("s:quick")));
+// ---------------------------------------------------------------- полоса разделов и список
+const icon = (name, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", cls || "i sm");
+  const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + name); s.append(u); return s; };
+// раздел полосы: [ключ, значок, подпись]
+const SECTIONS = [["general", "settings", "page.settings.general"], ["machines", "machine", "page.settings.machines"], ["clusters", "cluster", "page.settings.rail_clusters"],
+  ["keys", "key", "page.settings.rail_keys"], ["links", "link", "page.settings.rail_links"]];
+const sectionOf = s => ({ general: "general", cluster: "clusters", key: "keys", program: "links", none: section })[s.kind] || "machines";
+let section = "general";
+let tab = "connection";                 // вкладка карточки машины: connection | services | tunnels | commands
+let query = "";                         // поиск по списку раздела
+const shut = new Set();                 // свёрнутые группы быстрых ссылок
+const isKid = k => k === "service" || k === "tunnel" || k === "command";
+
+function renderRail() {
+  const rail = $("rail"); rail.textContent = "";
+  for (const [key, ico, label] of SECTIONS) {
+    const b = el("button", { className: "rail-item", type: "button" }, icon(ico, "i"), el("span", { textContent: tx(label) }));
+    if (key === section) b.setAttribute("aria-current", "page");
+    b.onclick = () => openSection(key);
+    rail.append(b);
   }
-  tree.push(Object.assign({ text: tx("page.settings.ssh_keys"), icon: "keys", add: [addKey, tx("page.settings.add_key")],
-    kids: Object.keys(obj(root, "keys")).map(k => ({ text: k, icon: "keys", target: { kind: "key", name: k }, kids: [] })) }, folder("s:keys")));
-  tree.push(Object.assign({ text: tx("page.settings.kubernetes_clusters"), icon: "clusters", add: [addCluster, tx("page.settings.add_cluster")],
-    kids: Object.entries(obj(root, "clusters")).filter(([, k]) => typeof k === "object" && k !== null).map(([name, k]) => ({ text: titleOf(name, k), icon: "clusters", target: { kind: "cluster", name }, kids: [] })) }, folder("s:clusters")));
-
-  // машины
-  const machines = obj(root, "machines"), lk = localKey();
-  const machineNode = (name, place) => {
-    const m = name === LOCAL_V ? {} : machines[name], mine = name === (lk || LOCAL_V);
-    const node = { text: mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m), icon: "machine", cls: mine && root.local === false ? "dim" : "",
-      target: { kind: "machine", name }, onpick: () => open.add(name), kids: [],
-      isOpen: () => open.has(name), toggle: () => { open.has(name) ? open.delete(name) : open.add(name); renderSide(); },
-      hook: row => { if (!mine) drag(row, () => { dragging = name; }, () => { dragging = null; }); zone(row, place, name === LOCAL_V ? "" : groupOf(name)); } };
-    if (!open.has(name)) { node.kids = [{}]; return node; }    // свёрнута: детей не строим, но квадратик «+» нужен
-    // перетаскивание внутри машины: на строку своего списка - новое место и её группа,
-    // на строку другого списка или на заголовок - только группа; порядок ключей = порядок меню
-    const drop = (row, can, put) => {
-      const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
-      const clear = () => row.classList.remove("drop-before", "drop-after");
-      row.ondragover = e => { if (!can()) return; e.preventDefault(); e.stopPropagation(); const a = half(e); row.classList.toggle("drop-before", !a); row.classList.toggle("drop-after", a); };
-      row.ondragleave = clear;
-      row.ondrop = e => { e.preventDefault(); e.stopPropagation(); clear(); if (!can()) return; put(half(e)); draggingChild = null; renderSide(); };
-    };
-    const mine2 = () => draggingChild && draggingChild.machine === name;
-    const regroup = g => { const d = m[draggingChild.list][draggingChild.id]; set(d, "group", g); };
-    const kids = [];
-    for (const [sid, s] of Object.entries(m.services && typeof m.services === "object" ? m.services : {})) {
-      if (typeof s !== "object" || s === null) m.services[sid] = typeof s === "string" ? { type: s } : {};   // короткая запись: "docker": "unit:docker"
-      kids.push(["services", sid, m.services[sid], tx("page.settings.service"), "service", "service"]);
-    }
-    for (const [tid, t] of Object.entries(m.tunnels && typeof m.tunnels === "object" ? m.tunnels : {}))
-      if (typeof t === "object" && t !== null) kids.push(["tunnels", tid, t, t.type === "socks" ? tx("page.settings.proxy") : tx("page.settings.tunnel"), "tunnel", t.type === "socks" ? "proxy" : "tunnel"]);
-    for (const [cid, c] of Object.entries(m.commands && typeof m.commands === "object" ? m.commands : {})) {
-      if (typeof c !== "object" || c === null) m.commands[cid] = typeof c === "string" ? { run: c } : {};   // короткая запись: "top": "htop"
-      kids.push(["commands", cid, m.commands[cid], tx("page.settings.command"), "command", "command"]);
-    }
-    // как в меню: без группы - сразу, затем группы по первому появлению
-    // порядок групп как в меню: из "groups" машины, остальные - по первому появлению
-    const named = Array.isArray(m.groups) ? m.groups.map(str) : [], rank = g => { const i = named.indexOf(g); return i < 0 ? named.length : i; };
-    const kg = k => str(k[2].group).trim(), kgroups = [...new Set(kids.map(kg).filter(Boolean))].map((g, i) => [g, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
-    const leaf = ([list, id, d, tag, kind, icon], g) => ({ text: titleOf(id, d), icon, tip: tag, cls: "child", target: { kind, name: id, machine: name }, kids: [],
-      hook: row => {
-        drag(row, () => { draggingChild = { machine: name, list, id }; }, () => { draggingChild = null; });
-        drop(row, () => mine2() && !(draggingChild.list === list && draggingChild.id === id), after => { regroup(g); if (draggingChild.list === list) moveChild(m[list], draggingChild.id, id, after); });
-      } });
-    node.kids = kids.filter(k => !kg(k)).map(k => leaf(k, ""));
-    for (const g of kgroups)
-      node.kids.push(Object.assign({ text: g, icon: "folder", cls: "child", kids: kids.filter(k => kg(k) === g).map(k => leaf(k, g)),
-        hook: row => {
-          // папку группы можно тащить на другую папку этой машины: новый порядок пишется в "groups"
-          drag(row, () => { draggingKGroup = { machine: name, g }; }, () => { draggingKGroup = null; });
-          const half = e => e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
-          const clear = () => row.classList.remove("drop-before", "drop-after");
-          const canG = () => draggingKGroup && draggingKGroup.machine === name && draggingKGroup.g !== g;
-          const canC = () => mine2() && kg(kids.find(k => k[0] === draggingChild.list && k[1] === draggingChild.id)) !== g;
-          row.ondragover = e => { if (!canG() && !canC()) return; e.preventDefault(); e.stopPropagation(); const a = canG() && half(e); row.classList.toggle("drop-before", canG() && !a); row.classList.toggle("drop-after", !!a || canC()); };
-          row.ondragleave = clear;
-          row.ondrop = e => {
-            e.preventDefault(); e.stopPropagation(); clear();
-            if (canG()) { const order = kgroups.filter(x => x !== draggingKGroup.g); order.splice(order.indexOf(g) + (half(e) ? 1 : 0), 0, draggingKGroup.g); m.groups = order; }
-            else if (canC()) regroup(g);
-            draggingKGroup = draggingChild = null; renderSide();
-          };
-        } }, folder("kg:" + name + ":" + g)));
-    const a1 = el("span", { textContent: tx("page.settings.service_2") }), a2 = el("span", { textContent: tx("page.settings.tunnel_2") }), a3 = el("span", { textContent: tx("page.settings.command_2") });
-    a3.onclick = () => addChild(mine ? ensureLocal() : name, "commands", "command", tx("page.settings.new_command"));
-    a1.onclick = () => addChild(mine ? ensureLocal() : name, "services", "service", tx("page.settings.new_service"));
-    a2.onclick = () => addChild(name, "tunnels", "tunnel", tx("page.settings.new_tunnel"));
-    node.kids.push({ cls: "adds", custom: el("span", { className: "addl" }, a1, mine ? null : a2, a3), kids: [] });
-    return node;
-  };
-  const order = sideOrder(), shown = lk ? order : [LOCAL_V].concat(order), mtop = [], mgroups = new Map();
-  shown.forEach((name, n) => {
-    const g = name === LOCAL_V ? "" : groupOf(name), next = shown.slice(n + 1).find(k => k === LOCAL_V || groupOf(k) === g);
-    const node = machineNode(name, after => ({ group: g, before: after ? next || null : name }));
-    if (!g) { mtop.push(node); return; }
-    if (!mgroups.has(g)) mgroups.set(g, Object.assign({ text: g, icon: "folder", kids: [],
-      hook: row => { drag(row, () => { draggingGroup = g; }, () => { draggingGroup = null; }); zone(row, () => ({ group: g, before: name }), g); } }, folder("g:" + g)));
-    mgroups.get(g).kids.push(node);
-  });
-  tree.push(Object.assign({ text: tx("page.settings.machines"), icon: "machines", add: [addMachine, tx("page.settings.add_machine")], kids: mtop.concat([...mgroups.values()]),
-    hook: row => zone(row, () => ({ group: "", before: sideOrder().find(k => k !== localKey() && !groupOf(k)) || null })) }, folder("s:machines")));
-  tree.forEach((n, i) => draw(n, [], i === tree.length - 1, 0));
+  const dark = effectiveTheme() === "dark";
+  const th = el("button", { className: "rail-item rail-spacer", type: "button", title: tx("page.settings.theme_hint") }, icon(dark ? "sun" : "moon", "i"), el("span", { textContent: tx("page.settings.theme") }));
+  th.onclick = () => { prefs.theme = dark ? "light" : "dark"; applyTheme(prefs.theme); savePrefs(); renderRail(); if (sel.kind === "general") renderForm(); };
+  const ph = el("button", { className: "rail-item", type: "button", title: tx("page.settings.rail_phone_hint") }, icon("phone", "i"), el("span", { textContent: tx("page.settings.rail_phone") }));
+  ph.onclick = () => call("pair");
+  rail.append(th, ph);
 }
+const effectiveTheme = () => prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+
+/** Первая запись раздела (или пусто - карточка покажет, что записей нет). */
+function firstOf(key) {
+  if (key === "general") return { kind: "general" };
+  if (key === "machines") { const lk = localKey(); return { kind: "machine", name: lk || LOCAL_V }; }
+  if (key === "clusters") { const n = Object.keys(obj(root, "clusters")).find(k => root.clusters[k] && typeof root.clusters[k] === "object"); return n ? { kind: "cluster", name: n } : { kind: "none" }; }
+  if (key === "keys") { const n = Object.keys(obj(root, "keys"))[0]; return n ? { kind: "key", name: n } : { kind: "none" }; }
+  const p = quickOrder().find(isProg);
+  return p ? { kind: "program", name: String(quickAll().indexOf(p)) } : { kind: "none" };
+}
+function openSection(key, force) {
+  if (key === section && sel.kind !== "none" && !force) return;
+  section = key; query = ""; $("find").value = "";
+  sel = firstOf(key); tab = "connection";
+  render();
+}
+function select(target) {
+  const machineOf = s => s.kind === "machine" ? s.name : isKid(s.kind) ? s.machine : null;
+  if (isKid(target.kind)) tab = target.kind + "s";
+  else if (target.kind === "machine" && machineOf(sel) !== target.name) tab = "connection";
+  sel = target; section = sectionOf(target);
+  render();
+}
+function render() { renderRail(); renderList(); renderForm(); updateSavebar(); }
+const renderSide = () => { renderList(); updateSavebar(); };
+
+// строка списка: значок, название и подпись, число справа
+function listRow(ico, title, sub, num, on, pick, mono) {
+  const b = el("button", { className: "list-row", type: "button" }, ico,
+    el("span", { className: "main" }, el("span", { className: "title", textContent: title }), sub ? el("span", { className: "sub" + (mono ? " mono" : ""), textContent: sub, title: sub }) : null),
+    num ? el("span", { className: "num", textContent: num }) : null);
+  b.setAttribute("role", "option"); b.setAttribute("aria-selected", on ? "true" : "false");
+  b.onclick = pick;
+  return b;
+}
+const matches = (...parts) => !query || parts.some(p => str(p).toLowerCase().includes(query));
+
+function renderList() {
+  const empty = section === "general" || sel.kind === "none" && !query;
+  document.body.classList.toggle("nolist", empty);
+  const head = $("lhead"), body = $("lbody");
+  head.textContent = ""; body.textContent = "";
+  if (empty) return;
+  const [, , label] = SECTIONS.find(s => s[0] === section);
+  const add = { machines: [addMachine, "page.settings.add_machine"], clusters: [addCluster, "page.settings.add_cluster"], keys: [addKey, "page.settings.add_key"], links: [addProgram, "page.settings.add_program"] }[section];
+  const count = el("span", { className: "count" });
+  const plus = el("button", { className: "icon-btn", type: "button", title: tx(add[1]) }, icon("plus"));
+  plus.setAttribute("aria-label", tx(add[1])); plus.onclick = add[0];
+  head.append(el("h2", { textContent: section === "links" ? tx("page.settings.quick_links") : section === "keys" ? tx("page.settings.ssh_keys") : section === "clusters" ? tx("page.settings.kubernetes_clusters") : tx(label) }), count, plus);
+  let n = 0;
+  if (section === "machines") n = listMachines(body, head);
+  else if (section === "links") n = listLinks(body, head);
+  else if (section === "keys") {
+    for (const k of Object.keys(obj(root, "keys"))) {
+      n++;
+      if (matches(k, root.keys[k])) body.append(listRow(icon("key"), k, stemOf(root.keys[k]) && str(root.keys[k]).replace(/\\/g, "/").split("/").pop(), "", sel.kind === "key" && sel.name === k, () => select({ kind: "key", name: k }), true));
+    }
+  } else if (section === "clusters") {
+    const machines = obj(root, "machines");
+    for (const [name, k] of Object.entries(obj(root, "clusters"))) {
+      if (!k || typeof k !== "object") continue;
+      n++;
+      const sub = str(k.via) ? tf("page.settings.via_v1", { name: titleOf(k.via, machines[k.via]) }) : str(k.context);
+      if (matches(name, k.label, sub)) body.append(listRow(icon("cluster"), titleOf(name, k), sub, "", sel.kind === "cluster" && sel.name === name, () => select({ kind: "cluster", name })));
+    }
+  }
+  count.textContent = n ? String(n) : "";
+  if (!body.children.length) body.append(el("div", { className: "empty", textContent: query ? tx("page.settings.nothing_found") : tx("page.settings.nothing_here_yet") }));
+}
+
+// перетаскивание: бросить на строку - встать перед ней или после неё
+const half = (node, e) => e.clientY - node.getBoundingClientRect().top > node.offsetHeight / 2;
+const clearDrop = node => node.classList.remove("drop-before", "drop-after");
+const drag = (row, start, end) => { row.draggable = true; row.ondragstart = e => { start(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "x"); }; row.ondragend = end; };
+function dropOn(node, can, put, mark) {
+  node.ondragover = e => { if (!can()) return; e.preventDefault(); e.stopPropagation(); const a = mark ? mark(e) : half(node, e); node.classList.toggle("drop-before", !a); node.classList.toggle("drop-after", !!a); };
+  node.ondragleave = () => clearDrop(node);
+  node.ondrop = e => { e.preventDefault(); e.stopPropagation(); clearDrop(node); if (!can()) return; put(half(node, e)); };
+}
+
+/** Машины: без группы сверху («Этот компьютер» - первой), затем группы; число справа - вложенные записи. */
+function listMachines(body, head) {
+  const machines = obj(root, "machines"), lk = localKey();
+  const kidsOf = m => ["services", "tunnels", "commands"].reduce((n, l) => n + (m && m[l] && typeof m[l] === "object" ? Object.keys(m[l]).length : 0), 0);
+  // машину - на строку (место и группа) или на заголовок группы; группу - на строку другой группы
+  const zone = (node, resolve, g) => dropOn(node, () => dragging || (draggingGroup && g && g !== draggingGroup), after => {
+    if (dragging) { const t = resolve(after); moveMachine(dragging, t.group, t.before); } else moveGroup(draggingGroup, g, after);
+    dragging = draggingGroup = null; renderSide();
+  });
+  zone(head, () => ({ group: "", before: sideOrder().find(k => k !== localKey() && !groupOf(k)) || null }));
+  const order = sideOrder(), shown = lk ? order : [LOCAL_V].concat(order);
+  const counts = new Map();
+  for (const k of shown) { const g = k === LOCAL_V ? "" : groupOf(k); counts.set(g, (counts.get(g) || 0) + 1); }
+  let last = null;
+  shown.forEach((name, i) => {
+    const m = name === LOCAL_V ? {} : machines[name], mine = name === (lk || LOCAL_V), g = name === LOCAL_V ? "" : groupOf(name);
+    const next = shown.slice(i + 1).find(k => k === LOCAL_V || groupOf(k) === g);
+    if (g !== last && g) {
+      const cap = el("div", { className: "list-caption" }, el("span", { textContent: g }), el("span", { textContent: String(counts.get(g)) }));
+      drag(cap, () => { draggingGroup = g; }, () => { draggingGroup = null; });
+      zone(cap, () => ({ group: g, before: name }), g);
+      body.append(cap);
+    }
+    last = g;
+    const title = mine ? str(m.label) || tx("page.settings.this_computer") : titleOf(name, m);
+    const sub = mine ? tx("page.settings.local_no_ssh") : (str(m.user) ? m.user + "@" : "") + str(m.host) + (str(m.jump) ? " " + tf("page.settings.via_v1", { name: str(m.jump) }) : "");
+    if (!matches(title, name, sub, g)) return;
+    const on = (sel.kind === "machine" && sel.name === name) || (isKid(sel.kind) && sel.machine === name);
+    const row = listRow(icon("machine"), title, sub, String(kidsOf(m) || ""), on, () => select({ kind: "machine", name }), !mine);
+    if (mine && root.local === false) row.classList.add("dim");
+    if (!mine) drag(row, () => { dragging = name; }, () => { dragging = null; });
+    zone(row, after => ({ group: g, before: after ? next || null : name }), g);
+    body.append(row);
+  });
+  return shown.length;
+}
+
+/** Быстрые ссылки: без группы сверху, затем группы-папки; сайт ведёт в туннель своей машины. */
+function listLinks(body, head) {
+  const qzone = (node, resolve, g) => dropOn(node, () => draggingQuick != null || (draggingQGroup && g && g !== draggingQGroup), after => {
+    if (draggingQuick != null) { const t = resolve(after); if (t.before !== draggingQuick) moveQuick(draggingQuick, t.group, t.before); } else moveQuickGroup(draggingQGroup, g, after);
+    draggingQuick = draggingQGroup = null; renderSide();
+  });
+  qzone(head, () => ({ group: "", before: quickOrder().find(r => !qGroup(r)) || null }));
+  const qorder = quickOrder(), groups = new Map();
+  let n = 0;
+  qorder.forEach((ref, k) => {
+    const g = qGroup(ref), i = quickAll().indexOf(ref), next = qorder.slice(k + 1).find(r => qGroup(r) === g) || null;
+    let row;
+    if (isProg(ref)) {
+      const title = str(ref.label) || stemOf(ref.path);
+      if (!matches(title, ref.path, g)) return;
+      row = listRow(icon("program"), title, "", "", sel.kind === "program" && sel.name === String(i), () => select({ kind: "program", name: String(i) }));
+    } else {
+      const [mid, tid] = siteOf(ref).split("/"), m = obj(root, "machines")[mid], t = m && m.tunnels && m.tunnels[tid];
+      const title = t ? titleOf(tid, t) : siteOf(ref), sub = t ? titleOf(mid, m) : "";
+      if (!matches(title, sub, g)) return;
+      row = listRow(icon("page-tunnel"), title, sub, "", false, t ? () => select({ kind: "tunnel", name: tid, machine: mid }) : null);
+      if (!t) row.classList.add("dim");
+    }
+    n++;
+    drag(row, () => { draggingQuick = ref; }, () => { draggingQuick = null; });
+    qzone(row, after => ({ group: g, before: after ? next : ref }), g);
+    if (!g) { body.append(row); return; }
+    if (!groups.has(g)) {
+      const open = !shut.has(g) || !!query;
+      const gb = el("button", { className: "list-group", type: "button" }, icon("chevron-down", "i xs chev"), icon("folder"), el("span", { className: "ellipsis", textContent: g }), el("span", { className: "num" }));
+      gb.setAttribute("aria-expanded", open ? "true" : "false");
+      gb.onclick = () => { shut.has(g) ? shut.delete(g) : shut.add(g); renderList(); };
+      drag(gb, () => { draggingQGroup = g; }, () => { draggingQGroup = null; });
+      qzone(gb, () => ({ group: g, before: ref }), g);
+      const items = el("div", { className: "list-group-items" });
+      groups.set(g, [gb, items]); body.append(gb, items);
+    }
+    const [gb, items] = groups.get(g);
+    items.append(row); gb.querySelector(".num").textContent = String(items.children.length);
+  });
+  return n;
+}
+
 /** Группа машины из файла (пусто - без группы). */
 const groupOf = k => { const m = root.machines && root.machines[k]; return m && typeof m === "object" ? str(m.group).trim() : ""; };
 /** Порядок машин, как в меню: сначала без группы, затем группы по первому появлению. */
@@ -472,39 +486,73 @@ function writeOrder(order) {
   for (const k of order) machines[k] = all.find(([x]) => x === k)[1];
   for (const [k, v] of all) if (!(k in machines)) machines[k] = v;
 }
-function select(target) { sel = target; renderSide(); renderForm(); }
 
 // ---------------------------------------------------------------- поля
-let form, titleNode;
-function cell(label, node, text, wide) {
-  const c = el("div", { className: "cell" + (wide ? " wide" : "") });
-  if (label) c.append(el("label", { className: "cap", textContent: label }));
-  c.append(node); hint(c, text); form.append(c); return c;
+let form, cardNode, titleNode;          // сетка полей текущей карточки, сама карточка, заголовок записи (меняется с «Названием в меню»)
+/** Карточка с заголовком; поля дальше пишутся в её сетку (cols: 2 или 3 колонки). */
+function card(title, cols) {
+  cardNode = el("section", { className: "card" });
+  if (title) cardNode.append(el("h3", { textContent: title }));
+  form = el("div", { className: cols === 3 ? "grid" : "grid two" });
+  cardNode.append(form); $("dbody").append(cardNode);
+  return cardNode;
 }
-function rowText(label, get, put, text, wide) {
-  const i = el("input", { type: "text", value: get(), spellcheck: false });
+/** Поле: подпись, само поле, подсказка под ним. wide: true - на всю ширину, 2 - на две колонки. */
+function cell(label, node, text, wide) {
+  const labelable = node.matches("input, select, .select-wrap, .input-row");
+  const c = el(labelable ? "label" : "div", { className: "field" + (wide === 2 ? " span-2" : wide ? " span-3" : "") });
+  if (label) c.append(el("span", { textContent: label }));
+  c.append(node);
+  if (text) c.append(el("span", { className: "hint", textContent: text }));
+  form.append(c); return c;
+}
+function rowText(label, get, put, text, wide, mono) {
+  const i = el("input", { className: "input" + (mono ? " mono" : ""), type: "text", value: get(), spellcheck: false });
   i.oninput = () => put(i.value.trim());
   cell(label, i, text, wide); return i;
 }
-function rowPick(label, options, get, put, text, wide) {      // options: [значение, подпись]
-  const s = el("select");
-  const cur = get();
+function selectBox(options, cur) {      // options: [значение, подпись]
+  const s = el("select", { className: "select" });
   if (!options.some(o => o[0] === cur)) options = options.concat([[cur, cur]]);   // значение, которого нет в списке, остаётся доступным
   for (const [v, t] of options) s.append(el("option", { value: v, textContent: t, selected: v === cur }));
-  s.onchange = () => put(s.value);
-  cell(label, s, text, wide);
+  return s;
 }
+const wrapSelect = s => el("span", { className: "select-wrap" }, s, icon("chevron-down", "i"));
+function rowPick(label, options, get, put, text, wide) {
+  const s = selectBox(options, get());
+  s.onchange = () => put(s.value);
+  cell(label, wrapSelect(s), text, wide); return s;
+}
+/** Галочка (кнопка с role=checkbox). */
 function check(label, on, put) {
-  const i = el("input", { type: "checkbox", checked: on });
-  i.onchange = () => put(i.checked);
-  return el("label", { className: "check" }, i, el("i", null, svg(18, 18, "M4 9l3.3 3.2L13 5.6", "tick")), el("span", { textContent: label }));
+  const b = el("button", { className: "check", type: "button" }, el("span", { className: "box" }, icon("check", "i")), el("span", { textContent: label }));
+  b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", on ? "true" : "false");
+  b.onclick = () => { const v = b.getAttribute("aria-checked") !== "true"; b.setAttribute("aria-checked", v ? "true" : "false"); put(v); };
+  return b;
+}
+/** Метка-выбор из нескольких (нужные службы, туннели перед запуском). */
+function pick(label, on, put) {
+  const b = el("button", { className: "pick", type: "button", textContent: label });
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.onclick = () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v ? "true" : "false"); put(v); };
+  return b;
+}
+/** Строка настройки: название и подсказка слева, переключатель или список справа. */
+function setting(label, text, control) {
+  cardNode.append(el("div", { className: "setting" }, el("div", { className: "text" }, el("div", { className: "name", textContent: label }), text ? el("div", { className: "hint", textContent: text }) : null), control));
+}
+function toggle(label, on, put, text) {
+  const b = el("button", { className: "switch", type: "button" });
+  b.setAttribute("role", "switch"); b.setAttribute("aria-checked", on ? "true" : "false"); b.setAttribute("aria-label", label);
+  b.onclick = () => { const v = b.getAttribute("aria-checked") !== "true"; b.setAttribute("aria-checked", v ? "true" : "false"); put(v); };
+  setting(label, text, b);
 }
 function rowFile(label, get, put, text, exe) {
-  const i = el("input", { type: "text", value: get(), spellcheck: false });
+  const i = el("input", { className: "input mono", type: "text", value: get(), spellcheck: false });
   i.oninput = () => put(i.value.trim());
-  const b = el("button", { className: "outline", textContent: tx("page.settings.browse") });
-  b.onclick = async () => { const r = await call("pick", { exe: exe === true, images: exe === "images", current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); } };
-  cell(label, el("div", { className: "file" }, i, b), text, true);
+  const b = el("button", { className: "btn", type: "button", textContent: tx("page.settings.browse") });
+  b.onclick = async () => { const r = await call("pick", { exe: exe === true, images: exe === "images", current: i.value }); if (r && r.path) { i.value = r.path; put(r.path); updateSavebar(); } };
+  cell(label, el("div", { className: "input-row" }, i, b), text, true);
 }
 /** Поле «Группа» быстрой ссылки: подсказки - группы, что уже есть. */
 function rowQuickGroup(get, put) {
@@ -512,18 +560,46 @@ function rowQuickGroup(get, put) {
   const gi = rowText(tx("page.settings.group"), get, put, tx("page.settings.quick_group_hint"));
   gi.setAttribute("list", "dl-qgroups");
 }
-function head(title, sub, deletable) {
-  const burger = el("button", { id: "burger", className: "icon" }, svg(16, 12, "M0 1h16M0 6h16M0 11h16"));
-  burger.onclick = () => { document.body.classList.toggle("noside"); savePrefs(); };
-  hint(burger, tx("page.settings.hide_or_show_the_side"));
+/** Шапка записи: значок, название, подпись; «Ещё» с удалением; кнопка списка, если он есть. */
+function head(ico, title, sub, onDelete, subMono, tileCls) {
+  const h = $("dhead"); h.textContent = "";
+  h.classList.toggle("no-tabs", true);
+  const row = el("div", { className: "row" });
+  if (!document.body.classList.contains("nolist")) {
+    const burger = el("button", { className: "icon-btn", type: "button", title: tx("page.settings.hide_list") }, icon("chevron-right", "i xs"));
+    burger.setAttribute("aria-label", tx("page.settings.hide_list"));
+    burger.style.transform = document.body.classList.contains("noside") ? "" : "rotate(180deg)";
+    burger.onclick = () => { document.body.classList.toggle("noside"); savePrefs(); renderForm(); };
+    row.append(burger);
+  }
   titleNode = el("h1", { textContent: title });
-  const h = el("div", { className: "head wide" }, burger, el("div", { className: "names" }, titleNode, el("div", { className: "sub", textContent: sub })));
-  if (deletable) { const d = el("button", { className: "outline", textContent: tx("page.settings.delete") }); d.style.height = "34px"; d.onclick = removeSelected; h.append(d); }
-  form.append(h);
+  row.append(el("div", { className: "tile" + (tileCls ? " " + tileCls : "") }, icon(ico, "i")),
+    el("div", { className: "names" }, el("div", { className: "title-line" }, titleNode), sub ? el("div", { className: "sub" + (subMono ? " mono" : ""), textContent: sub, title: sub }) : null));
+  if (onDelete) {
+    const more = el("button", { className: "icon-btn", type: "button", title: tx("page.settings.more") }, icon("more"));
+    more.setAttribute("aria-label", tx("page.settings.more")); more.setAttribute("aria-haspopup", "menu");
+    more.onclick = e => { e.stopPropagation(); popMenu(more, [[onDelete[0], onDelete[1]]]); };
+    row.append(more);
+  }
+  h.append(row);
 }
+/** Небольшое меню под кнопкой; закрывается щелчком мимо или Esc. */
+function popMenu(anchor, items) {
+  closeMenu();
+  const m = el("div", { className: "popmenu", id: "popmenu" });
+  m.setAttribute("role", "menu");
+  for (const [label, act] of items) { const b = el("button", { className: "btn ghost danger", type: "button", textContent: label }); b.setAttribute("role", "menuitem"); b.onclick = () => { closeMenu(); act(); }; m.append(b); }
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.top = r.bottom + 4 + "px"; m.style.left = Math.max(8, r.right - m.offsetWidth) + "px";
+  m.querySelector("button").focus();
+}
+function closeMenu() { const m = $("popmenu"); if (m) m.remove(); }
+addEventListener("click", closeMenu);
+
 /** Поле «Имя»: переименование записи в её списке с обновлением ссылок на неё. */
 function rowName(map, text) {
-  const i = el("input", { type: "text", value: sel.name, spellcheck: false });
+  const i = el("input", { className: "input mono", type: "text", value: sel.name, spellcheck: false });
   i.onchange = () => {
     const n = i.value.trim(), old = sel.name;
     if (n === old) return;
@@ -541,21 +617,20 @@ function rowName(map, text) {
     }
     if (sel.kind === "machine") for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === old) k.via = n;
     if (sel.kind === "cluster" && kubeCache[old]) { kubeCache[n] = kubeCache[old]; delete kubeCache[old]; }
-    if (sel.kind === "machine" && open.delete(old)) open.add(n);
     if (sel.kind === "service")
       for (const t of Object.values(machines[sel.machine].tunnels || {})) { const r = requiresOf(t); if (r.includes(old)) t.requires = r.map(x => x === old ? n : x); }
     sel = Object.assign({}, sel, { name: n });
-    help(""); renderSide(); renderForm();
+    help(""); render();
   };
   cell(tx("page.settings.name"), i, text);
 }
 /** Уровень доступа агентов (MCP) к машине или кластеру. */
+const ACCESS = () => [["", tx("page.settings.none")], ["read", tx("page.settings.read")], ["act", tx("page.settings.read_and_act")]];
 function rowAccess(d) {
-  rowPick(tx("page.settings.agent_access_mcp"), [["", tx("page.settings.none")], ["read", tx("page.settings.read")], ["act", tx("page.settings.read_and_act")]], () => str(d.mcp), v => set(d, "mcp", v),
-    tx("page.settings.what_ai_agents_may_do"));
+  rowPick(tx("page.settings.agent_access_mcp"), ACCESS(), () => str(d.mcp), v => set(d, "mcp", v), tx("page.settings.what_ai_agents_may_do"));
 }
 function rowLabel(d) {
-  rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = sel.kind === "machine" && isLocalName(sel.name) ? tx("page.settings.this_computer") : titleOf(sel.name, d); renderSide(); },
+  rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = sel.kind === "machine" && isLocalName(sel.name) ? str(d.label) || tx("page.settings.this_computer") : titleOf(sel.name, d); renderSide(); },
     tx("page.settings.how_the_entry_is_named"));
 }
 
@@ -573,42 +648,53 @@ function rowKidGroup(m, d) {
   const all = ["services", "tunnels", "commands"].flatMap(l => Object.values(m[l] && typeof m[l] === "object" ? m[l] : {}));
   form.append(el("datalist", { id: "dl-kgroups" }, ...[...new Set(all.map(x => x && typeof x === "object" ? str(x.group).trim() : "").filter(Boolean))].map(g => el("option", { value: g }))));
   const gi = rowText(tx("page.settings.group"), () => str(d.group), v => set(d, "group", v), tx("page.settings.item_group_hint"));
-  gi.setAttribute("list", "dl-kgroups"); gi.addEventListener("change", renderSide);
+  gi.setAttribute("list", "dl-kgroups"); gi.addEventListener("change", () => render());
 }
+
+// ---------------------------------------------------------------- карточка записи
 function renderForm() {
-  form = $("form"); form.textContent = ""; help("");
+  closeMenu();
+  $("dhead").textContent = ""; $("dbody").textContent = "";
+  $("dbody").scrollTop = 0;
   const machines = obj(root, "machines"), keys = obj(root, "keys");
   if (sel.kind === "general") {
-    head(tx("page.settings.general"), tx("page.settings.application_settings"), false);
-    rowText(tx("page.settings.polling_interval_seconds"), () => str(root.refresh), v => set(root, "refresh", v, true), tx("page.settings.from_10_to_600_how"));
+    head("settings", tx("page.settings.general"), tx("page.settings.application_settings"));
+    card(tx("page.settings.program"), 2);
+    rowText(tx("page.settings.polling_interval_seconds"), () => str(root.refresh), v => set(root, "refresh", v, true), tx("page.settings.from_10_to_600_how"), false, true);
     rowPick(tx("page.settings.language"), [["", tx("page.settings.system")], ...LANGS], () => str(root.language), v => set(root, "language", v),
       "Язык меню значка и окон. Меню значка меняется сразу после сохранения, окна - когда их откроют в следующий раз. / The language of the tray menu and windows. The tray menu changes right after saving; windows pick it up the next time they are opened.");
     rowPick(tx("page.settings.theme"), [["", tx("page.settings.theme_system")], ["light", tx("page.settings.theme_light")], ["dark", tx("page.settings.theme_dark")]],
-      () => prefs.theme || "", v => { prefs.theme = v; applyTheme(v); savePrefs(); }, tx("page.settings.theme_hint"));
+      () => prefs.theme || "", v => { prefs.theme = v; applyTheme(v); savePrefs(); renderRail(); }, tx("page.settings.theme_hint"));
+    card(tx("page.settings.card_external"), 2);
     rowFile(tx("page.settings.browser_for_proxy_tunnels"), () => str(root.browser), v => set(root, "browser", v), tx("page.settings.full_path_to_the_browser"), true);
     rowFile(tx("page.settings.editor_for_the_settings_file"), () => str(root.editor), v => set(root, "editor", v),
       tx("page.settings.what_opens_the_settings_file"), true);
     rowFile(tx("page.settings.terminal"), () => str(root.terminal), v => set(root, "terminal", v), tx("page.settings.terminal_hint"), true);
     rowPick(tx("page.settings.terminal_tabs"), [["", tx("page.settings.terminal_tabs_machine")], ["one", tx("page.settings.terminal_tabs_one")], ["off", tx("page.settings.terminal_tabs_off")]],
-      () => str(root.terminal_tabs).replace("machine", ""), v => set(root, "terminal_tabs", v), tx("page.settings.terminal_tabs_hint"), true);
+      () => str(root.terminal_tabs).replace("machine", ""), v => set(root, "terminal_tabs", v), tx("page.settings.terminal_tabs_hint"));
     rowText(tx("page.settings.terminal_args"), () => Array.isArray(root.terminal_args) ? root.terminal_args.join(" ") : "",
-      v => { const a = v.split(/\s+/).filter(Boolean); if (a.length) root.terminal_args = a; else delete root.terminal_args; }, tx("page.settings.terminal_args_hint"), true);
-    cell(null, check(tx("page.settings.agent_access_mcp"), mcpOn, async v => { const r = await call("mcp_set", { on: v }); mcpOn = !!(r && r.enabled); if (r && r.error) help(r.error, true); }),
-      tx("page.settings.master_switch_ai_agents_claude"), true);
-    cell(null, check(tx("page.settings.check_for_updates_once_a"), root.updates !== false, v => { if (v) delete root.updates; else root.updates = false; }),
-      tx("page.settings.once_a_day_the_tray"), true);
+      v => { const a = v.split(/\s+/).filter(Boolean); if (a.length) root.terminal_args = a; else delete root.terminal_args; }, tx("page.settings.terminal_args_hint"), false, true);
+    card(tx("page.settings.card_agents_updates"));
+    toggle(tx("page.settings.agent_access_mcp"), mcpOn, async v => { const r = await call("mcp_set", { on: v }); mcpOn = !!(r && r.enabled); if (r && r.error) help(r.error, true); },
+      tx("page.settings.master_switch_ai_agents_claude"));
+    toggle(tx("page.settings.check_for_updates_once_a"), root.updates !== false, v => { if (v) delete root.updates; else root.updates = false; }, tx("page.settings.once_a_day_the_tray"));
+  } else if (sel.kind === "none") {
+    const add = { clusters: [addCluster, "page.settings.add_cluster", "cluster"], keys: [addKey, "page.settings.add_key", "key"], links: [addProgram, "page.settings.add_program", "link"] }[section];
+    const b = el("button", { className: "btn primary", type: "button" }, icon("plus", "i xs"), el("span", { textContent: tx(add[1]) }));
+    b.onclick = add[0];
+    $("dbody").append(el("div", { className: "empty" }, el("div", { className: "tile" }, icon(add[2], "i")), el("div", { textContent: tx("page.settings.nothing_here_yet") }), b));
   } else if (sel.kind === "cluster") {
     renderCluster();
   } else if (sel.kind === "program") {
     const d = quickAll()[+sel.name];
-    if (!d || typeof d !== "object") { select({ kind: "general" }); return; }
-    head(str(d.label) || stemOf(d.path), tx("page.settings.program_on_this_computer"), true);
+    if (!d || typeof d !== "object") { openSection("links"); return; }
+    head("program", str(d.label) || stemOf(d.path), tx("page.settings.program_on_this_computer"), [tx("page.settings.delete"), removeSelected], false, "teal");
+    card(null, 2);
     rowText(tx("page.settings.menu_title"), () => str(d.label), v => { set(d, "label", v); titleNode.textContent = v || stemOf(d.path); renderSide(); }, tx("page.settings.empty_the_file_name"));
-    form.append(el("div"));
-    rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
-    rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true);
-    rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
     rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
+    rowFile(tx("page.settings.program"), () => str(d.path), v => { set(d, "path", v); titleNode.textContent = str(d.label) || stemOf(v); renderSide(); }, tx("page.settings.program_path_hint"), true);
+    rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true, true);
+    rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
     // пробросы, которые трей поднимает перед запуском программы
     const ms = root.machines && typeof root.machines === "object" ? root.machines : {};
     const fw = [];
@@ -617,106 +703,215 @@ function renderForm() {
       for (const [tid, tt] of Object.entries(ts)) if (tt && typeof tt === "object" && tt.type !== "socks" && (str(tt.to) || tt.type === "forward")) fw.push([mid + "/" + tid, (str(mm.label) || mid) + " · " + (str(tt.label) || tid)]);
     }
     const want = () => Array.isArray(d.tunnels) ? d.tunnels.map(str) : str(d.tunnels) ? [str(d.tunnels)] : [];
-    const tbox = el("div");
+    const tbox = el("div", { className: "picks" });
     if (!fw.length) tbox.append(el("span", { className: "none", textContent: tx("page.settings.no_forwarding_tunnels_yet") }));
     for (const [ref, name] of fw)
-      tbox.append(check(name, want().some(w => w.toLowerCase() === ref.toLowerCase()), on => { const r = want().filter(w => w.toLowerCase() !== ref.toLowerCase()); if (on) r.push(ref); set(d, "tunnels", r.length ? r : ""); }));
+      tbox.append(pick(name, want().some(w => w.toLowerCase() === ref.toLowerCase()), on => { const r = want().filter(w => w.toLowerCase() !== ref.toLowerCase()); if (on) r.push(ref); set(d, "tunnels", r.length ? r : ""); }));
     cell(tx("page.settings.tunnels_before_start"), tbox, tx("page.settings.tunnels_before_start_hint"), true);
   } else if (sel.kind === "key") {
-    head(sel.name, tx("page.settings.ssh_key"), true);
+    head("key", sel.name, tx("page.settings.ssh_key"), [tx("page.settings.delete"), removeSelected]);
+    card(null, 2);
     rowName(keys, tx("page.settings.machines_refer_to_the_key"));
     form.append(el("div"));
     rowFile(tx("page.settings.key_file"), () => str(keys[sel.name]), v => { keys[sel.name] = v; }, tx("page.settings.the_private_key_file_not"), false);
-  } else if (sel.kind === "machine") {
-    const here = isLocalName(sel.name), d = here ? localData() : machines[sel.name];
-    head(here ? tx("page.settings.this_computer") : titleOf(sel.name, d), here ? tx("page.settings.machine_fixed_entry") : tx("page.settings.machine"), !here);
-    if (!here) rowName(machines, tx("page.settings.a_short_identifier_in_latin"));
-    rowLabel(d);
-    form.append(el("datalist", { id: "dl-groups" }, ...[...new Set(Object.keys(machines).map(groupOf).filter(Boolean))].map(g => el("option", { value: g }))));
-    const gi = rowText(tx("page.settings.group"), () => str(d.group), v => set(d, "group", v), tx("page.settings.group_hint"));
-    gi.setAttribute("list", "dl-groups"); gi.addEventListener("change", renderSide);
-    if (here) {
-      cell(null, check(tx("page.settings.show_in_the_menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; renderSide(); }),
-        tx("page.settings.this_computer_is_in_the"), true);
-    } else {
-      rowText(tx("page.settings.address"), () => str(d.host), v => set(d, "host", v), tx("page.settings.address_or_name_if_you"));
-      rowText(tx("page.settings.ssh_port"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.empty_22"));
-      rowText(tx("page.settings.user"), () => str(d.user), v => set(d, "user", v), tx("page.settings.which_user_to_log_in"));
-      rowPick(tx("page.settings.ssh_key"), [["", tx("page.settings.not_set")]].concat(Object.keys(keys).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), tx("page.settings.a_key_from_the_ssh"));
-      rowPick(tx("page.settings.log_in_via"), [["", tx("page.settings.directly")]].concat(Object.keys(machines).filter(k => k !== sel.name && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
-        () => str(d.jump), v => set(d, "jump", v), tx("page.settings.the_machine_to_log_in"));
-      form.append(el("div"));
-    }
-    rowAccess(d);
-    const c = cell(null, check(tx("page.settings.show_docker_containers"), here ? d.docker !== false : d.docker === true, v => here ? (d.docker = v) : set(d, "docker", v)), tx("page.settings.the_machine_menu_gets_a"), true);
-    c.style.marginTop = "2px";
-    if (!here) cell(null, check(tx("page.settings.prod_machine"), d.prod === true, v => set(d, "prod", v)), tx("page.settings.prod_machine_hint"), true);
-  } else if (sel.kind === "service") {
-    const d = machines[sel.machine].services[sel.name];
-    const tg = k => str(d.toggle && d.toggle[k]);
-    const ts = (k, v) => { const t = obj(d, "toggle"); set(t, k, v); if (!Object.keys(t).length) delete d.toggle; };
-    head(titleOf(sel.name, d), tx("page.settings.service_3"), true);
-    rowName(machines[sel.machine].services, tx("page.settings.tunnels_refer_to_this_name"));
-    rowLabel(d);
-    rowKidGroup(machines[sel.machine], d);
-    rowIcon(d, true);
-    const nc = netCache[sel.machine] || (netCache[sel.machine] = {});
-    const dlU = el("datalist", { id: "dl-units" }), dlI = el("datalist", { id: "dl-ifaces" });
-    dlU.replaceChildren(...(nc.units || []).map(([n, st]) => el("option", { value: n, textContent: st })));
-    dlI.replaceChildren(...(nc.ifaces || []).map(([n, ip]) => el("option", { value: n, textContent: ip })));
-    form.append(dlU, dlI);
-    rowText(tx("page.settings.systemd_service"), () => str(d.systemctl), v => set(d, "systemctl", v), tx("page.settings.for_example_netbird_or_wg")).setAttribute("list", "dl-units");
-    rowText(tx("page.settings.network_interface"), () => str(d.iface), v => set(d, "iface", v), tx("page.settings.for_example_wt0_no_interface")).setAttribute("list", "dl-ifaces");
-    const ires = el("div", { className: "kres" + (nc.bad ? " bad" : nc.text ? " ok" : ""), textContent: nc.text || "" });
-    const ib = el("button", { className: "outline", textContent: tx("page.settings.get_from_the_machine") });
-    ib.onclick = () => ifaces(sel.machine, ires, ib);
-    cell(null, el("div", { className: "ktest" }, ib, ires), tx("page.settings.asks_the_machine_for_its"), true);
-    rowText(tx("page.settings.turn_on_command"), () => tg("on"), v => ts("on", v), tx("page.settings.for_example_netbird_up_empty"), true);
-    rowText(tx("page.settings.turn_off_command"), () => tg("off"), v => ts("off", v), tx("page.settings.empty_sudo_systemctl_stop_service"), true);
-  } else if (sel.kind === "command") {
-    const d = machines[sel.machine].commands[sel.name];
-    head(titleOf(sel.name, d), tx("page.settings.command_3"), true);
-    rowName(machines[sel.machine].commands, tx("page.settings.a_short_identifier_in_latin_2"));
-    rowLabel(d);
-    rowKidGroup(machines[sel.machine], d);
-    rowText(tx("page.settings.command_3"), () => str(d.run), v => set(d, "run", v), tx("page.settings.the_menu_item_opens_a"), true);
-    rowIcon(d, false);
-  } else if (sel.kind === "tunnel") {
-    const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
-    // поля другого вида не видны в форме, но остаются в записи и делают её неверной: убираем их
-    // (запись без type и без to - тоже прокси, как её читает программа, но такие здесь не трогаем)
-    if (socks) for (const k of ["to", "path", "https", "page"]) delete d[k];
-    else if (d.to) for (const k of ["url", "profile"]) delete d[k];
-    head(titleOf(sel.name, d), socks ? tx("page.settings.tunnel_proxy") : tx("page.settings.tunnel_port_forwarding"), true);
-    rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
-    rowLabel(d);
-    rowKidGroup(m, d);
-    rowPick(tx("page.settings.type"), [["", tx("page.settings.port_forwarding_a_single_page")], ["socks", tx("page.settings.proxy_the_whole_site_in")]], () => socks ? "socks" : "",
-      v => { set(d, "type", v); if (v !== "socks") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r); renderSide(); renderForm(); }, tx("page.settings.forwarding_when_you_need_a"), true);
-    // у прокси порт свой у сервера и выбирается сам: поле только у проброса
-    if (!socks) {
-      rowText(tx("page.settings.port_on_this_computer"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.any_free_port_from_1024"));
-      rowText(tx("page.settings.target_address_port"), () => str(d.to), v => set(d, "to", v), tx("page.settings.where_the_machine_forwards_the"));
-      rowText(tx("page.settings.page"), () => str(d.path), v => set(d, "path", v), tx("page.settings.what_to_open_in_the"));
-      form.append(el("div"));
-      cell(null, check(tx("page.settings.https_on_the_other_side"), d.https === true, v => set(d, "https", v)), tx("page.settings.the_page_opens_as_https"), true);
-      // по умолчанию страница открывается: в файле остаётся только "page": false
-      cell(null, check(tx("page.settings.open_the_page"), d.page !== false, v => { if (v) delete d.page; else d.page = false; }), tx("page.settings.open_the_page_hint"), true);
-    } else {
-      rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"));
-      rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true);
-      const ref = sel.machine + "/" + sel.name;
-      cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { mapQuick(r => r === ref ? null : r); if (v) setQuick(quickAll().concat([ref])); renderSide(); renderForm(); }), tx("page.settings.quick_links_hint"), true);
-      if (quickList().includes(ref)) rowQuickGroup(() => qGroup(quickAll().find(r => siteOf(r) === ref)), v => { setQuick(quickAll().map(r => siteOf(r) === ref ? withGroup(r, v.trim()) : r)); renderSide(); });
-    }
-    const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
-    const box = el("div");
-    if (!names.length) box.append(el("span", { className: "none", textContent: tx("page.settings.this_machine_has_no_services") }));
-    for (const n of names)
-      box.append(check(n, requiresOf(d).includes(n), on => { const r = requiresOf(d).filter(x => x !== n); if (on) r.push(n); set(d, "requires", r.length ? r : ""); }));
-    cell(tx("page.settings.required_services"), box, tx("page.settings.until_the_ticked_services_are"), true);
-    rowFile(tx("page.settings.browser"), () => str(d.browser), v => set(d, "browser", v), tx("page.settings.optional_a_browser_of_its"), true);
+  } else {
+    renderMachine();
   }
+}
+
+// подписи вкладок и списков машины: [заголовок, кнопка «+», название новой записи, «удалить»]
+const KIDS = () => ({
+  services: [tx("page.settings.services"), tx("page.settings.service_2"), tx("page.settings.new_service"), tx("page.settings.delete_service")],
+  tunnels: [tx("page.settings.tunnels"), tx("page.settings.tunnel_2"), tx("page.settings.new_tunnel"), tx("page.settings.delete_tunnel")],
+  commands: [tx("page.settings.commands"), tx("page.settings.command_2"), tx("page.settings.new_command"), tx("page.settings.delete_command")],
+});
+/** Машина: шапка, вкладки; на вкладках служб, туннелей и команд - раскрывающиеся строки. */
+function renderMachine() {
+  const machines = obj(root, "machines"), mname = sel.kind === "machine" ? sel.name : sel.machine;
+  const here = isLocalName(mname);
+  if (!here && (!machines[mname] || typeof machines[mname] !== "object")) { openSection("machines"); return; }
+  const d = here ? localData() : machines[mname];
+  const sub = here ? tx("page.settings.machine_fixed_entry") : str(d.host) ? (str(d.user) ? d.user + "@" : "") + d.host : tx("page.settings.machine");
+  head("machine", here ? str(d.label) || tx("page.settings.this_computer") : titleOf(mname, d), sub,
+    here ? null : [tx("page.settings.delete_machine"), () => { sel = { kind: "machine", name: mname }; removeSelected(); }], !here && !!str(d.host));
+  const lists = here ? ["services", "commands"] : ["services", "tunnels", "commands"];
+  if (!lists.includes(tab)) tab = "connection";
+  const tabs = el("div", { className: "tabs" });
+  tabs.setAttribute("role", "tablist");
+  for (const t of ["connection"].concat(lists)) {
+    const n = t === "connection" ? 0 : Object.keys(d[t] && typeof d[t] === "object" ? d[t] : {}).length;
+    const b = el("button", { className: "tab", type: "button", textContent: t === "connection" ? tx("page.settings.tab_connection") : KIDS()[t][0] }, n ? el("span", { className: "num", textContent: String(n) }) : null);
+    b.setAttribute("role", "tab"); b.setAttribute("aria-selected", t === tab ? "true" : "false");
+    b.onclick = () => { tab = t; if (sel.kind !== "machine") sel = { kind: "machine", name: mname }; renderForm(); };
+    tabs.append(b);
+  }
+  $("dhead").classList.remove("no-tabs"); $("dhead").append(tabs);
+  if (tab !== "connection") return renderKids(mname, here, tab);
+
+  card(tx("page.settings.card_main"), 3);
+  if (!here) rowName(machines, tx("page.settings.a_short_identifier_in_latin"));
+  rowLabel(d);
+  form.append(el("datalist", { id: "dl-groups" }, ...[...new Set(Object.keys(machines).map(groupOf).filter(Boolean))].map(g => el("option", { value: g }))));
+  const gi = rowText(tx("page.settings.group"), () => str(d.group), v => set(d, "group", v), tx("page.settings.group_hint"));
+  gi.setAttribute("list", "dl-groups"); gi.addEventListener("change", renderSide);
+  if (!here) {
+    card(tx("page.settings.card_ssh"), 3);
+    rowText(tx("page.settings.address"), () => str(d.host), v => set(d, "host", v), tx("page.settings.address_or_name_if_you"), 2, true);
+    rowText(tx("page.settings.ssh_port"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.empty_22"), false, true);
+    rowText(tx("page.settings.user"), () => str(d.user), v => set(d, "user", v), tx("page.settings.which_user_to_log_in"), false, true);
+    rowPick(tx("page.settings.ssh_key"), [["", tx("page.settings.not_set")]].concat(Object.keys(obj(root, "keys")).map(k => [k, k])), () => str(d.identity), v => set(d, "identity", v), tx("page.settings.a_key_from_the_ssh"));
+    rowPick(tx("page.settings.log_in_via"), [["", tx("page.settings.directly")]].concat(Object.keys(machines).filter(k => k !== mname && machines[k] && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
+      () => str(d.jump), v => { set(d, "jump", v); renderSide(); }, tx("page.settings.the_machine_to_log_in"));
+  }
+  card(tx("page.settings.card_behaviour"));
+  if (here) toggle(tx("page.settings.show_in_the_menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; renderSide(); }, tx("page.settings.this_computer_is_in_the"));
+  toggle(tx("page.settings.show_docker_containers"), here ? d.docker !== false : d.docker === true, v => here ? (d.docker = v) : set(d, "docker", v), tx("page.settings.the_machine_menu_gets_a"));
+  if (!here) toggle(tx("page.settings.prod_machine"), d.prod === true, v => set(d, "prod", v), tx("page.settings.prod_machine_hint"));
+  const acc = selectBox(ACCESS(), str(d.mcp));
+  acc.onchange = () => set(d, "mcp", acc.value); acc.setAttribute("aria-label", tx("page.settings.agent_access_mcp"));
+  setting(tx("page.settings.agent_access_mcp"), tx("page.settings.what_ai_agents_may_do"), wrapSelect(acc));
+}
+
+/** Службы, туннели или команды машины: строки по группам, как в меню; открытая строка - выбранная запись. */
+function renderKids(mname, here, list) {
+  const kind = list.slice(0, -1);
+  const machines = obj(root, "machines"), m = here ? (localKey() ? machines[localKey()] : {}) : machines[mname];
+  const map = m[list] && typeof m[list] === "object" ? m[list] : {};
+  // короткие записи: "docker": "unit:docker" у службы, "top": "htop" у команды
+  for (const [id, v] of Object.entries(map)) {
+    if (list === "services" && (typeof v !== "object" || v === null)) map[id] = typeof v === "string" ? { type: v } : {};
+    if (list === "commands" && (typeof v !== "object" || v === null)) map[id] = typeof v === "string" ? { run: v } : {};
+  }
+  const kids = Object.entries(map).filter(([, v]) => v && typeof v === "object");
+  const c = el("section", { className: "card flush" });
+  const [caption, plus, fresh, remove] = KIDS()[list];
+  const add = el("button", { className: "btn sm", type: "button", textContent: plus });
+  add.onclick = () => addChild(here ? ensureLocal() : mname, list, kind, fresh);
+  c.append(el("div", { className: "card-head" }, el("h3", { textContent: caption }), add));
+  $("dbody").append(c);
+  if (!kids.length) { c.append(el("div", { className: "empty", textContent: tx("page.settings.nothing_here_yet") })); return; }
+  // порядок групп как в меню: из "groups" машины, остальные - по первому появлению среди всех трёх списков
+  const named = Array.isArray(m.groups) ? m.groups.map(str) : [], rank = g => { const i = named.indexOf(g); return i < 0 ? named.length : i; };
+  const allKids = ["services", "tunnels", "commands"].flatMap(l => Object.values(m[l] && typeof m[l] === "object" ? m[l] : {})).filter(x => x && typeof x === "object");
+  const kg = d => str(d.group).trim();
+  const kgroups = [...new Set(allKids.map(kg).filter(Boolean))].map((g, i) => [g, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const regroup = g => { const d = m[draggingChild.list][draggingChild.id]; set(d, "group", g); };
+  const mine = () => draggingChild && draggingChild.machine === mname;
+  const row = (id, d, g) => {
+    const isOpen = sel.kind === kind && sel.machine === mname && sel.name === id;
+    const x = el("div", { className: "xrow" }); x.dataset.open = isOpen ? "true" : "false";
+    const socks = kind === "tunnel" && d.type === "socks";
+    const tile = kind === "service" ? ["service", ""] : kind === "tunnel" ? [socks ? "proxy" : "forward", " violet"] : ["terminal", " neutral"];
+    let sub = "";
+    if (kind === "service") sub = [str(d.systemctl), str(d.iface)].filter(Boolean).join(" · ");
+    else if (kind === "command") sub = str(d.run);
+    else {
+      const req = requiresOf(d);
+      sub = socks ? tx("page.settings.proxy") + (str(d.url) ? " · " + d.url : "") : (str(d.port) || "?") + " → " + str(d.to) + str(d.path);
+      if (req.length) sub += " · " + tf("page.settings.needs_v1", { names: req.join(", ") });
+    }
+    const title = el("span", { className: "title", textContent: titleOf(id, d) });
+    const h = el("button", { className: "xrow-head", type: "button" }, icon("grip", "i sm grip"), el("span", { className: "tile sm" + tile[1] }, icon(tile[0])),
+      el("span", { className: "main" }, title, sub ? el("span", { className: "sub", textContent: sub, title: sub }) : null), icon("chevron-right", "i xs chev"));
+    h.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    h.onclick = () => select(isOpen ? { kind: "machine", name: mname } : { kind, name: id, machine: mname });
+    // перетаскивание внутри машины: на строку своего списка - новое место и её группа; порядок ключей = порядок меню
+    drag(h, () => { draggingChild = { machine: mname, list, id }; }, () => { draggingChild = null; });
+    dropOn(x, () => mine() && !(draggingChild.list === list && draggingChild.id === id), after => { regroup(g); moveChild(m[list], draggingChild.id, id, after); draggingChild = null; renderForm(); renderSide(); });
+    x.append(h);
+    if (isOpen) {
+      titleNode = title;
+      const body = el("div", { className: "xrow-body" });
+      x.append(body);
+      cardNode = body; form = el("div", { className: "grid two" }); body.append(form);
+      ({ service: kidService, tunnel: kidTunnel, command: kidCommand })[kind](m, d);
+      const del = el("button", { className: "btn danger push", type: "button", textContent: remove });
+      del.onclick = removeSelected;
+      body.append(el("div", { className: "xrow-foot" }, del));
+    }
+    return x;
+  };
+  for (const [id, d] of kids) if (!kg(d)) c.append(row(id, d, ""));
+  for (const g of kgroups) {
+    const mineG = kids.filter(([, d]) => kg(d) === g);
+    if (!mineG.length) continue;
+    const gh = el("div", { className: "kgroup" }, icon("folder", "i xs"), el("span", { textContent: g }));
+    // группу можно тащить на другую группу этой машины (новый порядок пишется в "groups"), строку - на группу
+    drag(gh, () => { draggingKGroup = { machine: mname, g }; }, () => { draggingKGroup = null; });
+    const canG = () => draggingKGroup && draggingKGroup.machine === mname && draggingKGroup.g !== g;
+    const canC = () => mine() && kg(m[draggingChild.list][draggingChild.id]) !== g;
+    dropOn(gh, () => canG() || canC(), after => {
+      if (canG()) { const order = kgroups.filter(x => x !== draggingKGroup.g); order.splice(order.indexOf(g) + (after ? 1 : 0), 0, draggingKGroup.g); m.groups = order; }
+      else regroup(g);
+      draggingKGroup = draggingChild = null; renderForm(); renderSide();
+    }, e => canC() || half(gh, e));
+    c.append(gh);
+    for (const [id, d] of mineG) c.append(row(id, d, g));
+  }
+}
+
+function kidService(m, d) {
+  const tg = k => str(d.toggle && d.toggle[k]);
+  const ts = (k, v) => { const t = obj(d, "toggle"); set(t, k, v); if (!Object.keys(t).length) delete d.toggle; };
+  rowName(m.services, tx("page.settings.tunnels_refer_to_this_name"));
+  rowLabel(d);
+  rowKidGroup(m, d);
+  rowIcon(d, true);
+  const nc = netCache[sel.machine] || (netCache[sel.machine] = {});
+  const dlU = el("datalist", { id: "dl-units" }), dlI = el("datalist", { id: "dl-ifaces" });
+  dlU.replaceChildren(...(nc.units || []).map(([n, st]) => el("option", { value: n, textContent: st })));
+  dlI.replaceChildren(...(nc.ifaces || []).map(([n, ip]) => el("option", { value: n, textContent: ip })));
+  form.append(dlU, dlI);
+  rowText(tx("page.settings.systemd_service"), () => str(d.systemctl), v => set(d, "systemctl", v), tx("page.settings.for_example_netbird_or_wg"), false, true).setAttribute("list", "dl-units");
+  rowText(tx("page.settings.network_interface"), () => str(d.iface), v => set(d, "iface", v), tx("page.settings.for_example_wt0_no_interface"), false, true).setAttribute("list", "dl-ifaces");
+  const ires = el("div", { className: "kres" + (nc.bad ? " bad" : nc.text ? " ok" : ""), textContent: nc.text || "" });
+  const ib = el("button", { className: "btn", type: "button", textContent: tx("page.settings.get_from_the_machine") });
+  ib.onclick = () => ifaces(sel.machine, ires, ib);
+  cell(null, el("div", { className: "ktest" }, ib, ires), tx("page.settings.asks_the_machine_for_its"), true);
+  rowText(tx("page.settings.turn_on_command"), () => tg("on"), v => ts("on", v), tx("page.settings.for_example_netbird_up_empty"), true, true);
+  rowText(tx("page.settings.turn_off_command"), () => tg("off"), v => ts("off", v), tx("page.settings.empty_sudo_systemctl_stop_service"), true, true);
+}
+function kidCommand(m, d) {
+  rowName(m.commands, tx("page.settings.a_short_identifier_in_latin_2"));
+  rowLabel(d);
+  rowKidGroup(m, d);
+  rowText(tx("page.settings.command_3"), () => str(d.run), v => set(d, "run", v), tx("page.settings.the_menu_item_opens_a"), true, true);
+  rowIcon(d, false);
+}
+function kidTunnel(m, d) {
+  const socks = d.type === "socks";
+  // поля другого вида не видны в форме, но остаются в записи и делают её неверной: убираем их
+  // (запись без type и без to - тоже прокси, как её читает программа, но такие здесь не трогаем)
+  if (socks) for (const k of ["to", "path", "https", "page"]) delete d[k];
+  else if (d.to) for (const k of ["url", "profile"]) delete d[k];
+  rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
+  rowLabel(d);
+  rowKidGroup(m, d);
+  rowPick(tx("page.settings.type"), [["", tx("page.settings.port_forwarding_a_single_page")], ["socks", tx("page.settings.proxy_the_whole_site_in")]], () => socks ? "socks" : "",
+    v => { set(d, "type", v); if (v !== "socks") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r); render(); }, tx("page.settings.forwarding_when_you_need_a"), true);
+  // у прокси порт свой у сервера и выбирается сам: поле только у проброса
+  if (!socks) {
+    rowText(tx("page.settings.port_on_this_computer"), () => str(d.port), v => set(d, "port", v, true), tx("page.settings.any_free_port_from_1024"), false, true);
+    rowText(tx("page.settings.target_address_port"), () => str(d.to), v => set(d, "to", v), tx("page.settings.where_the_machine_forwards_the"), false, true);
+    rowText(tx("page.settings.page"), () => str(d.path), v => set(d, "path", v), tx("page.settings.what_to_open_in_the"), false, true);
+    form.append(el("div"));
+    cell(null, check(tx("page.settings.https_on_the_other_side"), d.https === true, v => set(d, "https", v)), tx("page.settings.the_page_opens_as_https"));
+    // по умолчанию страница открывается: в файле остаётся только "page": false
+    cell(null, check(tx("page.settings.open_the_page"), d.page !== false, v => { if (v) delete d.page; else d.page = false; }), tx("page.settings.open_the_page_hint"));
+  } else {
+    rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true, true);
+    rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"), false, true);
+    const ref = sel.machine + "/" + sel.name;
+    cell(null, check(tx("page.settings.show_in_quick_links"), quickList().includes(ref), v => { mapQuick(r => r === ref ? null : r); if (v) setQuick(quickAll().concat([ref])); render(); }), tx("page.settings.quick_links_hint"), true);
+    if (quickList().includes(ref)) rowQuickGroup(() => qGroup(quickAll().find(r => siteOf(r) === ref)), v => { setQuick(quickAll().map(r => siteOf(r) === ref ? withGroup(r, v.trim()) : r)); renderSide(); });
+  }
+  const names = Object.keys(m.services && typeof m.services === "object" ? m.services : {});
+  const box = el("div", { className: "picks" });
+  if (!names.length) box.append(el("span", { className: "none", textContent: tx("page.settings.this_machine_has_no_services") }));
+  for (const n of names)
+    box.append(pick(n, requiresOf(d).includes(n), on => { const r = requiresOf(d).filter(x => x !== n); if (on) r.push(n); set(d, "requires", r.length ? r : ""); }));
+  cell(tx("page.settings.required_services"), box, tx("page.settings.until_the_ticked_services_are"), true);
+  rowFile(tx("page.settings.browser"), () => str(d.browser), v => set(d, "browser", v), tx("page.settings.optional_a_browser_of_its"), true);
 }
 
 // ---------------------------------------------------------------- кластеры
@@ -730,12 +925,13 @@ const patOk = s => /^[a-z0-9.*-]{1,253}$/.test(s);
 
 function renderCluster() {
   const clusters = obj(root, "clusters"), machines = obj(root, "machines"), d = clusters[sel.name], name = sel.name, cache = kc(name);
-  head(titleOf(name, d), tx("page.settings.kubernetes_cluster"), true);
+  head("cluster", titleOf(name, d), tx("page.settings.kubernetes_cluster"), [tx("page.settings.delete"), removeSelected]);
+  card(null, 2);
   rowName(clusters, tx("page.settings.a_short_identifier_in_latin_2"));
   rowLabel(d);
   rowFile(tx("page.settings.kubeconfig_file"), () => str(d.kubeconfig), v => { set(d, "kubeconfig", v); cache.ctxFor = null; },
     tx("page.settings.the_cluster_access_file_the"), false);
-  const ctx = el("select");
+  const ctx = el("select", { className: "select" });
   const fillCtx = () => {
     const cur = str(d.context); ctx.textContent = "";
     const list = [["", cache.current ? tf("page.settings.as_in_the_file_name", { name: cache.current }) : tx("page.settings.as_in_the_file")]].concat((cache.contexts || []).map(c => [c, c]));
@@ -744,7 +940,7 @@ function renderCluster() {
   };
   ctx.onchange = () => set(d, "context", ctx.value);
   fillCtx();
-  cell(tx("page.settings.context"), ctx, tx("page.settings.which_context_of_the_kubeconfig"));
+  cell(tx("page.settings.context"), wrapSelect(ctx), tx("page.settings.which_context_of_the_kubeconfig"));
   if (str(d.kubeconfig) && cache.ctxFor !== str(d.kubeconfig)) {
     cache.ctxFor = str(d.kubeconfig);
     call("kube_contexts", { kubeconfig: str(d.kubeconfig) }).then(r => { if (r && !r.error) { cache.contexts = r.contexts || []; cache.current = r.current || ""; } if (sel.kind === "cluster" && sel.name === name) fillCtx(); });
@@ -753,7 +949,7 @@ function renderCluster() {
     () => str(d.via), v => set(d, "via", v), tx("page.settings.the_machine_to_reach_the"));
   rowAccess(d);
   const res = el("div", { className: "kres" + (cache.scanBad ? " bad" : cache.scanText ? " ok" : ""), textContent: cache.scanText || "" });
-  const b = el("button", { className: "outline", textContent: tx("page.settings.test_connection") });
+  const b = el("button", { className: "btn", type: "button", textContent: tx("page.settings.test_connection") });
   b.onclick = () => scan(name, res, b);
   cell(null, el("div", { className: "ktest" }, b, res), tx("page.settings.the_program_asks_the_cluster"), true);
   const all = !(d.namespaces && typeof d.namespaces === "object" && !Array.isArray(d.namespaces));
@@ -796,7 +992,7 @@ function renderNamespaces(d, name) {
   const names = Object.keys(chosen).concat((cache.namespaces || []).filter(n => !has(chosen, n)));
   const box = el("div", { className: "nslist" });
   // быстрый поиск: прячет строки, не пересобирая список, чтобы ввод не сбивался
-  const find = el("input", { type: "text", spellcheck: false, value: cache.nsQuery || "", placeholder: tx("page.settings.quick_namespace_search") });
+  const find = el("input", { className: "input", type: "text", spellcheck: false, value: cache.nsQuery || "", placeholder: tx("page.settings.quick_namespace_search") });
   const cnt = el("span", { className: "cnt" });
   const nothing = el("div", { className: "none", textContent: tx("page.settings.nothing_found") });
   const filterRows = () => {
@@ -823,7 +1019,7 @@ function renderNamespaces(d, name) {
     row.append(check(ns, has(chosen, ns), on => { if (on) chosen[ns] = []; else delete chosen[ns]; renderForm(); }));
     if (has(chosen, ns)) {
       const pats = el("div", { className: "pats" });
-      const inp = el("input", { type: "text", value: patsOf(chosen[ns]).join(", "), spellcheck: false, placeholder: tx("page.settings.all_pods_or_filters_separated") });
+      const inp = el("input", { className: "input mono", type: "text", value: patsOf(chosen[ns]).join(", "), spellcheck: false, placeholder: tx("page.settings.all_pods_or_filters_separated") });
       inp.oninput = () => { const list = inp.value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean); chosen[ns] = list; const bad = list.filter(p => !patOk(p)); help(bad.length ? tf("page.settings.invalid_filter_bad_lowercase_latin", { bad: bad.join(", ") }) : "", bad.length > 0); };
       hint(inp, tx("page.settings.which_pods_to_show_a"));
       pats.append(inp);
@@ -833,7 +1029,7 @@ function renderNamespaces(d, name) {
       else if (sug) {
         if (!sug.list.length) chips.append(el("span", { className: "none", textContent: tx("page.settings.no_pods") }));
         for (const p of sug.list) {
-          const c = el("span", { className: "chip", textContent: p });
+          const c = el("button", { className: "pick", type: "button", textContent: p });
           c.onclick = () => { const list = patsOf(chosen[ns]); if (!list.includes(p)) list.push(p); chosen[ns] = list; renderForm(); };
           chips.append(c);
         }
@@ -847,13 +1043,13 @@ function renderNamespaces(d, name) {
     }
     box.append(row);
   }
-  const add = el("input", { type: "text", spellcheck: false, placeholder: tx("page.settings.namespace") });
-  const addB = el("button", { className: "outline", textContent: tx("page.settings.add") });
+  const add = el("input", { className: "input mono", type: "text", spellcheck: false, placeholder: tx("page.settings.namespace") });
+  const addB = el("button", { className: "btn", type: "button", textContent: tx("page.settings.add") });
   addB.onclick = () => { const n = add.value.trim().toLowerCase(); if (!nsOk(n)) return help(tx("page.settings.namespace_lowercase_latin_letters_di"), true); if (!has(chosen, n)) chosen[n] = []; renderForm(); };
   add.onkeydown = e => { if (e.key === "Enter") addB.click(); };
   box.append(el("div", { className: "addns" }, add, addB));
   box.insertBefore(nothing, box.querySelector(".addns"));
-  cell(tx("page.settings.namespaces_and_pod_filters"), el("div", null, el("div", { className: "nsfind" }, find, svg(13, 13, "M5.5 1a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM9 9l3.5 3.5"), cnt), box), cache.denied || tx("page.settings.ticked_namespaces_are_shown_in"), true);
+  cell(tx("page.settings.namespaces_and_pod_filters"), el("div", null, el("div", { className: "nsfind" }, el("label", { className: "search" }, icon("search"), find), cnt), box), cache.denied || tx("page.settings.ticked_namespaces_are_shown_in"), true);
   filterRows();
   if (cache.nsFocus) { cache.nsFocus = false; find.focus(); }
 }
@@ -868,12 +1064,12 @@ function addCluster() {
 function addMachine() {
   const machines = obj(root, "machines"), name = freeName(machines, "machine");
   machines[name] = { label: tx("page.settings.new_machine"), host: "", user: "" };
-  open.add(name); select({ kind: "machine", name });
+  select({ kind: "machine", name });
 }
 function addChild(machine, mapKey, kind, label) {
   const map = obj(obj(root, "machines")[machine], mapKey), name = freeName(map, kind);
   map[name] = kind === "tunnel" ? { label, port: 8080 } : { label };
-  open.add(machine); select({ kind, name, machine });
+  select({ kind, name, machine });
 }
 async function addProgram() {
   const r = await call("pick", { exe: true, current: "" });
@@ -893,8 +1089,8 @@ function ask(text, buttons) {       // buttons: [подпись, класс, з�
   return new Promise(done => {
     const a = $("ask"); a.querySelector(".text").textContent = text;
     const row = a.querySelector(".btns"); row.textContent = "";
-    for (const [label, cls, value] of buttons) { const b = el("button", { textContent: label, className: cls }); b.onclick = () => { a.classList.remove("on"); done(value); }; row.append(b); }
-    a.classList.add("on");
+    for (const [label, cls, value] of buttons) { const b = el("button", { type: "button", textContent: label, className: cls === "primary" ? "btn primary" : "btn" }); b.onclick = () => { a.classList.remove("on"); done(value); }; row.append(b); }
+    a.classList.add("on"); row.lastChild.focus();
   });
 }
 async function removeSelected() {
@@ -902,18 +1098,18 @@ async function removeSelected() {
     const d = quickAll()[+sel.name];
     if (!d || typeof d !== "object" || !await ask(tf("page.settings.delete_what_name", { what: tx("page.settings.program_2"), name: str(d.label) || stemOf(d.path) }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
     setQuick(quickAll().filter(p => p !== d));
-    select({ kind: "general" }); return;
+    openSection("links", true); return;
   }
   const what = { machine: tx("page.settings.machine_2"), service: tx("page.settings.service_4"), tunnel: tx("page.settings.tunnel"), command: tx("page.settings.command_4"), key: tx("page.settings.key"), cluster: tx("page.settings.cluster") }[sel.kind];
   if (!what || (sel.kind === "machine" && isLocalName(sel.name)) || !await ask(tf("page.settings.delete_what_name", { what, name: sel.name }), [[tx("page.settings.no"), "outline", false], [tx("page.settings.delete"), "primary", true]])) return;
   const machines = obj(root, "machines");
   if (sel.kind === "key") delete obj(root, "keys")[sel.name];
   else if (sel.kind === "cluster") { delete obj(root, "clusters")[sel.name]; delete kubeCache[sel.name]; }
-  else if (sel.kind === "machine") { delete machines[sel.name]; open.delete(sel.name); for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === sel.name) delete k.via; }
+  else if (sel.kind === "machine") { delete machines[sel.name]; for (const k of Object.values(obj(root, "clusters"))) if (k && typeof k === "object" && k.via === sel.name) delete k.via; }
   else delete machines[sel.machine][sel.kind + "s"][sel.name];
   if (sel.kind === "machine") mapQuick(r => r.split("/")[0] === sel.name ? null : r);
   if (sel.kind === "tunnel") mapQuick(r => r === sel.machine + "/" + sel.name ? null : r);
-  select(sel.machine ? { kind: "machine", name: sel.machine } : { kind: "general" });
+  if (isKid(sel.kind)) select({ kind: "machine", name: sel.machine }); else openSection(section, true);
 }
 
 // ---------------------------------------------------------------- запись файла
@@ -957,7 +1153,8 @@ async function save() {
   }
   const s = await call("save", { text });
   if (s && s.error) { help(tf("page.settings.could_not_save_err", { err: s.error }), true); return false; }
-  savedText = text;
+  savedText = text; savedJson = JSON.stringify(root);
+  updateSavebar();
   help(tx("page.settings.saved_the_tray_icon_applies"));
   return true;
 }
@@ -965,6 +1162,38 @@ async function save() {
 // что записано в файл в последний раз: с ним сравнивается текущее, чтобы знать, есть ли несохранённое
 let savedText = null;
 const unsaved = () => savedText !== null && write() !== savedText;
+let savedJson = null;     // то же как данные: «Отменить» возвращает их
+
+/** Плашка сохранения видна, только пока есть несохранённое; число замечаний - от проверки программой. */
+let checkTimer = 0, checkedText = null;
+function updateSavebar() {
+  const dirty = unsaved();
+  $("savebar").hidden = !dirty;
+  clearTimeout(checkTimer);
+  if (!dirty) { $("problems").textContent = ""; checkedText = null; return; }
+  checkTimer = setTimeout(async () => {
+    const text = write();
+    if (text === checkedText) return;
+    checkedText = text;
+    const r = await call("check", { text });
+    const p = (r && r.problems) || [];
+    $("problems").textContent = p.length ? tf("page.settings.problems_count", { count: p.length }) : "";
+    $("problems").title = p.join("\n");
+  }, 500);
+}
+// правки идут через поля, галочки и перетаскивание: после любого из них плашка пересчитывается
+for (const ev of ["input", "change", "click", "drop"]) document.addEventListener(ev, () => setTimeout(updateSavebar));
+
+/** Вернуть всё к сохранённому. */
+function revert() {
+  if (savedJson === null) return;
+  root = JSON.parse(savedJson);
+  const machines = obj(root, "machines");
+  const alive = sel.kind === "key" ? sel.name in obj(root, "keys") : sel.kind === "cluster" ? sel.name in obj(root, "clusters") : sel.kind === "program" ? isProg(quickAll()[+sel.name])
+    : sel.kind === "machine" ? isLocalName(sel.name) || sel.name in machines : isKid(sel.kind) ? !!(machines[sel.machine] && machines[sel.machine][sel.kind + "s"] && machines[sel.machine][sel.kind + "s"][sel.name]) : true;
+  if (!alive) sel = isKid(sel.kind) && machines[sel.machine] ? { kind: "machine", name: sel.machine } : firstOf(section);
+  help(""); render();
+}
 
 /** Закрыть окно; если есть несохранённые изменения - сначала спросить. */
 async function closeWindow() {
@@ -980,27 +1209,20 @@ async function closeWindow() {
 }
 window.__closeRequested = closeWindow;
 
-/** Ширина и видимость боковой панели и тема окон запоминаются программой окна. */
+/** Видимость списка и тема окон запоминаются программой окна. */
 let prefs = {};
-function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 280, noside: document.body.classList.contains("noside"), theme: prefs.theme || "" }); }
+function savePrefs() { call("pref", { noside: document.body.classList.contains("noside"), theme: prefs.theme || "" }); }
 /** Тема: "light" | "dark"; пусто - как в системе (без атрибута, по prefers-color-scheme). */
 function applyTheme(theme) { if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; }
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderRail());
 
 // ---------------------------------------------------------------- запуск
 (async function () {
-  // ширина боковой панели: тянется за правый край, запоминается
-  const side = $("side"), grip = $("grip");
-  grip.onmousedown = e => {
-    e.preventDefault();
-    const move = ev => { side.style.width = Math.max(210, Math.min(520, ev.clientX)) + "px"; };
-    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); savePrefs(); };
-    addEventListener("mousemove", move); addEventListener("mouseup", up);
-  };
-  grip.ondblclick = () => { document.body.classList.add("noside"); savePrefs(); };
   $("save").onclick = save;
-  $("cancel").onclick = closeWindow;
+  $("revert").onclick = revert;
+  $("find").oninput = () => { query = $("find").value.trim().toLowerCase(); renderList(); };
   addEventListener("keydown", e => {
-    if (e.key === "Escape") { if (!$("ask").classList.contains("on")) closeWindow(); }
+    if (e.key === "Escape") { if ($("popmenu")) closeMenu(); else if (!$("ask").classList.contains("on")) closeWindow(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!$("ask").classList.contains("on")) save(); }
   });
   addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
@@ -1008,25 +1230,24 @@ function applyTheme(theme) { if (theme === "light" || theme === "dark") document
   mcpOn = !!((await call("mcp_get")) || {}).enabled;
   const r = await call("load");
   TEXTS = r.texts || TEXTS; LANGS = r.langs || []; applyLang(r.lang);
-  if (r.error) { help(r.error, true); return; }
   prefs = r.prefs || {};
   applyTheme(prefs.theme);
-  if (prefs.side >= 210 && prefs.side <= 520) side.style.width = prefs.side + "px";
   if (prefs.noside) document.body.classList.add("noside");
+  renderRail();
+  if (r.error) { help(r.error, true); return; }
   try { root = JSON.parse(r.text); } catch (e) { help(tf("page.settings.the_settings_file_cannot_be", { err: e.message }), true); return; }
   if (typeof root !== "object" || root === null || Array.isArray(root)) root = {};
   // прежняя запись: программы отдельным списком - в общий список «Быстрых ссылок», в конец
   if (Array.isArray(root.programs)) { setQuick(quickAll().concat(root.programs.filter(p => p && typeof p === "object"))); delete root.programs; }
   delete root.title;      // названия программы в настройках больше нет
-  const first = Object.keys(obj(root, "machines"))[0]; if (first) open.add(first);
-  const want = new URLSearchParams(location.search).get("show");     // для снимков при проверке: ?show=machine|tunnel|service|key
+  // для снимков при проверке: ?show=machine|tunnel|service|command|key|cluster|links
+  const want = new URLSearchParams(location.search).get("show"), first = Object.keys(obj(root, "machines")).find(k => !isLocalName(k));
   if (want === "machine" && first) sel = { kind: "machine", name: first };
-  if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) sel = { kind: want, name: n, machine: first }; }
-  if (want === "key") { const n = Object.keys(obj(root, "keys"))[0]; if (n) sel = { kind: "key", name: n }; }
-  if (want === "cluster") { const n = Object.keys(obj(root, "clusters"))[0]; if (n) sel = { kind: "cluster", name: n }; }
-  renderSide(); renderForm();
-  if (want === "machine") help(tx("page.settings.address_or_name_if_you"));
-  savedText = write();
+  if ((want === "tunnel" || want === "service" || want === "command") && first) { const map = root.machines[first][want + "s"] || {}; const n = Object.keys(map)[0]; if (n) { sel = { kind: want, name: n, machine: first }; tab = want + "s"; } }
+  if (want === "key" || want === "cluster" || want === "links") sel = firstOf(want === "links" ? "links" : want + "s");
+  section = sectionOf(sel);
+  render();
+  savedText = write(); savedJson = JSON.stringify(root);
   if (r.auto) { if (await save()) call("close"); }      // проверка без человека: загрузили, сохранили, закрыли
 })();
 </script>

@@ -20,8 +20,10 @@ with the `trc-dev-build-verify` skill; check command lines with `trc-dev-securit
    change on reload (`App::load_from`). A new field automatically counts as a change.
 3. Unknown keys already produce a problem line; add the key to the `match` so it is known.
 4. Templates `TEMPLATE` (Russian) and `TEMPLATE_EN`: add a commented example if it helps.
-5. `ui/settings.html`: add a field in `renderForm` (or `renderCluster`) with `rowText`,
-   `rowPick`, `rowFile`, `check`, each with a hint (page keys in both language files). Add the key to `NODE_ORDER`
+5. `ui/settings.html`: add a field in `renderForm` (machine: `renderMachine`, its services,
+   tunnels, commands: `kidService` / `kidTunnel` / `kidCommand`; clusters: `renderCluster`) with
+   `rowText`, `rowPick`, `rowFile`, `check` / `pick` / `toggle`, each with a hint (page keys in
+   both language files). Fields go into the current `card()`; look and components: `docs/design/`. Add the key to `NODE_ORDER`
    (and to `MAPS` if its value is a name → entry map) so `write()` keeps a stable order.
    The mock data in `mock()` should show it.
 6. Tests in `src/tests.rs`: a good value is read; each bad value gives a problem and is skipped.
