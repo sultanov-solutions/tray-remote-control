@@ -474,5 +474,5 @@ tray-remote-control-settings --kube-check settings.json <кластер> отч�
 
 ## Лицензия
 
-[MIT](LICENSE). Сторонние части: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) в `ui/vendor`,
+[MIT](LICENSE). Сторонние части: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) и шрифт Inter (OFL-1.1, `ui/vendor/LICENSE-Inter`) в `ui/vendor`,
 kubectl (Apache-2.0, `vendor/LICENSE-kubectl`); подробнее - [vendor/README.md](vendor/README.md).

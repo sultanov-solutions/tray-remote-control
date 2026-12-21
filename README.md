@@ -469,5 +469,5 @@ tray-remote-control-settings --kube-check settings.json <cluster> report.txt   #
 
 ## License
 
-[MIT](LICENSE). Third-party parts: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) in
+[MIT](LICENSE). Third-party parts: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) and the Inter font (OFL-1.1, `ui/vendor/LICENSE-Inter`) in
 `ui/vendor`, kubectl (Apache-2.0, `vendor/LICENSE-kubectl`); see [vendor/README.md](vendor/README.md).

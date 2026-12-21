@@ -4,6 +4,9 @@
    Образец разметки каждого компонента: reference/index.html. */
 
 /* ---------------------------------------------------------------- основа */
+/* Inter (OFL, ui/vendor/LICENSE-Inter): переменный, веса 100-900, урезан до латиницы и кириллицы.
+   В программе ссылка заменяется самим шрифтом (data:), сети и файлов рядом у окна нет. */
+@font-face { font-family: "Inter"; src: url("vendor/Inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {

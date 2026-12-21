@@ -3,6 +3,12 @@
 `../ui/vendor/` holds [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0 and its fit addon 0.11.0
 (MIT, licence texts next to them), built into the file window's console.
 
+`../ui/vendor/Inter.woff2` is the [Inter](https://github.com/rsms/inter) 4.1 variable font
+(`web/InterVariable.woff2`, SIL OFL 1.1, `LICENSE-Inter`), cut to Latin and Cyrillic with
+`pyftsubset --name-IDs="*"` (the licence stays in the font's name table). It is embedded into every
+window page as the main font. Rebuilt with:
+`pyftsubset InterVariable.woff2 --name-IDs="*" --flavor=woff2 --layout-features="kern,liga,calt,ccmp,locl,mark,mkmk,tnum,case" --unicodes="U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+0400-04FF,U+2000-206F,U+20AC,U+20BD,U+2116,U+2122,U+2190-2199,U+2212,U+2026,U+2318,U+25B2-25BC,U+2713" --output-file=Inter.woff2`.
+
 `drag/` is the [drag](https://crates.io/crates/drag) crate 2.1.1 by CrabNebula Ltd.
 (<https://github.com/crabnebula-dev/drag-rs>), licensed MIT OR Apache-2.0 - the licence texts are
 in that folder. It starts a native drag of files out of a window.

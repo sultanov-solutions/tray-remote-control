@@ -52,6 +52,7 @@ use wry::{WebContext, WebViewBuilder};
 const PAGE: &str = include_str!("../../ui/settings.html");
 const TOKENS_CSS: &str = include_str!("../../ui/tokens.css");
 const UI_CSS: &str = include_str!("../../ui/ui.css");
+const INTER: &[u8] = include_bytes!("../../ui/vendor/Inter.woff2");
 
 /// Мелочи вида окна (ширина боковой панели, тема) лежат рядом с прочими служебными файлами программы.
 fn prefs_file() -> PathBuf {
@@ -88,7 +89,10 @@ fn page_background(window: &tao::window::Window) -> (u8, u8, u8, u8) {
 fn with_theme(page: &str) -> String {
     const END: &str = "<!--/THEME-->";
     match (page.find("<!--THEME-->"), page.find(END)) {
-        (Some(a), Some(b)) => format!("{}<style>{TOKENS_CSS}\n{UI_CSS}</style>{}", &page[..a], &page[b + END.len()..]),
+        (Some(a), Some(b)) => {
+            let ui = UI_CSS.replace(r#"url("vendor/Inter.woff2")"#, &format!("url(data:font/woff2;base64,{})", term::base64(INTER)));
+            format!("{}<style>{TOKENS_CSS}\n{ui}</style>{}", &page[..a], &page[b + END.len()..])
+        }
         _ => page.to_string(),
     }
 }
@@ -857,6 +861,7 @@ mod tests {
             let html = with_theme(page);
             assert!(html.contains("--bg-window") && html.contains(".savebar"), "стили не встроены");
             assert!(!html.contains("<!--THEME-->") && !html.contains("href=\"tokens.css\""), "остались ссылки на файлы");
+            assert!(html.contains("url(data:font/woff2;base64,d09GMg") && !html.contains("vendor/Inter.woff2"), "шрифт не встроен");
         }
     }
 }
