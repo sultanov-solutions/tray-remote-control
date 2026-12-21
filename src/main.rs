@@ -127,6 +127,8 @@ struct App {
     states: Vec<MState>,
     timing: Vec<Timing>,
     tunnels: HashMap<String, TunnelRun>,
+    /// Программы, ждущие свои пробросы: (подпись, путь, параметры, ключи туннелей, которые ещё поднимаются).
+    launches: Vec<(String, String, String, Vec<String>)>,
     kube: Vec<KState>,
     kube_last: Vec<Instant>,
     /// Прокси SOCKS по машинам (ключ - имя машины).
@@ -253,6 +255,7 @@ impl App {
             states: Vec::new(),
             timing: Vec::new(),
             tunnels: HashMap::new(),
+            launches: Vec::new(),
             kube: Vec::new(),
             kube_last: Vec::new(),
             socks: HashMap::new(),
@@ -1318,19 +1321,83 @@ impl App {
             if !p.is_empty() {
                 notify(&tr!("app.label_failed", label = label), &p);
             }
+            // программа без своего туннеля не запускается: сказать, почему
+            for (prog, ..) in self.launches.iter().filter(|l| l.3.contains(&key)) {
+                alert(&tr!("app.could_not_start_v1", v1 = prog), &tr!("app.the_tunnel_v1_did_not_open", v1 = label));
+            }
+            self.launches.retain(|l| !l.3.contains(&key));
             self.render();
             return;
         }
         run.up = true;
         let label = run.label.clone();
+        let for_program = self.launches.iter().any(|l| l.3.contains(&key));
         let found = self.cfg.machines.iter().find_map(|m| m.tunnels.iter().find(|t| format!("{}/{}", m.id, t.id) == key).map(|t| (m, t)));
         if let Some((m, t)) = found {
-            match open_page(&self.cfg, m, t, 0) {
-                Ok(()) => notify(&label, crate::lang::t("app.tunnel_open_the_page_is")),
-                Err(e) => alert(&label, &tr!("app.the_tunnel_is_open_but", e = e)),
+            // ради программы - без сообщения: ответом служит сама запущенная программа
+            if !for_program && !t.page {
+                notify(&label, &tr!("app.tunnel_open_at_port", port = t.port));
+            } else if !for_program {
+                match open_page(&self.cfg, m, t, 0) {
+                    Ok(()) => notify(&label, crate::lang::t("app.tunnel_open_the_page_is")),
+                    Err(e) => alert(&label, &tr!("app.the_tunnel_is_open_but", e = e)),
+                }
             }
         }
+        for l in &mut self.launches {
+            l.3.retain(|k| *k != key);
+        }
+        for (prog, path, args, _) in self.launches.iter().filter(|l| l.3.is_empty()) {
+            if let Err(e) = platform::launch(path, args) {
+                alert(&tr!("app.could_not_start_v1", v1 = prog), &e.to_string());
+            }
+        }
+        self.launches.retain(|l| !l.3.is_empty());
         self.render();
+    }
+
+    /// Щелчок по программе «Быстрых ссылок»: её пробросы поднимаются первыми, запуск - когда готовы все.
+    fn launch_program(&mut self, n: usize) {
+        if let Some(config::Quick::Program(p)) = self.cfg.quick.get(n).map(|q| &q.what) {
+            // сначала пробросы программы: закрытые открываются, запуск - когда поднимутся все
+            let mut wait = Vec::new();
+            let mut blocked = None;
+            for &(i, t) in &p.tunnels {
+                let (m, tun) = (&self.cfg.machines[i], &self.cfg.machines[i].tunnels[t]);
+                let key = format!("{}/{}", m.id, tun.id);
+                match self.tunnels.get(&key) {
+                    Some(run) if run.up => {}
+                    Some(_) => wait.push(key),
+                    None => {
+                        let s = &self.states[i];
+                        if !s.online() || s.busy || !model::missing(m, s, tun).is_empty() {
+                            blocked = Some(format!("{} · {}", tun.label, m.label));
+                            break;
+                        }
+                        wait.push(key);
+                    }
+                }
+            }
+            let (label, path, args) = (p.label.clone(), p.path.clone(), p.args.clone());
+            if let Some(t) = blocked {
+                alert(&tr!("app.could_not_start_v1", v1 = label), &tr!("app.the_tunnel_v1_cannot_open_now", v1 = t));
+                return;
+            }
+            if !wait.is_empty() {
+                let opening: Vec<(usize, String)> = p.tunnels.iter().map(|&(i, t)| (i, self.cfg.machines[i].tunnels[t].id.clone())).collect();
+                self.launches.push((label, path, args, wait.clone()));
+                for (i, tid) in opening {
+                    let key = format!("{}/{}", self.cfg.machines[i].id, tid);
+                    if wait.contains(&key) && !self.tunnels.contains_key(&key) {
+                        self.tunnel(i, &tid);
+                    }
+                }
+                return;
+            }
+            if let Err(e) = platform::launch(&path, &args) {
+                alert(&tr!("app.could_not_start_v1", v1 = label), &e.to_string());
+            }
+        }
     }
 
     /// Пункт «Прокси»: работающий выключается (кластеры поднимут его сами, когда понадобится), выключенный включается.
@@ -1498,10 +1565,8 @@ impl App {
                 }
             }
             _ if id.starts_with("p:") => {
-                if let Some(config::Quick::Program(p)) = id[2..].parse::<usize>().ok().and_then(|n| self.cfg.quick.get(n)).map(|q| &q.what) {
-                    if let Err(e) = platform::launch(&p.path, &p.args) {
-                        alert(&tr!("app.could_not_start_v1", v1 = p.label), &e.to_string());
-                    }
+                if let Ok(n) = id[2..].parse::<usize>() {
+                    self.launch_program(n);
                 }
             }
             _ if id.starts_with("copy:") => {

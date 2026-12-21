@@ -57,7 +57,7 @@ a new host key is accepted on first contact, a changed one is an error.
 | `local` | `false` | Hides "This computer" completely (also its own entry, with its MCP access). |
 | `updates` | `false` | Do not check GitHub for new versions once a day (default: check). `"nightly"`: offer nightly builds of `main` instead of releases (for testing; may be broken). |
 | `quick` | `["machine/site", {"label": "...", "path": "...", "icon": "..."}, ...]` | Quick links at the top of the tray menu, in this order: a string is a machine name and one of its socks tunnels; an object is a program of this computer. |
-| program in `quick` | `{"label": "...", "path": "...", "icon": "..."}` | A program of this computer in Quick links; a click starts `path` (full path: .exe or .lnk on Windows, .app on macOS, executable or .desktop on Linux). `label` optional (file name). `args` optional: launch parameters as one command-line string (`-d="Server"`); on Windows only for an .exe. `icon` optional: full path to a picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .icl, .cpl, .lnk, .mun, .icns, .app), optionally `file,number` (`shell32.dll,4`); empty takes the program's own icon (Windows, macOS). Not sent to the phone. A legacy top-level `"programs": [...]` is still read and goes after the other links. |
+| program in `quick` | `{"label": "...", "path": "...", "icon": "..."}` | A program of this computer in Quick links; a click starts `path` (full path: .exe or .lnk on Windows, .app on macOS, executable or .desktop on Linux). `label` optional (file name). `args` optional: launch parameters as one command-line string (`-d="Server"`); on Windows only for an .exe. `tunnels` optional: `["machine/tunnel", ...]` forwards (not socks) opened before the program starts; the program starts once they are up. `icon` optional: full path to a picture (.ico, .png, .svg) or a file with icons (.exe, .dll, .icl, .cpl, .lnk, .mun, .icns, .app), optionally `file,number` (`shell32.dll,4`); empty takes the program's own icon (Windows, macOS). Not sent to the phone. A legacy top-level `"programs": [...]` is still read and goes after the other links. |
 | group in `quick` | `"group": "..."` on a program, or a site as `{"site": "machine/site", "group": "..."}` | Puts the link into a submenu of that name, like a machine's `group`; links without a group come first, right in the menu. |
 | `machines` | object | See below. |
 | `clusters` | object | See below. |
@@ -115,6 +115,7 @@ Either `type`, or the explicit keys:
 | `to` | `host:port` | Port forward target **as the machine sees it** (IPv4 or DNS name). Required for a forward. |
 | `path` | `/something` | Page to open for a forward; starts with `/`, no spaces or quotes; default `/`. |
 | `https` | `true` | Open `https://localhost:<port>` instead of http. Forward only. |
+| `page` | `false` | Forward only: open the port without a browser (a database rather than a site). Default true. |
 | `type` | `"socks"` or `"forward"` | Without `type`: a tunnel with `to` is a forward, without `to` a socks proxy. |
 | `url` | `https://site` | Socks: required, the real site address. Forward: instead of `path`, must start with `http(s)://localhost:<port>/` or `http(s)://127.0.0.1:<port>/`. |
 | `requires` | `["svc", ...]` | Names of this machine's services that must be on; the item is grey until then. |

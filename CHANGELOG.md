@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A forward tunnel with `"page": false` (checkbox *Open the page* in the settings window) only opens the port, without a browser: for a database rather than a site.
+- A quick-links program can name tunnels to open first (`"tunnels": ["machine/tunnel"]`, *Tunnels before start* in the settings window): a click opens them without a browser and starts the program once they are up; if one fails, the program is not started and a message says why.
+
 ## [0.13.0] - 2026-12-19
 
 A switch for notifications; quick-links programs start with your own launch parameters.

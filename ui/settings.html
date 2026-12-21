@@ -610,6 +610,19 @@ function renderForm() {
     rowText(tx("page.settings.launch_parameters"), () => str(d.args), v => set(d, "args", v), tx("page.settings.launch_parameters_hint"), true);
     rowFile(tx("page.settings.icon"), () => str(d.icon), v => set(d, "icon", v), tx("page.settings.program_icon_hint"), "images");
     rowQuickGroup(() => qGroup(d), v => { set(d, "group", v); renderSide(); });
+    // пробросы, которые трей поднимает перед запуском программы
+    const ms = root.machines && typeof root.machines === "object" ? root.machines : {};
+    const fw = [];
+    for (const [mid, mm] of Object.entries(ms)) {
+      const ts = mm && typeof mm === "object" && mm.tunnels && typeof mm.tunnels === "object" ? mm.tunnels : {};
+      for (const [tid, tt] of Object.entries(ts)) if (tt && typeof tt === "object" && tt.type !== "socks" && (str(tt.to) || tt.type === "forward")) fw.push([mid + "/" + tid, (str(mm.label) || mid) + " · " + (str(tt.label) || tid)]);
+    }
+    const want = () => Array.isArray(d.tunnels) ? d.tunnels.map(str) : str(d.tunnels) ? [str(d.tunnels)] : [];
+    const tbox = el("div");
+    if (!fw.length) tbox.append(el("span", { className: "none", textContent: tx("page.settings.no_forwarding_tunnels_yet") }));
+    for (const [ref, name] of fw)
+      tbox.append(check(name, want().some(w => w.toLowerCase() === ref.toLowerCase()), on => { const r = want().filter(w => w.toLowerCase() !== ref.toLowerCase()); if (on) r.push(ref); set(d, "tunnels", r.length ? r : ""); }));
+    cell(tx("page.settings.tunnels_before_start"), tbox, tx("page.settings.tunnels_before_start_hint"), true);
   } else if (sel.kind === "key") {
     head(sel.name, tx("page.settings.ssh_key"), true);
     rowName(keys, tx("page.settings.machines_refer_to_the_key"));
@@ -673,7 +686,7 @@ function renderForm() {
     const m = machines[sel.machine], d = m.tunnels[sel.name], socks = d.type === "socks";
     // поля другого вида не видны в форме, но остаются в записи и делают её неверной: убираем их
     // (запись без type и без to - тоже прокси, как её читает программа, но такие здесь не трогаем)
-    if (socks) for (const k of ["to", "path", "https"]) delete d[k];
+    if (socks) for (const k of ["to", "path", "https", "page"]) delete d[k];
     else if (d.to) for (const k of ["url", "profile"]) delete d[k];
     head(titleOf(sel.name, d), socks ? tx("page.settings.tunnel_proxy") : tx("page.settings.tunnel_port_forwarding"), true);
     rowName(m.tunnels, tx("page.settings.a_short_identifier_in_latin_2"));
@@ -688,6 +701,8 @@ function renderForm() {
       rowText(tx("page.settings.page"), () => str(d.path), v => set(d, "path", v), tx("page.settings.what_to_open_in_the"));
       form.append(el("div"));
       cell(null, check(tx("page.settings.https_on_the_other_side"), d.https === true, v => set(d, "https", v)), tx("page.settings.the_page_opens_as_https"), true);
+      // по умолчанию страница открывается: в файле остаётся только "page": false
+      cell(null, check(tx("page.settings.open_the_page"), d.page !== false, v => { if (v) delete d.page; else d.page = false; }), tx("page.settings.open_the_page_hint"), true);
     } else {
       rowText(tx("page.settings.browser_profile_folder"), () => str(d.profile), v => set(d, "profile", v), tx("page.settings.empty_this_server_s_shared"));
       rowText(tx("page.settings.site_address"), () => str(d.url), v => set(d, "url", v), tx("page.settings.the_real_address_for_example"), true);
@@ -909,7 +924,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
 const ROOT_ORDER = ["refresh", "browser", "editor", "terminal", "terminal_tabs", "terminal_args", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
-const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "groups", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "groups", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "page", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */
