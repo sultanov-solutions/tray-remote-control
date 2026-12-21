@@ -27,6 +27,7 @@
   .card > .grid + .setting { margin-top: 10px; }
   .field > .hint.bad { color: var(--danger); }
   .input-row .btn { height: var(--h-control); }
+  .field > .segmented { align-self: flex-start; }
   .checks { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 4px; }
   .none { color: var(--text-faint); font-weight: var(--fw-regular); }
   /* вложенные записи машины: группы - заголовки внутри списка */
@@ -573,6 +574,18 @@ function pick(label, on, put) {
   b.onclick = () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v ? "true" : "false"); put(v); };
   return b;
 }
+/** 2-4 взаимоисключающих варианта: [значение, подпись]. */
+function segmented(options, cur, put) {
+  const box = el("div", { className: "segmented" });
+  box.setAttribute("role", "radiogroup");
+  for (const [v, t] of options) {
+    const b = el("button", { type: "button", textContent: t });
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === cur ? "true" : "false");
+    b.onclick = () => { for (const x of box.children) x.setAttribute("aria-checked", x === b ? "true" : "false"); put(v); };
+    box.append(b);
+  }
+  return box;
+}
 /** Строка настройки: название и подсказка слева, переключатель или список справа. */
 function setting(label, text, control) {
   cardNode.append(el("div", { className: "setting" }, el("div", { className: "text" }, el("div", { className: "name", textContent: label }), text ? el("div", { className: "hint", textContent: text }) : null), control));
@@ -701,8 +714,8 @@ function renderForm() {
     rowText(tx("page.settings.polling_interval_seconds"), () => str(root.refresh), v => set(root, "refresh", v, true), tx("page.settings.from_10_to_600_how"), false, true);
     rowPick(tx("page.settings.language"), [["", tx("page.settings.system")], ...LANGS], () => str(root.language), v => set(root, "language", v),
       "Язык меню значка и окон. Меню значка меняется сразу после сохранения, окна - когда их откроют в следующий раз. / The language of the tray menu and windows. The tray menu changes right after saving; windows pick it up the next time they are opened.");
-    rowPick(tx("page.settings.theme"), [["", tx("page.settings.theme_system")], ["light", tx("page.settings.theme_light")], ["dark", tx("page.settings.theme_dark")]],
-      () => prefs.theme || "", v => { prefs.theme = v; applyTheme(v); savePrefs(); renderRail(); }, tx("page.settings.theme_hint"));
+    cell(tx("page.settings.theme"), segmented([["", tx("page.settings.theme_system")], ["light", tx("page.settings.theme_light")], ["dark", tx("page.settings.theme_dark")]],
+      prefs.theme || "", v => { prefs.theme = v; applyTheme(v); savePrefs(); renderRail(); }), tx("page.settings.theme_hint"), true);
     card(tx("page.settings.card_external"), 2);
     rowFile(tx("page.settings.browser_for_proxy_tunnels"), () => str(root.browser), v => set(root, "browser", v), tx("page.settings.full_path_to_the_browser"), true);
     rowFile(tx("page.settings.editor_for_the_settings_file"), () => str(root.editor), v => set(root, "editor", v),
@@ -728,11 +741,13 @@ function renderForm() {
   } else if (sel.kind === "site") {
     renderSite();
   } else if (sel.kind === "key") {
-    head("key", sel.name, tx("page.settings.ssh_key"), [tx("page.settings.delete"), removeSelected]);
+    const users = Object.entries(machines).filter(([, m]) => m && typeof m === "object" && m.identity === sel.name).map(([k, m]) => titleOf(k, m));
+    head("key", sel.name, str(keys[sel.name]).replace(/\\/g, "/").split("/").pop() || tx("page.settings.ssh_key"), [tx("page.settings.delete"), removeSelected], true);
     card(null, 2);
     rowName(keys, tx("page.settings.machines_refer_to_the_key"));
     form.append(el("div"));
     rowFile(tx("page.settings.key_file"), () => str(keys[sel.name]), v => { keys[sel.name] = v; }, tx("page.settings.the_private_key_file_not"), false);
+    $("dbody").append(el("div", { className: "note" }, icon("info"), el("span", { textContent: users.length ? tf("page.settings.key_used_by_v1", { names: users.join(", ") }) : tx("page.settings.key_used_by_none") })));
   } else {
     renderMachine();
   }
@@ -1010,8 +1025,8 @@ const patOk = s => /^[a-z0-9.*-]{1,253}$/.test(s);
 
 function renderCluster() {
   const clusters = obj(root, "clusters"), machines = obj(root, "machines"), d = clusters[sel.name], name = sel.name, cache = kc(name);
-  head("cluster", titleOf(name, d), tx("page.settings.kubernetes_cluster"), [tx("page.settings.delete"), removeSelected]);
-  card(null, 2);
+  head("cluster", titleOf(name, d), str(d.via) ? tf("page.settings.via_v1", { name: titleOf(d.via, machines[d.via]) }) : tx("page.settings.kubernetes_cluster"), [tx("page.settings.delete"), removeSelected]);
+  card(tx("page.settings.tab_connection"), 2);
   rowName(clusters, tx("page.settings.a_short_identifier_in_latin_2"));
   rowLabel(d);
   rowFile(tx("page.settings.kubeconfig_file"), () => str(d.kubeconfig), v => { set(d, "kubeconfig", v); cache.ctxFor = null; },
@@ -1033,14 +1048,16 @@ function renderCluster() {
   rowPick(tx("page.settings.connect_via"), [["", tx("page.settings.directly")]].concat(Object.keys(machines).filter(k => machines[k] && machines[k].local !== true).map(k => [k, titleOf(k, machines[k])])),
     () => str(d.via), v => set(d, "via", v), tx("page.settings.the_machine_to_reach_the"));
   rowAccess(d);
-  const res = el("div", { className: "kres" + (cache.scanBad ? " bad" : cache.scanText ? " ok" : ""), textContent: cache.scanText || "" });
+  const res = el("div", { className: "kres" });
   const b = el("button", { className: "btn", type: "button", textContent: tx("page.settings.test_connection") });
   b.onclick = () => scan(name, res, b);
   cell(null, el("div", { className: "ktest" }, b, res), tx("page.settings.the_program_asks_the_cluster"), true);
+  // итог проверки: успех - синяя плашка, ошибка или запрет - жёлтая
+  if (cache.scanText) form.append(el("div", { className: "span-3 note" + (cache.scanBad || cache.denied ? " warn" : "") }, icon(cache.scanBad || cache.denied ? "warning" : "info"), el("span", { textContent: cache.scanText })));
+  card(tx("page.settings.card_pods"), 2);
   const all = !(d.namespaces && typeof d.namespaces === "object" && !Array.isArray(d.namespaces));
-  cell(null, check(tx("page.settings.show_all_pods"), all, v => { if (v) delete d.namespaces; else d.namespaces = {}; renderForm(); }),
-    tx("page.settings.untick_to_choose_namespaces_and"), true);
-  if (!all) renderNamespaces(d, name);
+  toggle(tx("page.settings.show_all_pods"), all, v => { if (v) delete d.namespaces; else d.namespaces = {}; renderForm(); }, tx("page.settings.untick_to_choose_namespaces_and"));
+  if (!all) { form = el("div", { className: "grid two" }); cardNode.append(form); renderNamespaces(d, name); }
 }
 
 const netCache = Object.create(null);      // службы и интерфейсы по машинам: чтобы не спрашивать при каждом переключении
