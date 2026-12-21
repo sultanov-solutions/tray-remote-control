@@ -2,29 +2,30 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<!--THEME--><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><!--/THEME-->
 <title>Tray Remote Control - телефон</title>
 <style>
-  :root { --bg: #18191c; --input: #212327; --border: #36393f; --border-hover: #4e525c; --accent: #5c8def; --accent-hover: #6e9cf6; --accent-down: #4674d0; --ink: #ecedf0; --muted: #989da7; --faint: #70757f; --danger: #f07066; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--ink); font: 13px Verdana, "DejaVu Sans", "Segoe UI", sans-serif; display: flex; flex-direction: column; align-items: center; padding: 22px 28px; overflow-y: auto; user-select: none; cursor: default; }
+  body { background: var(--bg-window); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-body); display: flex; flex-direction: column; align-items: center; padding: 22px 28px; overflow-y: auto; user-select: none; cursor: default; }
   h1 { margin: 0 0 14px; font-size: 21px; font-weight: normal; }
+  /* QR всегда на белом: так его читают камеры */
   #qrbox { background: #fff; border-radius: 10px; padding: 0; line-height: 0; }
   #qrbox.off canvas { opacity: .12; }
   canvas { width: 300px; height: 300px; image-rendering: pixelated; display: block; }
   #qrbox.hide { display: none; }
-  #code { margin: 18px 0 4px; font: bold 34px "DejaVu Sans Mono", Consolas, monospace; letter-spacing: 3px; user-select: text; }
-  #code.off { color: var(--faint); text-decoration: line-through; }
-  #timer { color: var(--muted); margin-bottom: 14px; }
+  #code { margin: 18px 0 4px; font: bold 34px var(--font-mono); letter-spacing: 3px; user-select: text; }
+  #code.off { color: var(--text-faint); text-decoration: line-through; }
+  #timer { color: var(--text-muted); margin-bottom: 14px; }
   #timer.off { color: var(--danger); }
-  p { color: var(--muted); line-height: 19px; text-align: center; max-width: 440px; margin: 4px 0; }
+  p { color: var(--text-muted); line-height: 19px; text-align: center; max-width: 440px; margin: 4px 0; }
   #err, #big { color: var(--danger); text-align: center; max-width: 440px; margin: 10px 0; }
   #big { font-size: 15px; }
   #btns { display: flex; gap: 8px; margin-top: 18px; }
-  button { font: inherit; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
-  button:hover { background: #26282e; color: var(--ink); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 0 20px; }
-  button.primary:hover { background: var(--accent-hover); } button.primary:active { background: var(--accent-down); }
+  button { font: inherit; color: var(--text-muted); background: transparent; border: 1px solid var(--border-input); border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
+  button:hover { background: var(--border-subtle); color: var(--text); }
+  button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); padding: 0 20px; }
+  button.primary:hover, button.primary:active { filter: brightness(1.08); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -59,6 +60,7 @@ function call(cmd, args) {
 function mock(cmd) {
   const q = new URLSearchParams(location.search);
   const lang = q.get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en");
+  if (cmd === "init") return { theme: q.get("theme") || "" };
   if (cmd !== "new") return {};
   const base = { lang, code: "K7Q2-9MXP", machines: 5, hosts: 4, keys: 5 };
   if (q.get("toolong")) return { ...base, toolong: true };
@@ -108,7 +110,10 @@ function texts() {
 let inited = false;
 async function make() {
   clearInterval(timer);
-  if (!inited) { const i = await call("init"); LANG = i.lang || LANG; TEXTS = i.texts || TEXTS; texts(); inited = true; }
+  if (!inited) {
+    const i = await call("init"); LANG = i.lang || LANG; TEXTS = i.texts || TEXTS; texts(); inited = true;
+    if (i.theme === "light" || i.theme === "dark") document.documentElement.dataset.theme = i.theme;     // пусто - как в системе
+  }
   $("err").hidden = $("big").hidden = true;
   $("what").textContent = tx("page.pair.preparing");
   const r = await call("new");

@@ -59,6 +59,7 @@ used only while a window is open.
 | `src/icon.rs` | Tray icon badge, menu dots, the globe. |
 | `src/tests.rs` | Unit and end-to-end tests (run on Linux in the build container). |
 | `ui/settings.html`, `ui/files.html`, `ui/pair.html` | The pages; no network, no frameworks; vendored xterm.js in `ui/vendor`. |
+| `ui/tokens.css`, `ui/ui.css` | Design tokens (light and dark theme) and components; embedded into each page in place of its `<!--THEME-->` block. Colors only from the tokens. Design docs: `docs/design/`. |
 | `packaging/` | kubectl pin and fetch script, macOS bundle, agent files shipped in releases. |
 | `docker/` | Build container (Rust + mingw + GTK/WebKit headers). |
 

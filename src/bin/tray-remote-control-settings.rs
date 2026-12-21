@@ -50,14 +50,51 @@ use tao::window::{Icon, Theme, WindowBuilder};
 use wry::{WebContext, WebViewBuilder};
 
 const PAGE: &str = include_str!("../../ui/settings.html");
+const TOKENS_CSS: &str = include_str!("../../ui/tokens.css");
+const UI_CSS: &str = include_str!("../../ui/ui.css");
 
-/// Мелочи вида окна (ширина боковой панели) лежат рядом с прочими служебными файлами программы.
+/// Мелочи вида окна (ширина боковой панели, тема) лежат рядом с прочими служебными файлами программы.
 fn prefs_file() -> PathBuf {
     ssh::config_path().with_file_name("settings-window.json")
 }
 
+fn prefs() -> Value {
+    std::fs::read_to_string(prefs_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
+}
+
+/// Тема окон из настроек окна: "" - как в системе, "light", "dark".
+fn theme() -> String {
+    prefs()["theme"].as_str().filter(|t| matches!(*t, "light" | "dark")).unwrap_or("").to_string()
+}
+
+fn window_theme(theme: &str) -> Option<Theme> {
+    match theme {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    }
+}
+
+/// Фон окна до загрузки страницы - --bg-window темы окна, чтобы при открытии не мигало.
+fn page_background(window: &tao::window::Window) -> (u8, u8, u8, u8) {
+    match window.theme() {
+        Theme::Light => (0xF6, 0xF7, 0xF9, 255),
+        _ => (0x1B, 0x1E, 0x23, 255),
+    }
+}
+
+/// Страница приходит в окно строкой и файлов рядом не видит: блок ссылок на стили дизайна
+/// заменяется самими стилями. В обычном браузере (mock) работают ссылки.
+fn with_theme(page: &str) -> String {
+    const END: &str = "<!--/THEME-->";
+    match (page.find("<!--THEME-->"), page.find(END)) {
+        (Some(a), Some(b)) => format!("{}<style>{TOKENS_CSS}\n{UI_CSS}</style>{}", &page[..a], &page[b + END.len()..]),
+        _ => page.to_string(),
+    }
+}
+
 fn load(file: &Path) -> Value {
-    let prefs: Value = std::fs::read_to_string(prefs_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    let prefs = prefs();
     match std::fs::read_to_string(file) {
         // TRC_SETTINGS_TEST - проверка без человека: страница загружает настройки и сразу сохраняет их
         Ok(text) => json!({
@@ -596,15 +633,15 @@ fn pair_window(file: &str) {
         .with_title(lang::t("settings.tray_remote_control_phone"))
         .with_inner_size(LogicalSize::new(640.0, 860.0))
         .with_min_inner_size(LogicalSize::new(420.0, 560.0))
-        .with_theme(Some(Theme::Dark))
+        .with_theme(window_theme(&theme()))
         .with_window_icon(Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok())
         .build(&event_loop)
         .expect("окно");
     let mut context = WebContext::new(Some(ssh::config_path().with_file_name("webview-pair")));
     let proxy = event_loop.create_proxy();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_html(PAIR_PAGE)
-        .with_background_color((24, 25, 28, 255))
+        .with_html(with_theme(PAIR_PAGE))
+        .with_background_color(page_background(&window))
         .with_devtools(false)
         .with_ipc_handler(move |request| {
             let _ = proxy.send_event(request.body().clone());
@@ -626,7 +663,7 @@ fn pair_window(file: &str) {
                 let Ok(msg) = serde_json::from_str::<Value>(&body) else { return };
                 let id = msg["id"].as_u64().unwrap_or(0);
                 let reply = match msg["cmd"].as_str().unwrap_or("") {
-                    "init" => json!({ "lang": lang::code(), "texts": lang::texts(&["page.pair."]) }),
+                    "init" => json!({ "lang": lang::code(), "texts": lang::texts(&["page.pair."]), "theme": theme() }),
                     "new" => {
                         let mut r = pair_make(&file, &mut qr);
                         r["lang"] = json!(lang::code());
@@ -705,7 +742,7 @@ fn main() {
         .with_title(lang::t("settings.tray_remote_control_settings"))
         .with_inner_size(LogicalSize::new(1040.0, 700.0))
         .with_min_inner_size(LogicalSize::new(700.0, 460.0))
-        .with_theme(Some(Theme::Dark))
+        .with_theme(window_theme(&theme()))
         .with_window_icon(Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok())
         .build(&event_loop)
         .expect("окно");
@@ -714,8 +751,8 @@ fn main() {
     let mut context = WebContext::new(Some(ssh::config_path().with_file_name("webview")));
     let proxy = event_loop.create_proxy();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_html(PAGE)
-        .with_background_color((24, 25, 28, 255))
+        .with_html(with_theme(PAGE))
+        .with_background_color(page_background(&window))
         .with_devtools(false)
         .with_ipc_handler(move |request| {
             let _ = proxy.send_event(request.body().clone());
@@ -782,6 +819,8 @@ fn main() {
                             let _ = std::fs::create_dir_all(dir);
                         }
                         let _ = std::fs::write(prefs_file(), args.to_string());
+                        // рамка окна следует теме сразу, а не со следующего открытия
+                        window.set_theme(window_theme(args["theme"].as_str().unwrap_or("")));
                         json!({})
                     }
                     // окно остаётся открытым; значок, открывший окно, узнаёт о сохранении из его вывода
@@ -806,4 +845,18 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_get_the_design_styles_inline() {
+        for page in [PAGE, PAIR_PAGE, files_window::PAGE] {
+            let html = with_theme(page);
+            assert!(html.contains("--bg-window") && html.contains(".savebar"), "стили не встроены");
+            assert!(!html.contains("<!--THEME-->") && !html.contains("href=\"tokens.css\""), "остались ссылки на файлы");
+        }
+    }
 }

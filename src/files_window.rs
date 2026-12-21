@@ -15,10 +15,10 @@ use std::time::SystemTime;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::window::{Icon, Theme, WindowBuilder};
+use tao::window::{Icon, WindowBuilder};
 use wry::{WebContext, WebViewBuilder};
 
-const PAGE: &str = include_str!("../ui/files.html");
+pub(crate) const PAGE: &str = include_str!("../ui/files.html");
 // терминал на странице: xterm.js и подгонка размера (MIT), встраиваются в страницу целиком
 const XTERM_JS: &str = include_str!("../ui/vendor/xterm.js");
 const XTERM_CSS: &str = include_str!("../ui/vendor/xterm.css");
@@ -339,7 +339,7 @@ pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, rece
         .with_title(tr!("files.title_files", title = title))
         .with_inner_size(LogicalSize::new(900.0, 620.0))
         .with_min_inner_size(LogicalSize::new(560.0, 360.0))
-        .with_theme(Some(Theme::Dark))
+        .with_theme(crate::window_theme(&crate::theme()))
         .with_window_icon(Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok())
         .build(&event_loop)
         .expect("окно");
@@ -350,8 +350,8 @@ pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, rece
     let from_page = proxy.clone();
     let (dropped, outgoing) = (proxy.clone(), dragging_out.clone());
     let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_html(PAGE.replace("<!--XTERM-->", &format!("<style>{XTERM_CSS}</style><script>{XTERM_JS}</script><script>{XTERM_FIT}</script>")))
-        .with_background_color((24, 25, 28, 255))
+        .with_html(crate::with_theme(PAGE).replace("<!--XTERM-->", &format!("<style>{XTERM_CSS}</style><script>{XTERM_JS}</script><script>{XTERM_FIT}</script>")))
+        .with_background_color(crate::page_background(&window))
         .with_devtools(false)
         // файлы, брошенные в окно из проводника системы: страница отправит их в открытую папку
         .with_drag_drop_handler(move |event| {
@@ -464,7 +464,7 @@ pub fn run_remote(remote: Remote, title: &str, start: &str, cfg_file: &str, rece
                         let (done, total) = (progress.done.load(std::sync::atomic::Ordering::Relaxed), progress.total.load(std::sync::atomic::Ordering::Relaxed));
                         reply(&proxy, id, json!({ "done": done, "total": total, "secs": secs }));
                     }
-                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "texts": crate::lang::texts(&["page.files."]), "pod": remote.pod.is_some(), "prod": prod })),
+                    "init" => reply(&proxy, id, json!({ "title": title, "machine": recent, "path": start, "editor": !editor.is_empty(), "lang": crate::lang::code(), "texts": crate::lang::texts(&["page.files."]), "theme": crate::theme(), "pod": remote.pod.is_some(), "prod": prod })),
                     "close" => {
                         term = None;
                         stop_proxy(&remote);

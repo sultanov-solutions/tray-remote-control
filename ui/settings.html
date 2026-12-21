@@ -2,44 +2,39 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<!--THEME--><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><!--/THEME-->
 <title>Tray Remote Control - настройки</title>
 <style>
-  :root {
-    --bg: #18191c; --side: #111214; --input: #212327; --border: #36393f; --border-hover: #4e525c; --line: #26282d;
-    --accent: #5c8def; --accent-hover: #6e9cf6; --accent-down: #4674d0; --ink: #ecedf0; --muted: #989da7; --faint: #70757f;
-    --danger: #f07066; --row-hover: #1a1b1f; --row-sel: #23262d; --pop: #26282d;
-  }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--ink); font: 13px Verdana, "DejaVu Sans", "Segoe UI", sans-serif; display: flex; overflow: hidden; user-select: none; cursor: default; }
-  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: #3a3d44; border-radius: 4px; } ::-webkit-scrollbar-track { background: transparent; }
+  body { background: var(--bg-window); color: var(--text); font-family: var(--font-sans); font-size: var(--fs-body); display: flex; overflow: hidden; user-select: none; cursor: default; }
 
   /* боковая панель */
-  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--side); overflow-y: auto; overflow-x: hidden; padding: 10px 0; flex: none; }
-  #grip { width: 6px; flex: none; background: var(--side); border-right: 1px solid var(--line); cursor: col-resize; }
+  #side { width: 280px; min-width: 210px; max-width: 520px; background: var(--bg-rail); overflow-y: auto; overflow-x: hidden; padding: 10px 0; flex: none; }
+  #grip { width: 6px; flex: none; background: var(--bg-rail); border-right: 1px solid var(--border); cursor: col-resize; }
   body.noside #side, body.noside #grip { display: none; }
   /* дерево: строка = рельсы предков + своя связь (с квадратиком +/-) + значок + название */
-  .item { position: relative; display: flex; align-items: center; height: 26px; margin: 0 8px; padding: 0 6px 0 4px; border-radius: 5px; cursor: pointer; color: var(--ink); white-space: nowrap; }
-  .item:hover { background: var(--row-hover); }
+  .item { position: relative; display: flex; align-items: center; height: 26px; margin: 0 8px; padding: 0 6px 0 4px; border-radius: 5px; cursor: pointer; color: var(--text); white-space: nowrap; }
+  .item:hover { background: var(--border-subtle); }
   .item.dim { opacity: .5; }
-  .item.sel { background: var(--row-sel); }
-  .item.child { color: var(--muted); } .item.sel.child { color: var(--ink); }
+  .item.sel { background: var(--accent-soft); }
+  .item.child { color: var(--text-muted); } .item.sel.child { color: var(--text); }
   .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; }
   .item button.plus { width: 22px; height: 22px; margin-left: 6px; }
-  .rail { position: relative; width: 18px; min-height: 26px; align-self: stretch; flex: none; }
-  .rail.v::before, .rail.t::before, .rail.l::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px dotted var(--border-hover); }
-  .rail.l::before { bottom: auto; height: 13px; }
-  .rail.t::after, .rail.l::after { content: ""; position: absolute; left: 9px; right: 0; top: 13px; border-top: 1px dotted var(--border-hover); }
-  .rail .box { position: absolute; z-index: 1; left: 3px; top: 8px; width: 11px; height: 11px; border: 1px solid var(--faint); border-radius: 2px; background: var(--side);
-    color: var(--muted); font: 10px/9px Verdana, sans-serif; text-align: center; cursor: pointer; }
-  .rail .box:hover { border-color: var(--muted); color: var(--ink); }
+  .tree-rail { position: relative; width: 18px; min-height: 26px; align-self: stretch; flex: none; }
+  .tree-rail.v::before, .tree-rail.t::before, .tree-rail.l::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px dotted var(--text-faint); }
+  .tree-rail.l::before { bottom: auto; height: 13px; }
+  .tree-rail.t::after, .tree-rail.l::after { content: ""; position: absolute; left: 9px; right: 0; top: 13px; border-top: 1px dotted var(--text-faint); }
+  .tree-rail .box { position: absolute; z-index: 1; left: 3px; top: 8px; width: 11px; height: 11px; border: 1px solid var(--text-faint); border-radius: 2px; background: var(--bg-rail);
+    color: var(--text-muted); font: 10px/9px var(--font-sans); text-align: center; cursor: pointer; }
+  .tree-rail .box:hover { border-color: var(--text-muted); color: var(--text); }
   .item svg.ico { flex: none; }
-  svg.k-folder { stroke: #c9a54e; } svg.k-machine, svg.k-machines { stroke: #7fa6f0; } svg.k-clusters { stroke: #6fb3c9; } svg.k-keys, svg.k-quick { stroke: #c9a54e; }
-  svg.k-service { stroke: #73b67e; } svg.k-proxy, svg.k-tunnel { stroke: #a38ad6; } svg.k-command, svg.k-program { stroke: var(--muted); }
-  .item.adds { cursor: default; color: var(--faint); height: auto; min-height: 26px; white-space: normal; } .item.adds:hover { background: none; }
-  .addl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: 2px; padding: 5px 0; min-width: 0; } .addl span { white-space: nowrap; } .addl span { cursor: pointer; } .addl span:hover { color: var(--ink); }
+  svg.k-folder { stroke: var(--warn-ink); } svg.k-machine, svg.k-machines { stroke: var(--accent); } svg.k-clusters { stroke: var(--tint-teal-ink); } svg.k-keys, svg.k-quick { stroke: var(--warn-ink); }
+  svg.k-service { stroke: var(--ok-ink); } svg.k-proxy, svg.k-tunnel { stroke: var(--tint-violet-ink); } svg.k-command, svg.k-program { stroke: var(--text-muted); }
+  .item.adds { cursor: default; color: var(--text-faint); height: auto; min-height: 26px; white-space: normal; } .item.adds:hover { background: none; }
+  .addl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: 2px; padding: 5px 0; min-width: 0; } .addl span { white-space: nowrap; } .addl span { cursor: pointer; } .addl span:hover { color: var(--text); }
   .drop-before { box-shadow: inset 0 2px 0 var(--accent); } .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
-  svg.ico { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg.ico { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
 
   /* правая часть */
   #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -49,61 +44,63 @@
   .head { display: flex; align-items: flex-start; margin-bottom: 22px; }
   .head .names { flex: 1; min-width: 0; }
   .head h1 { margin: 0; font-size: 21px; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head .sub { color: var(--faint); font-size: 12px; margin: 5px 0 0 1px; }
+  .head .sub { color: var(--text-faint); font-size: 12px; margin: 5px 0 0 1px; }
   .cell { margin-bottom: 16px; min-width: 0; }
-  .cell label.cap { display: block; color: var(--muted); font-size: 12px; margin: 0 0 7px 1px; }
-  input[type=text], select { width: 100%; height: 36px; padding: 0 10px; background: var(--input); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; font: inherit; outline: none; user-select: text; }
-  input[type=text]:hover, select:hover { border-color: var(--border-hover); }
+  .cell label.cap { display: block; color: var(--text-muted); font-size: 12px; margin: 0 0 7px 1px; }
+  input[type=text], select { width: 100%; height: 36px; padding: 0 10px; background: var(--bg-input); color: var(--text); border: 1px solid var(--border-input); border-radius: 7px; font: inherit; outline: none; user-select: text; }
+  input[type=text]:hover, select:hover { border-color: var(--text-faint); }
   input[type=text]:focus, select:focus { border-color: var(--accent); }
-  select { appearance: none; cursor: pointer; padding-right: 32px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23989da7' stroke-width='1.5' fill='none'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
-  select option { background: var(--pop); color: var(--ink); }
+  /* стрелка списка из двух полосок: цвет берётся из темы */
+  select { appearance: none; cursor: pointer; padding-right: 32px; background-repeat: no-repeat; background-size: 5px 5px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+    background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; }
+  select option { background: var(--bg-surface); color: var(--text); }
   .file { display: flex; gap: 8px; } .file input { flex: 1; min-width: 0; }
   .check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; margin: 2px 22px 6px 0; }
   .check input { display: none; }
-  .check i { width: 18px; height: 18px; border-radius: 5px; background: var(--input); border: 1px solid var(--border-hover); flex: none; display: flex; align-items: center; justify-content: center; }
-  .check input:checked + i { background: var(--accent); border-color: var(--accent); }
-  .check i svg { display: none; stroke: #fff; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .check i { width: 18px; height: 18px; border-radius: 5px; background: var(--bg-input); border: 1px solid var(--text-faint); flex: none; display: flex; align-items: center; justify-content: center; }
+  .check input:checked + i { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .check i svg { display: none; stroke: var(--on-accent); stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .check input:checked + i svg { display: block; }
-  .none { color: var(--faint); }
+  .none { color: var(--text-faint); }
 
-  button { font: inherit; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
-  button:hover { background: #26282e; color: var(--ink); } button:active { background: #30333a; }
-  button.outline { border-color: var(--border); color: #c8ccd4; }
-  button.primary { background: var(--accent); color: #fff; padding: 0 20px; }
-  button.primary:hover { background: var(--accent-hover); } button.primary:active { background: var(--accent-down); }
+  button { font: inherit; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 7px; height: 36px; padding: 0 16px; cursor: pointer; outline: none; }
+  button:hover { background: var(--border-subtle); color: var(--text); } button:active { background: var(--border); }
+  button.outline { border-color: var(--border-input); color: var(--text-label); }
+  button.primary { background: var(--accent-strong); color: var(--on-accent); padding: 0 20px; }
+  button.primary:hover, button.primary:active { background: var(--accent-strong); filter: brightness(1.08); }
   button.icon { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
   button.plus { width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; }
   #burger { margin: 0 8px 0 -8px; flex: none; }
 
-  #bar { height: 66px; flex: none; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 36px; gap: 8px; }
-  #help { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; line-height: 17px; max-height: 34px; overflow: hidden; margin-right: 12px; }
+  #bar { height: 66px; flex: none; border-top: 1px solid var(--border); display: flex; align-items: center; padding: 0 36px; gap: 8px; }
+  #help { flex: 1; min-width: 0; color: var(--text-muted); font-size: 12px; line-height: 17px; max-height: 34px; overflow: hidden; margin-right: 12px; }
   #help.bad { color: var(--danger); }
 
   /* вопрос поверх окна */
-  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
+  #ask { position: fixed; inset: 0; background: rgba(10,12,16,.45); display: none; align-items: center; justify-content: center; }
   #ask.on { display: flex; }
-  #ask .box { background: var(--pop); border: 1px solid #3a3d44; border-radius: 10px; padding: 22px 24px 18px; max-width: 520px; min-width: 320px; }
+  #ask .box { background: var(--bg-surface); box-shadow: var(--shadow-pop); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px 18px; max-width: 520px; min-width: 320px; }
   #ask .text { white-space: pre-wrap; line-height: 19px; user-select: text; max-height: 50vh; overflow-y: auto; }
   #ask .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
   /* кластеры: проверка подключения, пространства имён и фильтры подов */
   .ktest { display: flex; align-items: center; gap: 14px; }
-  .kres { color: var(--muted); font-size: 12px; line-height: 17px; user-select: text; }
-  .kres.ok { color: #7cc48a; } .kres.bad { color: var(--danger); }
-  .nslist { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow-y: auto; }
+  .kres { color: var(--text-muted); font-size: 12px; line-height: 17px; user-select: text; }
+  .kres.ok { color: var(--ok-ink); } .kres.bad { color: var(--danger); }
+  .nslist { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; max-height: 420px; overflow-y: auto; }
   .nsfind { position: relative; margin-bottom: 8px; }
   .nsfind input { padding-left: 32px; }
   .nsfind svg { position: absolute; left: 11px; top: 11px; }
-  .nsfind .cnt { position: absolute; right: 12px; top: 10px; color: var(--faint); font-size: 12px; }
-  .ns { padding: 6px 0; border-bottom: 1px solid var(--line); } .ns:last-child { border-bottom: 0; }
+  .nsfind .cnt { position: absolute; right: 12px; top: 10px; color: var(--text-faint); font-size: 12px; }
+  .ns { padding: 6px 0; border-bottom: 1px solid var(--border); } .ns:last-child { border-bottom: 0; }
   .ns .check { margin: 2px 0; }
   .ns .pats { margin: 6px 0 4px 28px; }
   .ns .pats input { height: 32px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; align-items: center; }
-  .chip { border: 1px solid var(--border); border-radius: 12px; padding: 2px 9px; font-size: 11.5px; color: #c8ccd4; cursor: pointer; }
-  .chip:hover { border-color: var(--accent); color: var(--ink); }
-  .link { color: var(--accent); cursor: pointer; font-size: 12px; } .link:hover { color: var(--accent-hover); }
+  .chip { border: 1px solid var(--border-input); border-radius: 12px; padding: 2px 9px; font-size: var(--fs-meta); color: var(--text-label); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .link { color: var(--accent); cursor: pointer; font-size: 12px; } .link:hover { text-decoration: underline; }
   .addns { display: flex; gap: 8px; margin-top: 10px; } .addns input { flex: 1; height: 32px; } .addns button { height: 32px; }
 </style>
 </head>
@@ -142,7 +139,7 @@ function call(cmd, args) {
   return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
 }
 function mock(cmd, args) {
-  if (cmd === "load") return { langs: [["ru", "Русский"], ["en", "English"]], lang: new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en"), text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
+  if (cmd === "load") return { prefs: { theme: new URLSearchParams(location.search).get("theme") || "" }, langs: [["ru", "Русский"], ["en", "English"]], lang: new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("ru") ? "ru" : "en"), text: JSON.stringify({ refresh: 30, keys: { work: "C:/Keys/work_ed25519", home: "C:/Keys/home_ed25519" }, machines: {
     dev: { label: "Dev server", host: "10.0.0.15", user: "admin", identity: "work", docker: true,
       services: { vpn: { label: "VPN", systemctl: "wg-quick@wg0", iface: "wg0" }, mesh: { label: "Mesh", systemctl: "netbird", iface: "wt0", toggle: { on: "netbird up", off: "netbird down" }, group: "Mesh" } },
       commands: { hosts: { label: "Edit /etc/hosts", run: "sudo vi /etc/hosts", icon: "edit" }, logs: { label: "Mesh logs", run: "journalctl -fu netbird", group: "Mesh" } },
@@ -283,9 +280,9 @@ function renderSide() {
   const draw = (n, rails, last, depth) => {
     const isSel = n.target && sel.kind === n.target.kind && sel.name === n.target.name && sel.machine === n.target.machine;
     const row = el("div", { className: "item" + (n.cls ? " " + n.cls : "") + (isSel ? " sel" : "") });
-    for (const r of rails) row.append(el("span", { className: "rail" + (r ? " v" : "") }));
+    for (const r of rails) row.append(el("span", { className: "tree-rail" + (r ? " v" : "") }));
     const can = !!n.toggle && n.kids.length > 0, isOpen = can && n.isOpen();
-    const own = el("span", { className: "rail own" + (depth ? (last ? " l" : " t") : "") });
+    const own = el("span", { className: "tree-rail own" + (depth ? (last ? " l" : " t") : "") });
     if (can) { const b = el("span", { className: "box", textContent: isOpen ? "−" : "+" }); b.onclick = e => { e.stopPropagation(); n.toggle(); }; own.append(b); }
     row.append(own);
     if (n.icon) row.append(svg(14, 14, ICO[n.icon], "ico k-" + n.icon));
@@ -586,6 +583,8 @@ function renderForm() {
     rowText(tx("page.settings.polling_interval_seconds"), () => str(root.refresh), v => set(root, "refresh", v, true), tx("page.settings.from_10_to_600_how"));
     rowPick(tx("page.settings.language"), [["", tx("page.settings.system")], ...LANGS], () => str(root.language), v => set(root, "language", v),
       "Язык меню значка и окон. Меню значка меняется сразу после сохранения, окна - когда их откроют в следующий раз. / The language of the tray menu and windows. The tray menu changes right after saving; windows pick it up the next time they are opened.");
+    rowPick(tx("page.settings.theme"), [["", tx("page.settings.theme_system")], ["light", tx("page.settings.theme_light")], ["dark", tx("page.settings.theme_dark")]],
+      () => prefs.theme || "", v => { prefs.theme = v; applyTheme(v); savePrefs(); }, tx("page.settings.theme_hint"));
     rowFile(tx("page.settings.browser_for_proxy_tunnels"), () => str(root.browser), v => set(root, "browser", v), tx("page.settings.full_path_to_the_browser"), true);
     rowFile(tx("page.settings.editor_for_the_settings_file"), () => str(root.editor), v => set(root, "editor", v),
       tx("page.settings.what_opens_the_settings_file"), true);
@@ -981,8 +980,11 @@ async function closeWindow() {
 }
 window.__closeRequested = closeWindow;
 
-/** Ширина и видимость боковой панели запоминаются программой окна. */
-function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 280, noside: document.body.classList.contains("noside") }); }
+/** Ширина и видимость боковой панели и тема окон запоминаются программой окна. */
+let prefs = {};
+function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 280, noside: document.body.classList.contains("noside"), theme: prefs.theme || "" }); }
+/** Тема: "light" | "dark"; пусто - как в системе (без атрибута, по prefers-color-scheme). */
+function applyTheme(theme) { if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; }
 
 // ---------------------------------------------------------------- запуск
 (async function () {
@@ -1007,7 +1009,8 @@ function savePrefs() { call("pref", { side: parseInt($("side").style.width) || 2
   const r = await call("load");
   TEXTS = r.texts || TEXTS; LANGS = r.langs || []; applyLang(r.lang);
   if (r.error) { help(r.error, true); return; }
-  const prefs = r.prefs || {};
+  prefs = r.prefs || {};
+  applyTheme(prefs.theme);
   if (prefs.side >= 210 && prefs.side <= 520) side.style.width = prefs.side + "px";
   if (prefs.noside) document.body.classList.add("noside");
   try { root = JSON.parse(r.text); } catch (e) { help(tf("page.settings.the_settings_file_cannot_be", { err: e.message }), true); return; }
