@@ -350,4 +350,9 @@ pub fn ensure(slot: &std::sync::Mutex<Option<Socks>>, ssh_cfg: &Path, alias: &st
     Ok(port)
 }
 
+/// Ошибка опроса - сетевая (кластер или машина не ответили), а не доступ или настройки: её стоит повторить.
+pub fn network_error(e: &str) -> bool {
+    e == crate::lang::t("kube.the_api_server_is_not") || e == crate::lang::t("kube.could_not_reach_the_cluster")
+}
+
 // ---------------------------------------------------------------- консоль в поде

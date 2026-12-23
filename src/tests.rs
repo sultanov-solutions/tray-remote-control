@@ -1624,3 +1624,12 @@ fn launch_parameters_split() {
     assert_eq!(split_args(r#"--d="A\B" -x  "two words" """#), [r#"--d=A\B"#, "-x", "two words", ""]);
     assert!(split_args("  ").is_empty());
 }
+
+#[test]
+fn kube_network_errors_are_retried() {
+    use crate::kube::{explain, network_error};
+    assert!(network_error(&explain("Unable to connect to the server: dial tcp 10.0.0.5:6443: i/o timeout")));
+    assert!(network_error(&explain("proxyconnect tcp: socks connect tcp 127.0.0.1:10800->10.0.0.5:6443: unknown error")));
+    assert!(!network_error(&explain("error: You must be logged in to the server (Unauthorized)")));
+    assert!(!network_error(&explain("x509: certificate signed by unknown authority")));
+}

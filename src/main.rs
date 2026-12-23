@@ -812,7 +812,12 @@ impl App {
         self.kube_last[k] = Instant::now();
         let (proxy, gen, ssh_cfg) = (self.proxy.clone(), self.gen, self.ssh_cfg.clone());
         std::thread::spawn(move || {
-            let res = Self::port_for(&via, &ssh_cfg).and_then(|port| kube::poll(&c, port));
+            let ask = || Self::port_for(&via, &ssh_cfg).and_then(|port| kube::poll(&c, port));
+            // сетевой сбой (переподключение VPN, подвисшее ssh) часто проходит сам: один повтор до красной точки
+            let res = match ask() {
+                Err(e) if kube::network_error(&e) => ask(),
+                res => res,
+            };
             let _ = proxy.send_event(UserEvent::Kube { idx: k, gen, res });
         });
     }
