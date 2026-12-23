@@ -64,6 +64,8 @@ enum UserEvent {
     Tunnel { key: String, gen: u64, problem: Option<String> },
     /// Прокси машины поднят (или нет); `open` - пункт-сайт, который надо открыть, когда прокси готов.
     Proxy { machine: String, gen: u64, open: Option<String>, res: Result<u16, String> },
+    /// Старый ключ машины убран из known_hosts: спросить её сразу.
+    KeyReplaced { idx: usize, gen: u64 },
     /// Ответ кластера на опрос.
     Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
     /// Уведомление из фонового потока.
@@ -143,6 +145,8 @@ struct App {
     favicons: HashMap<String, Vec<u8>>,
     /// Сайты, значок которых сейчас скачивается.
     favicon_busy: std::collections::HashSet<String>,
+    /// Машины, у которых уже спросили про сменившийся ключ хоста: не спрашивать на каждом опросе.
+    key_asked: std::collections::HashSet<String>,
     /// Найденная новая версия; проверка идёт; скачивание и замена идут; когда проверять снова.
     update: Option<update::Release>,
     update_checking: bool,
@@ -264,6 +268,7 @@ impl App {
             browser_port: HashMap::new(),
             favicons: HashMap::new(),
             favicon_busy: Default::default(),
+            key_asked: Default::default(),
             update: None,
             update_checking: false,
             updating: false,
@@ -938,6 +943,24 @@ impl App {
     fn on_poll(&mut self, i: usize, out: ssh::Output) {
         let m = &self.cfg.machines[i];
         let parsed = status_from(m, &out, self.states[i].status.as_ref());
+        if parsed.is_some() {
+            self.key_asked.remove(&m.id);
+        } else if let Some((name, fp)) = ssh::changed_key(&out.err).filter(|(n, _)| *n == ssh::known_name(m)) {
+            if self.key_asked.insert(m.id.clone()) {
+                // молча новому ключу не верим: так же выглядит перехват соединения
+                let (proxy, gen, label) = (self.proxy.clone(), self.gen, m.label.clone());
+                std::thread::spawn(move || {
+                    let title = format!("{} · {label}", config::APP);
+                    if !platform::confirm(&title, &tr!("app.the_host_key_of_label_changed", label = label, fp = fp), true) {
+                        return;
+                    }
+                    let _ = match ssh::forget_key(&name) {
+                        Ok(()) => proxy.send_event(UserEvent::KeyReplaced { idx: i, gen }),
+                        Err(e) => proxy.send_event(UserEvent::Note(title, tr!("app.the_old_host_key_was_not_removed", e = e))),
+                    };
+                });
+            }
+        }
         let (s, t) = (&mut self.states[i], &mut self.timing[i]);
         s.refreshing = false;
         t.last_refresh = Instant::now();
@@ -1964,6 +1987,7 @@ fn main() {
                 app.render();
             }
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
+            Event::UserEvent(UserEvent::KeyReplaced { idx, gen }) if gen == app.gen => app.refresh(idx),
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),
             Event::UserEvent(UserEvent::Quit) => {

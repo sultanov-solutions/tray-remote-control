@@ -1633,3 +1633,13 @@ fn kube_network_errors_are_retried() {
     assert!(!network_error(&explain("error: You must be logged in to the server (Unauthorized)")));
     assert!(!network_error(&explain("x509: certificate signed by unknown authority")));
 }
+
+#[test]
+fn ssh_changed_host_key() {
+    let err = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\r\nThe fingerprint for the ED25519 key sent by the remote host is\r\nSHA256:abcDEF0123456789abcDEF0123456789abcDEF01234.\r\nPlease contact your system administrator.\r\nOffending ECDSA key in C:\\\\Users\\\\me/.ssh/known_hosts:56\r\nHost key for [10.0.0.5]:2222 has changed and you have requested strict checking.\r\nHost key verification failed.\r\n";
+    assert_eq!(crate::ssh::changed_key(err), Some(("[10.0.0.5]:2222".into(), "SHA256:abcDEF0123456789abcDEF0123456789abcDEF01234".into())));
+    assert_eq!(crate::ssh::changed_key("Host key verification failed."), None);
+    let c = crate::config::Config::from_text(r#"{"machines":{"a":{"host":"10.0.0.5","port":2222,"user":"me"},"b":{"host":"10.0.0.6","user":"me"}}}"#);
+    assert_eq!(crate::ssh::known_name(c.machines.iter().find(|m| m.id == "a").unwrap()), "[10.0.0.5]:2222");
+    assert_eq!(crate::ssh::known_name(c.machines.iter().find(|m| m.id == "b").unwrap()), "10.0.0.6");
+}

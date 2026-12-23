@@ -60,6 +60,47 @@ pub fn app_icon_file(src: &str) -> PathBuf {
     config_path().with_file_name("favicons").join(format!("app-{h:016x}.rgba"))
 }
 
+/// ssh-keygen рядом с ssh (в Windows - из папки OpenSSH), иначе из PATH.
+pub fn keygen() -> PathBuf {
+    let name = if cfg!(windows) { "ssh-keygen.exe" } else { "ssh-keygen" };
+    match exe().parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(dir) if dir.join(name).is_file() => dir.join(name),
+        _ => PathBuf::from(name),
+    }
+}
+
+/// Имя машины в known_hosts: за промежуточной машиной - имя записи (HostKeyAlias в `build_config`),
+/// иначе адрес, с портом в скобках, если он не 22.
+pub fn known_name(m: &Machine) -> String {
+    if !m.jump.is_empty() {
+        m.alias()
+    } else if m.port == 22 {
+        m.host.clone()
+    } else {
+        format!("[{}]:{}", m.host, m.port)
+    }
+}
+
+/// Ключ хоста сменился: (имя в known_hosts, новый отпечаток `SHA256:...`) из ошибки ssh.
+pub fn changed_key(err: &str) -> Option<(String, String)> {
+    if !err.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        return None;
+    }
+    let fp = err.split_whitespace().find(|w| w.starts_with("SHA256:") && w.len() < 100)?.trim_end_matches('.');
+    let name = err.split("Host key for ").nth(1)?.split(" has changed").next()?;
+    Some((name.to_string(), fp.to_string()))
+}
+
+/// Убирает все ключи хоста `name` из known_hosts пользователя (`ssh-keygen -R`).
+pub fn forget_key(name: &str) -> Result<(), String> {
+    let out = run_program(&keygen(), &["-R".to_string(), name.to_string()], Duration::from_secs(10));
+    if out.code == 0 {
+        Ok(())
+    } else {
+        Err(first_line(if out.err.is_empty() { &out.out } else { &out.err }).to_string())
+    }
+}
+
 /// Файл настроек ssh со всеми машинами: запись `trc-ИМЯ` на каждую. Адрес, порт, пользователь и
 /// ключ живут только здесь, поэтому в командных строках нет ничего, кроме имени записи.
 pub fn build_config(c: &Config, file: &std::path::Path) -> String {

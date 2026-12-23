@@ -4,17 +4,8 @@
 
 use crate::{config, ssh};
 use serde_json::{json, Map, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
-
-/// ssh-keygen рядом с ssh (в Windows - из папки OpenSSH), иначе из PATH.
-fn keygen() -> PathBuf {
-    let name = if cfg!(windows) { "ssh-keygen.exe" } else { "ssh-keygen" };
-    match ssh::exe().parent().filter(|p| !p.as_os_str().is_empty()) {
-        Some(dir) if dir.join(name).is_file() => dir.join(name),
-        _ => PathBuf::from(name),
-    }
-}
 
 /// Отпечатки `SHA256:...` из ответа `ssh-keygen -l -F`: строка `# Host h found: line N[ REVOKED| CA]`, затем
 /// `хост ТИП SHA256:xxx`. Есть отозванная запись - хост не берём вовсе; записи центра сертификации
@@ -74,18 +65,11 @@ pub fn pair_payload(cfg_file: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(cfg_file).map_err(|e| tr!("pair.the_settings_file_cannot_be_2", e = e))?;
     let settings = sanitize(&text)?;
     let cfg = config::load(cfg_file, false);
-    let tool = keygen();
+    let tool = ssh::keygen();
     let mut hosts = Map::new();
     // промежуточные машины - тоже машины из настроек, отдельно их искать не нужно
     for m in cfg.machines.iter().filter(|m| !m.local) {
-        // за промежуточной машиной ключ хранится под именем записи (HostKeyAlias в ssh::build_config), без порта
-        let name = if !m.jump.is_empty() {
-            m.alias()
-        } else if m.port == 22 {
-            m.host.clone()
-        } else {
-            format!("[{}]:{}", m.host, m.port)
-        };
+        let name = ssh::known_name(m);
         let out = ssh::run_program(&tool, &["-l".to_string(), "-F".to_string(), name], Duration::from_secs(10));
         let fps = if out.code == 0 { fingerprints(&out.out) } else { Vec::new() };
         if !fps.is_empty() {
