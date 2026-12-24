@@ -619,8 +619,20 @@ function showMenu(x, y, items) {          // items: [подпись, значо�
   m.classList.add("on");
   m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 6)) + "px"; m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 6)) + "px";
 }
+// весь текст консоли с прокруткой: программа с мышью (claude, mc) не даёт выделить мышью без Shift
+function termText() {
+  const b = term.buffer.active, lines = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) lines.push(l.translateToString(true)); }
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.join("\n");
+}
 document.addEventListener("contextmenu", ev => {
   ev.preventDefault();
+  if (term && ev.target.closest("#termbox")) return showMenu(ev.clientX, ev.clientY, [
+    [t("page.files.copy"), "copy", () => { copyText(term.getSelection()); term.clearSelection(); }, "Ctrl+C", !term.hasSelection()],
+    [t("page.files.copy_all_console_text"), "copy", () => copyText(termText())],
+    [t("page.files.select_all"), "check", () => { term.selectAll(); term.focus(); }],
+  ]);
   if (busy || $("ask").classList.contains("on") || !ev.target.closest("#list")) return hideMenu();
   const name = rowOf(ev);
   if (name && !sel.has(name)) pick(name); else if (!name) { sel.clear(); cursor = null; paint(); }
@@ -718,7 +730,7 @@ async function ensureTerm() {
   if (!term) {
     await loadXterm();
     if (typeof Terminal === "undefined") { conState(t("page.files.the_terminal_did_not_load"), "err"); return false; }
-    term = new Terminal({ fontFamily: getComputedStyle(document.body).getPropertyValue("--font-mono").trim() || "monospace", fontSize: 13, cursorBlink: true, scrollback: 5000, allowProposedApi: true,
+    term = new Terminal({ fontFamily: getComputedStyle(document.body).getPropertyValue("--font-mono").trim() || "monospace", fontSize: 13, cursorBlink: true, scrollback: 5000, allowProposedApi: true, macOptionClickForcesSelection: true,
       linkHandler: { allowNonHttpProtocols: false, activate: (ev, uri) => { if (/^https?:\/\//i.test(uri)) call("open_url", { url: uri }); } },
       theme: { background: "#0f1012", foreground: "#e3e5e8", cursor: "#5c8def", selectionBackground: "#3a5491", black: "#1b1c1f", brightBlack: "#6b707a" } });
     fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($("termbox"));
@@ -747,7 +759,9 @@ async function ensureTerm() {
       if (ev.type !== "keydown") return true;
       const k = ev.key.toLowerCase();
       if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && (k === "o" || ev.code === "Backquote")) return false;     // наши: развернуть, скрыть
-      if (ev.ctrlKey && ev.shiftKey && k === "c") { if (term.hasSelection()) copyText(term.getSelection()); return false; }
+      // Ctrl+C при выделении копирует (как в терминале Windows), без выделения - прерывание программы
+      if ((ev.ctrlKey || ev.metaKey) && k === "c" && term.hasSelection()) { copyText(term.getSelection()); term.clearSelection(); return false; }
+      if (ev.ctrlKey && ev.shiftKey && k === "c") return false;
       if (ev.ctrlKey && (k === "v")) return false;          // вставка - обычной вставкой браузера
       return true;
     });

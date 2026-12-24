@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 - When a machine's host key changes (machine reinstalled or rebuilt), the tray asks once, showing the new fingerprint: *Yes* removes the old key from `known_hosts` and connects again; *No* leaves everything as it was. Before, the machine just stayed unreachable until the user edited `known_hosts` by hand.
 
+- The console in the file window copies: Ctrl+C with a selection copies it (without one it still interrupts the program), right-click gives *Copy*, *Copy all console text* and *Select all*. In a program that takes the mouse (Claude Code, mc, htop) select with Shift held (Option on macOS), or use *Copy all console text*.
+
 ### Changed
 
 - A cluster turns red only when a network failure (*the API server is not answering*, *could not reach the cluster*) repeats on an immediate second try: a VPN reconnecting or a stalled SSH connection no longer blinks the dot red between polls.
