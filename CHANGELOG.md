@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 
 - The console in the file window copies: Ctrl+C with a selection copies it (without one it still interrupts the program), right-click gives *Copy*, *Copy all console text* and *Select all*. In a program that takes the mouse (Claude Code, mc, htop) select with Shift held (Option on macOS), or use *Copy all console text*.
 
+- A machine can be paused when you do not use it for now: *Turn polling off* in its menu, or *Poll the machine* in the settings window (`"paused": true`). It is not polled at all (no connection is kept), stays grey and does not count in the menu summary or the tray badge; *Turn polling on* in its menu brings it back.
+
 ### Changed
 
 - A cluster turns red only when a network failure (*the API server is not answering*, *could not reach the cluster*) repeats on an immediate second try: a VPN reconnecting or a stalled SSH connection no longer blinks the dot red between polls.

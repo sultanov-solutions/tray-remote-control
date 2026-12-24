@@ -430,7 +430,7 @@ function listMachines(body, head) {
     if (!matches(title, name, sub, g)) return;
     const on = (sel.kind === "machine" && sel.name === name) || (isKid(sel.kind) && sel.machine === name);
     const row = listRow(icon("machine"), title, sub, String(kidsOf(m) || ""), on, () => select({ kind: "machine", name }), !mine);
-    if (mine && root.local === false) row.classList.add("dim");
+    if ((mine && root.local === false) || (!mine && m && m.paused === true)) row.classList.add("dim");
     if (!mine) drag(row, () => { dragging = name; }, () => { dragging = null; });
     zone(row, after => ({ group: g, before: after ? next || null : name }), g);
     body.append(row);
@@ -867,6 +867,7 @@ function renderMachine() {
   if (here) toggle(tx("page.settings.show_in_the_menu"), root.local !== false, v => { if (v) delete root.local; else root.local = false; renderSide(); }, tx("page.settings.this_computer_is_in_the"));
   toggle(tx("page.settings.show_docker_containers"), here ? d.docker !== false : d.docker === true, v => here ? (d.docker = v) : set(d, "docker", v), tx("page.settings.the_machine_menu_gets_a"));
   if (!here) toggle(tx("page.settings.prod_machine"), d.prod === true, v => set(d, "prod", v), tx("page.settings.prod_machine_hint"));
+  if (!here) toggle(tx("page.settings.poll_the_machine"), d.paused !== true, v => { set(d, "paused", !v); renderSide(); }, tx("page.settings.poll_the_machine_hint"));
   const acc = selectBox(ACCESS(), str(d.mcp));
   acc.onchange = () => set(d, "mcp", acc.value); acc.setAttribute("aria-label", tx("page.settings.agent_access_mcp"));
   setting(tx("page.settings.agent_access_mcp"), tx("page.settings.what_ai_agents_may_do"), wrapSelect(acc));
@@ -1221,7 +1222,7 @@ const ICONS = [["", ">_  терминал"], ["edit", "✎  правка"], ["ge
 const ICONS_EN = [">_  terminal", "✎  edit", "⚙  settings", "▶  run", "■  stop", "↻  refresh", "★  star", "⚡  lightning", "✔  check mark", "✖  cross", "⚠  warning", "☰  list", "⌂  home", "♥  heart", "✉  mail",
   "⚒  tools", "⌨  keyboard", "☁  cloud", "⚑  flag", "⚓  anchor", "♻  recycle", "☠  danger", "☢  radiation", "✚  plus", "➜  arrow", "⬆  up", "⬇  down", "⌚  clock", "⌛  hourglass", "✂  scissors", "✈  plane", "☎  phone", "☕  coffee", "☀  sun", "❄  snowflake", "♫  music", "●  dot", "◆  diamond", "no icon"];
 const ROOT_ORDER = ["refresh", "browser", "editor", "terminal", "terminal_tabs", "terminal_args", "language", "local", "updates", "quick", "keys", "machines", "clusters"];
-const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "groups", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "page", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
+const NODE_ORDER = ["label", "group", "local", "host", "port", "user", "identity", "jump", "docker", "prod", "paused", "groups", "type", "systemctl", "iface", "toggle", "on", "off", "to", "path", "https", "page", "url", "requires", "browser", "profile", "run", "icon", "kubeconfig", "context", "via", "mcp", "namespaces", "services", "commands", "tunnels"];
 const MAPS = ["keys", "machines", "services", "commands", "tunnels", "clusters"];
 function sorted(o, order) { return order.filter(k => k in o).concat(Object.keys(o).filter(k => !order.includes(k))).map(k => [k, o[k]]); }
 /** mode: 0 - корень, 1 - список по именам (порядок как есть), 2 - запись (поля в привычном порядке). */

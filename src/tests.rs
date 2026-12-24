@@ -1643,3 +1643,22 @@ fn ssh_changed_host_key() {
     assert_eq!(crate::ssh::known_name(c.machines.iter().find(|m| m.id == "a").unwrap()), "[10.0.0.5]:2222");
     assert_eq!(crate::ssh::known_name(c.machines.iter().find(|m| m.id == "b").unwrap()), "10.0.0.6");
 }
+
+#[test]
+fn paused_machine_is_not_counted() {
+    let c = load(&GOOD.replace(r#""jump": "dev" }"#, r#""jump": "dev", "paused": true }"#));
+    let web1 = c.machines.iter().position(|m| m.id == "web1").unwrap();
+    assert!(c.machines[web1].paused);
+    let states: Vec<MState> = c
+        .machines
+        .iter()
+        .map(|m| if m.paused { MState::default() } else { MState { answered: true, status: if m.local { poll::parse_local_docker(0, "", "").into() } else { poll::parse(ANSWER, m, None) }, ..Default::default() } })
+        .collect();
+    // невыключенная машина без ответа держала бы значок серым «.»; выключенная не мешает
+    assert_eq!(model::badge(&c, &states).1, "2");
+    let mut text = String::new();
+    model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+    assert!(text.contains("опрос выключен"), "{text}");
+    assert!(text.contains(&format!("<m:{web1}:resume>")), "{text}");
+    assert!(text.contains("<m:0:pause>"), "{text}");
+}

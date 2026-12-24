@@ -250,8 +250,13 @@ pub fn container_state(c: &Container) -> &str {
     }
 }
 
+/// Машины с включённым опросом и их состояния: выключенные не считаются ни работающими, ни пропавшими.
+fn polled<'a>(c: &'a Config, states: &'a [MState]) -> impl Iterator<Item = &'a MState> {
+    c.machines.iter().zip(states).filter(|(m, _)| !m.paused).map(|(_, s)| s)
+}
+
 pub fn summary(c: &Config, states: &[MState]) -> String {
-    tr!("menu.v1_v2_of_v3_online", v1 = crate::config::APP, v2 = states.iter().filter(|s| s.online()).count(), v3 = c.machines.len())
+    tr!("menu.v1_v2_of_v3_online", v1 = crate::config::APP, v2 = polled(c, states).filter(|s| s.online()).count(), v3 = polled(c, states).count())
 }
 
 // ---------------------------------------------------------------- меню
@@ -320,6 +325,13 @@ fn docker_menu(i: usize, s: &MState, st: &Status, list: &[Container]) -> Item {
 }
 
 fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels: &[String], starting: &[String]) -> Item {
+    if m.paused {
+        let items = vec![
+            Item::info(format!("i:{i}:paused"), crate::lang::t("menu.polling_is_off_hint").into()),
+            Item::action(format!("m:{i}:resume"), crate::lang::t("menu.turn_polling_on").into(), true),
+        ];
+        return Item { id: format!("sub:{i}"), text: tr!("menu.label_polling_off", label = m.label), enabled: true, kind: Kind::Sub(items), dot: Some(Color::GRAY) };
+    }
     // имя машины в её системе, пока оно неизвестно - подпись из настроек
     let name = s.status.as_ref().map(|st| st.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&m.label);
     let mut items = vec![copy_item(&i.to_string(), name, tr!("menu.copy_name", name = name))];
@@ -426,6 +438,8 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
         items.push(Item::action(format!("m:{i}:term"), tr!("menu.open_ssh_terminalvia", via = via), true));
         items.push(Item::action(format!("m:{i}:files"), crate::lang::t("menu.open_files").into(), true));
         items.push(copy_item(&format!("{i}.ssh"), &ssh_command(m, all), crate::lang::t("menu.copy_connection").into()));
+        items.push(Item::sep(format!("s:{i}:5")));
+        items.push(Item::action(format!("m:{i}:pause"), crate::lang::t("menu.turn_polling_off").into(), true));
     }
 
     let busy = if s.busy { crate::lang::t("menu.working") } else { "" };
@@ -660,12 +674,12 @@ pub fn build_with(c: &Config, states: &[MState], kube: &[KState], open_tunnels: 
 
 /// Значок: цвет и знак по общему состоянию.
 pub fn badge(c: &Config, states: &[MState]) -> (Color, String) {
-    let online = states.iter().filter(|s| s.online()).count();
-    let pending = states.iter().any(|s| !s.answered);
-    let lost = states.iter().any(|s| s.answered && !s.error.is_empty() && s.down_note.is_empty());
+    let online = polled(c, states).filter(|s| s.online()).count();
+    let pending = polled(c, states).any(|s| !s.answered);
+    let lost = polled(c, states).any(|s| s.answered && !s.error.is_empty() && s.down_note.is_empty());
     if states.iter().any(|s| s.busy) {
         (Color::AMBER, ".".into())
-    } else if c.machines.is_empty() {
+    } else if polled(c, states).next().is_none() {
         (Color::GRAY, "?".into())
     } else if pending {
         (Color::GRAY, ".".into())

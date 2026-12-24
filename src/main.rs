@@ -379,7 +379,8 @@ impl App {
             Err(e) => tr!("app.could_not_write_the_ssh", e = e),
         };
         // соединения машин, у которых поменялся вход или которых больше нет, закрываются
-        let keys: Vec<String> = self.cfg.machines.iter().map(session::key).collect();
+        // у выключенной машины соединение опроса закрывается
+        let keys: Vec<String> = self.cfg.machines.iter().filter(|m| !m.paused).map(session::key).collect();
         self.sessions.retain(|k, _| keys.contains(k));
         let long_ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
         self.states = kept
@@ -906,7 +907,7 @@ impl App {
 
     /// Один запрос состояния на машину одновременно; ssh работает в фоне.
     fn refresh(&mut self, i: usize) {
-        if self.states[i].refreshing {
+        if self.states[i].refreshing || self.cfg.machines[i].paused {
             return;
         }
         let m = &self.cfg.machines[i];
@@ -1635,6 +1636,8 @@ impl App {
                     (Some("cmd"), Some(c)) => self.command(i, c),
                     (Some("tun"), Some(t)) => self.tunnel(i, t),
                     (Some("proxy"), _) => self.proxy_toggle(i),
+                    (Some("pause"), _) => self.set_paused(i, true),
+                    (Some("resume"), _) => self.set_paused(i, false),
                     (Some("ctr"), Some(rest)) => {
                         if let Some((verb, name)) = rest.split_once(':') {
                             self.container(i, verb, name);
@@ -1645,6 +1648,39 @@ impl App {
             }
         }
         false
+    }
+
+    /// Выключает или включает опрос машины: `"paused"` в файле настроек, затем настройки перечитываются.
+    fn set_paused(&mut self, i: usize, on: bool) {
+        let id = self.cfg.machines[i].id.clone();
+        let res = (|| -> Result<(), String> {
+            let real = std::fs::canonicalize(&self.cfg_file).unwrap_or_else(|_| self.cfg_file.clone());
+            let text = std::fs::read_to_string(&real).map_err(|e| e.to_string())?;
+            let mut root: serde_json::Value = serde_json::from_str(&config::strip_comments(text.trim_start_matches('\u{feff}'))).map_err(|e| e.to_string())?;
+            // встроенная запись «этот компьютер» может отсутствовать в файле: её опрос не выключается
+            let m = root.get_mut("machines").and_then(|x| x.get_mut(&id)).and_then(|x| x.as_object_mut()).ok_or_else(|| id.clone())?;
+            if on {
+                m.insert("paused".into(), true.into());
+            } else {
+                m.remove("paused");
+            }
+            // как окно настроек: во временный файл рядом и подменой, чтобы не прочитать недописанным
+            let mut part = real.as_os_str().to_owned();
+            part.push(".saving");
+            let part = PathBuf::from(part);
+            std::fs::write(&part, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n").map_err(|e| e.to_string())?;
+            std::fs::rename(&part, &real).map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                e.to_string()
+            })
+        })();
+        if let Err(e) = res {
+            alert(crate::lang::t("app.the_settings_file_was_not_changed"), &e);
+            return;
+        }
+        self.cfg_pending = None;
+        self.load_from(false);
+        self.render();
     }
 
     /// Окно настроек - отдельная программа рядом с этой: её память занята, только пока окно открыто.
