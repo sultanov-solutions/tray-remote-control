@@ -32,6 +32,7 @@ Windows tray executable is about 1 MB.
 | Jump hosts | Machines this computer cannot reach are reached through one that can (`jump`). |
 | Files | A file window for a machine or a pod: browse, open in your editor and send changes back, download, upload, rename, delete, whole folders, drag and drop in both directions, transfer progress. |
 | Console | A terminal inside the file window running your own shell with your startup files; it and the file list follow each other from folder to folder. |
+| Screen | *Screen…* on a Linux machine with a desktop: its real screen, mouse and keyboard in a window, over the same ssh, no open ports. X11 needs `x11vnc` on the machine, KDE Plasma on Wayland needs `krfb` (KDE asks for permission on the machine once); a separate desktop needs TigerVNC. If a package is missing, the window offers to install it. Right Ctrl - key capture (Windows), right Ctrl+F - full screen. GNOME and other Wayland desktops are not supported yet. |
 | Kubernetes | Pods by namespace with state, readiness, restarts, age and node; live logs; a console in a container; the container's files. All pods or chosen namespaces with pod name filters. A cluster can be reached through a machine. |
 | AI agents | An MCP server: agents (Claude Code and others) do the same through tools, only where you allowed it; every call is logged. |
 | Updates | A new release appears in the menu; one click downloads it, checks its SHA-256 and replaces the program in a couple of seconds. |
@@ -470,4 +471,4 @@ tray-remote-control-settings --kube-check settings.json <cluster> report.txt   #
 ## License
 
 [MIT](LICENSE). Third-party parts: `vendor/drag` (MIT OR Apache-2.0), xterm.js (MIT) and the Inter font (OFL-1.1, `ui/vendor/LICENSE-Inter`) in
-`ui/vendor`, kubectl (Apache-2.0, `vendor/LICENSE-kubectl`); see [vendor/README.md](vendor/README.md).
+`ui/vendor`, [noVNC](https://github.com/novnc/noVNC) (MPL-2.0), kubectl (Apache-2.0, `vendor/LICENSE-kubectl`); see [vendor/README.md](vendor/README.md).
