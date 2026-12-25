@@ -99,7 +99,7 @@ pub struct Link {
     pub output: BufReader<std::process::ChildStdout>,
 }
 
-pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, desk: &str, w: u32, h: u32) -> Result<Link, String> {
+pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, desk: &str, again: bool, w: u32, h: u32) -> Result<Link, String> {
     let mut cmd = Command::new(crate::ssh::exe());
     cmd.args(crate::ssh::base_args(ssh_cfg)).arg(alias).arg("sh");
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -112,7 +112,11 @@ pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, desk: &str, w: u32, h: u32)
     let mode = if matches!(mode, "stop" | "desktop") { mode } else { "auto" };
     let desk = if desk_ok(desk) { desk } else { "" };
     // git в Windows мог дать файлу концы строк CRLF - sh на машине их не поймёт
-    let script = format!("MODE={mode} DESK={desk} W={w} H={h}\n{}", SCRIPT.replace('\r', ""));
+    // номер этого окна (короткий: он входит в путь сокета, а тот ограничен): по нему машина отличает своё же оборванное соединение от другого окна
+    static WIN: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+    let win = WIN.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() / 1000) % 1_000_000_000);
+    let again = u8::from(again);
+    let script = format!("MODE={mode} DESK={desk} AGAIN={again} WIN={win} W={w} H={h}\n{}", SCRIPT.replace('\r', ""));
     input.write_all(script.as_bytes()).and_then(|_| input.flush()).map_err(|e| e.to_string())?;
     Ok(Link { child, input, output })
 }

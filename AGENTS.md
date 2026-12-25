@@ -46,7 +46,7 @@ used only while a window is open.
 | `src/files.rs` | File operations on a machine or a pod (constant `sh -c` scripts, paths on stdin), tar streams with guards, progress. `Remote` + `PodTarget` choose ssh or `kubectl exec`. |
 | `src/files_window.rs` | File window process: IPC with `ui/files.html`, open/push, drag and drop, the console (`term`). |
 | `src/term.rs` | Console in the file window: ssh or `kubectl exec -it` in a local pty (portable-pty), launcher script with OSC 7/133 marks. |
-| `src/screen.rs`, `src/screen.sh` | Screen of a machine: `PROBE` (is there a desktop, for the menu item) and one ssh whose script finds the live session (X11: x11vnc; KDE on Wayland: krfb given a ready connection by `systemd-socket-activate --accept`, otherwise it would open a port) or, with nobody logged in or `MODE=desktop`, starts a separate desktop (Xvnc; Plasma on Wayland: `startplasma-wayland` with a `--virtual` kwin put first in PATH, a private D-Bus and its own permission store, shown by krfb), all on a unix socket, and then carries the RFB stream. |
+| `src/screen.rs`, `src/screen.sh` | Screen of a machine: `PROBE` (is there a desktop, for the menu item) and one ssh whose script finds the live session (X11: x11vnc; KDE on Wayland: krfb given a ready connection by `systemd-socket-activate --accept`, otherwise it would open a port) or, with nobody logged in or `MODE=desktop`, starts a separate desktop (Xvnc; Plasma on Wayland: `startplasma-wayland` with a `--virtual` kwin put first in PATH, a private D-Bus and its own permission store, shown by krfb), all on a unix socket, and then carries the RFB stream. KDE shows its screen to one window at a time: a new window takes it from the old one (`WIN` in the socket name), an automatic retry (`AGAIN=1`) takes it only from its own dead connection and never starts a desktop again (`ended`, `taken`). The separate KDE has its own runtime folder and pipewire, because logind deletes `/run/user/UID` after the last logout. |
 | `src/screen_window.rs` | Screen window process (`--screen`, 4 values): noVNC in `ui/screen.html`; bytes go to the page as answers of the `trcscreen` scheme, no local port; Windows keyboard hook. |
 | `src/platform.rs` | OS specifics: confirm dialogs, terminal windows (`terminal_env`), open/edit, autostart, single instance, settings path. |
 | `src/mcp.rs` | MCP server (`--mcp`): JSON-RPC over stdio, tools, access checks (`Access` per machine/cluster), journal. Settings binary only (and tests). |
@@ -134,6 +134,8 @@ used only while a window is open.
 - Reading a child's stderr only on failure lets a long-lived child block on a full pipe; drain it.
 - Patching Rust from JavaScript template literals breaks on `${...}` and backslashes; edit files
   directly or write snippets to files.
+- `src/screen.sh`: a shell function run in the background keeps copies of the script's descriptors in dash (the ssh output
+  and the lock); start long-lived programs as `( func ... ) </dev/null >log 2>&1 9>&- &`.
 - `document.body.className = ...` wipes classes other code relies on; use `classList`.
 - Two names declared with `let` at the top level of a page script break the whole page; check
   page syntax with `node -e "new Function(script)"` after edits.

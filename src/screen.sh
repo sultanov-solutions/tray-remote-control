@@ -1,5 +1,5 @@
 # Экран машины для окна «Экран» (src/screen_window.rs). Приходит на ввод `ssh <машина> sh`; перед ним
-# программа дописывает MODE (auto - экран машины, desktop - отдельный стол, stop - завершить его), DESK (какой стол: kde или имя из xsessions; пусто - любой), W и H. Ответ: строки `TRC <ключ> <значение>`, затем `TRC go`, дальше по
+# программа дописывает MODE (auto - экран машины, desktop - отдельный стол, stop - завершить его), DESK (какой стол: kde или имя из xsessions; пусто - любой), AGAIN (1 - окно само пробует снова после обрыва), WIN (номер окна), W и H. Ответ: строки `TRC <ключ> <значение>`, затем `TRC go`, дальше по
 # этому же соединению идёт поток RFB (VNC). Портов не открывает: сервер экрана слушает unix-сокет в
 # папке, доступной только пользователю. Весь текст в скобках: sh должен дочитать его до запуска моста.
 {
@@ -23,14 +23,28 @@ alive() {
 kde_alive() {
   { read -r kpid && read -r kbus && read -r kwl && read -r kx; } 2>/dev/null < "$dir/kde.desk" || return 1
   case $kpid in ''|*[!0-9]*) return 1 ;; esac
-  [ "$(cat "/proc/$kpid/comm" 2>/dev/null)" = kwin_wayland ] && [ -O "/proc/$kpid" ]
+  [ "$(cat "/proc/$kpid/comm" 2>/dev/null)" = kwin_wayland ] && [ -O "/proc/$kpid" ] || return 1
+  # /run/user - у стола, который открыла прежняя версия программы
+  for krun in "$dir/run" "/run/user/$uid"; do [ -S "$krun/$kwl" ] && return 0; done
+  return 1
+}
+# всё, что запущено в нашем столе KDE: метка TRC_DESK есть только у него
+kde_stop() {
+  left=1
+  for e in $(grep -lz '^TRC_DESK=kde$' /proc/[0-9]*/environ 2>/dev/null); do
+    p=${e%/environ}
+    [ -O "$p" ] || continue
+    [ -z "$1" ] || case $(cat "$p/comm" 2>/dev/null) in
+      pipewire*|wireplumber|krfb|systemd-socket*|kwin_*|plasma*|startplasma*|dbus-*|xdg-*|kded*|ksmserver*|Xwayland) ;;
+      *) continue ;;
+    esac
+    kill "${p#/proc/}" 2>/dev/null && left=0
+  done
+  rm -f "$dir/kde.desk"
+  return $left
 }
 if [ "$MODE" = stop ]; then
-  if [ "$DESK" = kde ]; then
-    # всё, что запущено в нашем столе KDE: метка TRC_DESK есть только у него
-    for e in $(grep -lz '^TRC_DESK=kde$' /proc/[0-9]*/environ 2>/dev/null); do p=${e%/environ}; [ -O "$p" ] && kill "${p#/proc/}" 2>/dev/null; done
-    rm -f "$dir/kde.desk"
-  else alive && kill "$pid"; fi
+  if [ "$DESK" = kde ]; then kde_stop; else alive && kill "$pid"; fi
   say stopped
   exit 0
 fi
@@ -136,13 +150,18 @@ quiet_krfb() {
 # команда от имени хозяина сеанса, с его окружением
 as() {
   set -- env XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="${bus:-unix:path=$run/bus}" WAYLAND_DISPLAY="$wayland" DISPLAY="$xd" \
-    XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP="$live" LANG="${lang:-C.UTF-8}" HOME="$home" XDG_CONFIG_HOME="$conf" "$@"
+    XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP="$live" LANG="${lang:-C.UTF-8}" HOME="$home" XDG_CONFIG_HOME="$conf" TRC_DESK="${mine:+kde}" "$@"
   if [ "$o" = "$uid" ]; then "$@"; else runuser -u "$(id -un "$o")" -- "$@"; fi
 }
 
 bridge
+# два окна сразу: второе ждёт, пока первое запустит стол, а не запускает ещё один. Замок (дескриптор 9)
+# снимается перед мостом; всему, что остаётся работать, он закрыт
+has flock && exec 9>"$dir/lock" && flock -w 60 9
 mine=
 if [ "$MODE" = desktop ] || [ -z "$disp$wayland" ]; then
+  # стол завершили из другого окна или вышли из него: само окно его заново не запускает
+  [ "$AGAIN" != 1 ] || case $DESK in kde) kde_alive ;; '') kde_alive || alive ;; *) alive ;; esac || fail ended
   [ -n "$desks" ] || { ls /usr/share/wayland-sessions/*.desktop >/dev/null 2>&1 && fail wayland; fail none; }
   [ -n "$desk" ] || fail choose
   disp= wayland=
@@ -152,11 +171,17 @@ if [ -n "$mine" ]; then
   has krfb || fail krfb
   quiet_krfb || fail krfbport
   has dbus-run-session && has busctl || fail start
-  o=$uid run=${XDG_RUNTIME_DIR:-/run/user/$uid} home=$HOME live=KDE lang=$LANG
-  [ -d "$run" ] && [ -O "$run" ] || fail folder
-  if ! kde_alive; then
-    rm -f "$dir/kde.desk"
-    mkdir -p "$dir/bin" "$dir/kde-data" || fail folder
+  # своя папка сокетов: /run/user система удаляет, когда закрылось последнее подключение, а стол должен жить дальше
+  o=$uid run=$dir/run home=$HOME live=KDE lang=$LANG
+  mkdir -p "$run" "$dir/bin" "$dir/kde-data" && [ ! -L "$run" ] && [ -O "$run" ] && chmod 700 "$run" || fail folder
+  if kde_alive; then run=$krun; else
+    # остатки прежнего стола; программы, оставленные работать после выхода (tmux, nohup), не трогаем
+    i=0
+    while kde_stop services && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    # только сокеты по именам: в папку бывают подключены чужие файлы (gvfs, doc), рекурсивно удалять нельзя
+    rm -f "$run"/pipewire-0* "$run"/wayland-* "$run"/trc-screen-* "$run"/iceauth_* "$run"/xauth_* 2>/dev/null
+    # чтобы в терминале стола работал systemctl --user
+    ln -sfn "/run/user/$uid/systemd" "$run/systemd"
     # Plasma запускает kwin сама и параметров ему не передаёт: на его месте в PATH - наш, с монитором, которого нет
     cat > "$dir/bin/kwin_wayland" <<'EOF'
 #!/bin/sh
@@ -181,19 +206,29 @@ EOF
       done
       export LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR="$run" TRC_DESK=kde TRC_DIR="$dir" TRC_W="$W" TRC_H="$H"
       export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma PATH="$dir/bin:$PATH"
-      # обычно pipewire держит systemd пользователя
-      [ -S "$run/pipewire-0" ] || { has pipewire && setsid pipewire </dev/null >/dev/null 2>&1 & has wireplumber && { sleep 1; setsid wireplumber </dev/null >/dev/null 2>&1; } & }
+      # свой pipewire: тот, что держит systemd пользователя, тоже закроется с последним подключением
+      # Порядок строгий: пришёл стол раньше wireplumber - картинка изредка не появляется вовсе
+      if has pipewire; then
+        setsid pipewire </dev/null >/dev/null 2>&1 &
+        i=0
+        until [ -S "$run/pipewire-0" ] || [ $i -ge 30 ]; do sleep 0.1; i=$((i + 1)); done
+        p=; wireplumber --help 2>/dev/null | grep -q -- --profile && p="-p video-only"
+        setsid wireplumber $p </dev/null >/dev/null 2>&1 &
+        i=0
+        while has wpctl && ! timeout 2 wpctl status 2>/dev/null | grep -qi 'wireplumber' && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+      fi
       # вопрос KDE о доступе появился бы внутри стола, которого ещё никто не видит. Поэтому у него своё
       # хранилище разрешений, где krfb уже разрешён; разрешения настоящего сеанса не меняются
+      # --auto-start=no: иначе D-Bus мог бы запустить хранилище настоящего сеанса, и разрешение попало бы туда
       setsid dbus-run-session -- sh -c '
         store=$(sed -n "s/^Exec=//p" /usr/share/dbus-1/services/org.freedesktop.impl.portal.PermissionStore.service)
         XDG_DATA_HOME=$TRC_DIR/kde-data $store &
         i=0
         for a in "" org.kde.krfb; do
-          until busctl --user call org.freedesktop.impl.portal.PermissionStore /org/freedesktop/impl/portal/PermissionStore org.freedesktop.impl.portal.PermissionStore SetPermission sbssas kde-authorized true remote-desktop "$a" 1 yes || [ $i -ge 30 ]; do sleep 0.1; i=$((i + 1)); done
+          until busctl --user --auto-start=no call org.freedesktop.impl.portal.PermissionStore /org/freedesktop/impl/portal/PermissionStore org.freedesktop.impl.portal.PermissionStore SetPermission sbssas kde-authorized true remote-desktop "$a" 1 yes || [ $i -ge 100 ]; do sleep 0.1; i=$((i + 1)); done
         done
         exec startplasma-wayland' </dev/null >"$dir/desktop.log" 2>&1 &
-    )
+    ) 9>&-
     i=0
     until kde_alive && [ -S "$run/$kwl" ]; do
       [ $i -lt 200 ] || { say "log $(grep -v 'dbus-daemon\|^$' "$dir/desktop.log" 2>/dev/null | tail -n 3 | tr '\n' ' ' | cut -c 1-400)"; fail start; }
@@ -206,8 +241,26 @@ if [ -n "$wayland" ]; then
   case $live in *KDE*) ;; *) fail wayland ;; esac
   has krfb || fail krfb
   quiet_krfb || fail krfbport
-  sock=$run/trc-screen-$$.sock conf=$home/.cache/tray-remote-control-screen/krfb unit=app-org.kde.krfb@trc$$.service
-  # krfb бывает один на сеанс; прежнему окну нужна пара секунд, чтобы убрать свой
+  sock=$run/trc-screen-$$-$WIN.sock conf=$home/.cache/tray-remote-control-screen/krfb unit=app-org.kde.krfb@trc$$.service
+  # krfb бывает один на сеанс, поэтому экран переходит к новому окну. Прежнее могло и не закрыться само: ноутбук
+  # разрядился, а машина узнаёт об этом иногда через часы. В имени сокета - процесс моста и номер того окна.
+  # Сама, без человека, программа отбирает экран только у своего же прежнего соединения
+  for s in "$run"/trc-screen-*.sock; do
+    [ -S "$s" ] || continue
+    # папка чужого сеанса доступна его хозяину: имя принимаем, только если оно в точности наше
+    q=${s##*/trc-screen-} w=${s##*-} q=${q%%-*} w=${w%.sock}
+    case $q in ''|*[!0-9]*) continue ;; esac
+    case $w in ''|*[!0-9]*) continue ;; esac
+    [ "$s" = "$run/trc-screen-$q-$w.sock" ] || continue
+    if tr '\0' '\n' < "/proc/$q/cmdline" 2>/dev/null | grep -qF "$s"; then
+      [ "$AGAIN" = 1 ] && [ "$w" != "$WIN" ] && fail taken
+      kill "$q" 2>/dev/null || fail krfbbusy
+    fi
+    # сокет исчезает последним, когда за тем окном всё убрано; раньше начинать нельзя - уборка закрыла бы и наш krfb
+    i=0
+    while [ -S "$s" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i + 1)); done
+    as rm -f "$s"
+  done
   i=0
   while as busctl --user status org.kde.krfb >/dev/null 2>&1; do [ $i -lt 8 ] || fail krfbbusy; sleep 0.5; i=$((i + 1)); done
   log=$dir/krfb.log
@@ -221,7 +274,7 @@ if [ -n "$wayland" ]; then
   # krfb, но ничего не защищает: защищает сокет в папке, куда входит только хозяин сеанса
   as sh -c 'umask 077; mkdir -p "$XDG_CONFIG_HOME" && printf "%b" "$1" > "$XDG_CONFIG_HOME/krfbrc"' trc '[MainWindow]\nstartMinimized=true\n[Network]\npublishService=false\n[Security]\nnoWallet=true\nallowDesktopControl=true\nallowUnattendedAccess=true\nunattendedPassword=\0357\0277\0257\0357\0277\0257\0357\0277\0257\0357\0277\0257\n[FrameBuffer]\npreferredFrameBufferPlugin=pw\n' 2>/dev/null || fail folder
   set -- systemd-socket-activate --accept -l "$sock"
-  for v in XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP LANG HOME XDG_CONFIG_HOME; do set -- "$@" -E $v; done
+  for v in XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP LANG HOME XDG_CONFIG_HOME TRC_DESK; do set -- "$@" -E $v; done
   # через видеокарту krfb отдаёт цвета в порядке RGB, через память - BGR, а объявляет всегда RGB. Без EGL путь один -
   # через память, и окно знает, что разворачивать (ui/screen.html)
   set -- "$@" -E __EGL_VENDOR_LIBRARY_FILENAMES=/dev/null krfb --nodialog
@@ -232,7 +285,8 @@ if [ -n "$wayland" ]; then
     srv=$$
     end() { bye; as systemctl --user stop "$unit"; }
   else
-    as setsid "$@" </dev/null >"$log" 2>&1 &
+    # скобки обязательны: у функции в фоне sh хранит копии дескрипторов - и замка, и вывода ssh
+    ( as setsid "$@" ) </dev/null >"$log" 2>&1 9>&- &
     srv=$!
     end() { bye; q=$(pgrep -o -f "^systemd-socket-activate --accept -l $sock "); as pkill -P "$q"; as kill "$q"; }
   fi
@@ -240,7 +294,14 @@ if [ -n "$wayland" ]; then
   [ -n "$mine" ] && kind=kdedesk
   # окно закрылось (мост завершился) - krfb больше не нужен
   me=$$
-  ( while kill -0 $me 2>/dev/null; do sleep 1; done; end; as rm -f "$sock" ) </dev/null >/dev/null 2>&1 &
+  # изредка только что открытый стол картинку так и не отдаёт; обрываем соединение - окно подключится снова само
+  picture() { ! has wpctl || XDG_RUNTIME_DIR="$run" timeout 5 wpctl status 2>/dev/null | grep -q 'krfb:'; }
+  ( i=0
+    while kill -0 $me 2>/dev/null; do
+      sleep 1; i=$((i + 1))
+      [ -z "$mine" ] || [ "$AGAIN" = 1 ] || [ $i != 6 ] || picture || kill $me
+    done
+    end; as rm -f "$sock" ) </dev/null >/dev/null 2>&1 9>&- &
 elif [ -n "$disp" ]; then
   has x11vnc || fail x11vnc
   # свой сокет у каждого окна; x11vnc закрывается сам, когда окно отключилось
@@ -250,7 +311,7 @@ elif [ -n "$disp" ]; then
   # -rfbportv6 -1: без него x11vnc слушает порт IPv6 даже с -rfbport 0. -localhost и -allow не годятся: они отвергают и сокет
   [ -n "$auth" ] && export XAUTHORITY="$auth"
   setsid x11vnc -norc -display "$disp" -unixsock "$sock" -rfbport 0 -rfbportv6 -1 -no6 -noipv6 -listen localhost -nopw -nossl \
-    -timeout 30 -xrandr -nowf -noscr -wait 10 -defer 10 -o "$log" </dev/null >/dev/null 2>&1 &
+    -timeout 30 -xrandr -nowf -noscr -wait 10 -defer 10 -o "$log" </dev/null >/dev/null 2>&1 9>&- &
   srv=$!
   kind=mirror
 elif has Xvnc; then
@@ -271,7 +332,7 @@ elif has Xvnc; then
     printf 'add :%s . %s\n' "$n" "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" | xauth -q >/dev/null 2>&1
     [ -s "$XAUTHORITY" ] || fail xauth
     setsid Xvnc ":$n" -auth "$XAUTHORITY" -nolisten tcp -rfbport -1 -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None \
-      -geometry "${W}x$H" -depth 24 -desktop "$(uname -n)" </dev/null >"$log" 2>&1 &
+      -geometry "${W}x$H" -depth 24 -desktop "$(uname -n)" </dev/null >"$log" 2>&1 9>&- &
     srv=$!
     echo $srv > "$dir/desktop.pid"
     i=0
@@ -294,7 +355,7 @@ elif has Xvnc; then
         w=; has dbus-run-session && w='dbus-run-session --'
         # вышли из сеанса - стола больше нет
         setsid sh -c "$w sh -c \"\$1\"; grep -q vnc /proc/$srv/comm && kill $srv" trc "$start" </dev/null >>"$log" 2>&1 &
-      )
+      ) 9>&-
     fi
   fi
 else
@@ -306,6 +367,7 @@ while [ ! -S "$sock" ] && kill -0 "$srv" 2>/dev/null && [ $i -lt 150 ]; do sleep
 [ -S "$sock" ] || { say "log $(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ' | cut -c 1-400)"; fail start; }
 say "kind $kind"
 say go
+exec 9>&-
 case $b in
 socat) exec socat -b 65536 - "UNIX-CONNECT:$sock" ;;
 python3) exec python3 -c '
