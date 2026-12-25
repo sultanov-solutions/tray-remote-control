@@ -14,14 +14,18 @@ pub const PROBE: &str = "for f in /usr/share/xsessions/*.desktop /usr/share/wayl
 /// Что ответил сценарий до начала потока.
 #[derive(Default, Debug, PartialEq)]
 pub struct Hello {
-    /// `mirror` - живой сеанс X11, `kde` - живой сеанс KDE на Wayland, `desktop` - отдельный стол.
+    /// `mirror` - живой сеанс X11, `kde` - живой сеанс KDE на Wayland, `desktop` и `kdedesk` - отдельный стол.
     pub kind: String,
     /// Код причины отказа; пусто - поток пошёл.
     pub error: String,
     /// Менеджер пакетов машины - для подсказки, как поставить недостающее.
     pub pm: String,
-    /// Название стола, который откроется отдельно; пусто - открывать нечего.
-    pub desk: String,
+    /// Столы, которые можно открыть отдельно: имя для сценария и название.
+    pub desks: Vec<(String, String)>,
+    /// Какой из них открыт.
+    pub opened: String,
+    /// Чей сеанс на мониторе, если не того, кем входит ssh.
+    pub who: String,
     pub log: String,
 }
 
@@ -44,7 +48,14 @@ pub fn hello(r: &mut impl BufRead) -> Hello {
             "go" => return h,
             "kind" => h.kind = value,
             "pm" => h.pm = value,
-            "desk" => h.desk = value,
+            "desk" => {
+                let (id, name) = value.split_once(' ').unwrap_or((&value, &value));
+                if desk_ok(id) && h.desks.len() < 20 {
+                    h.desks.push((id.into(), name.into()));
+                }
+            }
+            "opened" => h.opened = value,
+            "who" => h.who = value,
             "log" => h.log = value,
             "error" => {
                 h.error = value;
@@ -55,6 +66,11 @@ pub fn hello(r: &mut impl BufRead) -> Hello {
     }
     h.error = "closed".into();
     h
+}
+
+/// Имя стола идёт в сценарий: только буквы, цифры и `._-`.
+fn desk_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 /// Команда установки недостающего пакета; пусто - менеджер пакетов незнаком.
@@ -83,7 +99,7 @@ pub struct Link {
     pub output: BufReader<std::process::ChildStdout>,
 }
 
-pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, w: u32, h: u32) -> Result<Link, String> {
+pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, desk: &str, w: u32, h: u32) -> Result<Link, String> {
     let mut cmd = Command::new(crate::ssh::exe());
     cmd.args(crate::ssh::base_args(ssh_cfg)).arg(alias).arg("sh");
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -94,8 +110,9 @@ pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, w: u32, h: u32) -> Result<L
     // размеры чётные и в разумных пределах: их задаёт окно
     let (w, h) = (w.clamp(640, 7680) & !1, h.clamp(400, 4320) & !1);
     let mode = if matches!(mode, "stop" | "desktop") { mode } else { "auto" };
+    let desk = if desk_ok(desk) { desk } else { "" };
     // git в Windows мог дать файлу концы строк CRLF - sh на машине их не поймёт
-    let script = format!("MODE={mode} W={w} H={h}\n{}", SCRIPT.replace('\r', ""));
+    let script = format!("MODE={mode} DESK={desk} W={w} H={h}\n{}", SCRIPT.replace('\r', ""));
     input.write_all(script.as_bytes()).and_then(|_| input.flush()).map_err(|e| e.to_string())?;
     Ok(Link { child, input, output })
 }

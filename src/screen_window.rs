@@ -88,9 +88,9 @@ enum Msg {
 
 /// Соединяется в фоне и сообщает итог странице; поток дальше читает этот же поток выполнения.
 #[allow(clippy::too_many_arguments)]
-fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: PathBuf, alias: String, mode: String, w: u32, h: u32) {
+fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: PathBuf, alias: String, mode: String, desk: String, w: u32, h: u32) {
     std::thread::spawn(move || {
-        let link = match screen::open(&cfg, &alias, &mode, w, h) {
+        let link = match screen::open(&cfg, &alias, &mode, &desk, w, h) {
             Ok(l) => l,
             Err(e) => {
                 let _ = proxy.send_event(Msg::Reply(id, json!({ "error": "ssh", "text": e })));
@@ -120,7 +120,7 @@ fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: Pat
             let value = if hello.error == "closed" && !err.trim().is_empty() {
                 json!({ "error": "ssh", "text": ssh::explain(&err) })
             } else {
-                json!({ "error": hello.error, "desk": hello.desk, "install": install, "text": hello.log })
+                json!({ "error": hello.error, "desks": hello.desks, "who": hello.who, "install": install, "text": hello.log })
             };
             let _ = proxy.send_event(Msg::Reply(id, value));
             return;
@@ -134,7 +134,7 @@ fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: Pat
             }
         });
         let _ = proxy.send_event(Msg::Up(gen, Conn { child: Arc::new(Mutex::new(child)), send }));
-        let _ = proxy.send_event(Msg::Reply(id, json!({ "gen": gen, "kind": hello.kind, "desk": hello.desk })));
+        let _ = proxy.send_event(Msg::Reply(id, json!({ "gen": gen, "kind": hello.kind, "desks": hello.desks, "opened": hello.opened })));
         let mut chunk = vec![0u8; 256 << 10];
         loop {
             let n = output.read(&mut chunk).unwrap_or(0);
@@ -305,14 +305,14 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
                     }
                 }
                 let size = |k: &str| args[k].as_u64().unwrap_or(0).min(10_000) as u32;
-                connect(proxy.clone(), feed.clone(), gen, id, ssh_cfg.clone(), alias.clone(), args["mode"].as_str().unwrap_or("auto").into(), size("w"), size("h"));
+                connect(proxy.clone(), feed.clone(), gen, id, ssh_cfg.clone(), alias.clone(), args["mode"].as_str().unwrap_or("auto").into(), args["desk"].as_str().unwrap_or("").into(), size("w"), size("h"));
                 return;
             }
             // отдельный стол закрыть совсем: вместе с программами в нём
             "stop" => {
-                let (cfg, alias, proxy) = (ssh_cfg.clone(), alias.clone(), proxy.clone());
+                let (cfg, alias, proxy, desk) = (ssh_cfg.clone(), alias.clone(), proxy.clone(), args["desk"].as_str().unwrap_or("").to_string());
                 std::thread::spawn(move || {
-                    if let Ok(mut l) = screen::open(&cfg, &alias, "stop", 0, 0) {
+                    if let Ok(mut l) = screen::open(&cfg, &alias, "stop", &desk, 0, 0) {
                         drop(l.input);
                         let _ = std::io::copy(&mut l.output, &mut std::io::sink());
                         let _ = l.child.wait();

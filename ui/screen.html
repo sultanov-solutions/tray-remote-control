@@ -39,7 +39,7 @@
     <div id="install" hidden><code id="cmd"></code><button class="btn" id="copycmd" data-t="page.screen.copy"></button></div>
     <div class="btns">
       <button class="btn primary" id="setup" data-t="page.screen.install" data-t-title="page.screen.install_hint" hidden></button>
-      <button class="btn" id="desk" hidden></button>
+      <span id="desks" style="display:contents"></span>
       <button class="btn" id="again" data-t="page.screen.again" hidden></button>
     </div>
   </div></div>
@@ -64,7 +64,7 @@ function call(cmd, args) {
 function mock(cmd) {
   const q = new URLSearchParams(location.search);
   if (cmd === "init") return { title: "shop-web", theme: q.get("theme") || "", grab: true };
-  if (cmd === "start") return { error: q.get("error") || "tigervnc", desk: q.get("desk") || "", install: "sudo apt-get install tigervnc-standalone-server" };
+  if (cmd === "start") return { error: q.get("error") || "tigervnc", desks: [["kde", "KDE Plasma"], ["xfce", "Xfce Session"]], who: q.get("who") || "", install: "sudo apt-get install tigervnc-standalone-server" };
   return {};
 }
 
@@ -105,14 +105,20 @@ class Pipe {
 // ---------------------------------------------------------------- соединение
 
 // mode: auto - экран машины (или отдельный стол, если на ней никто не вошёл), desktop - отдельный стол
-let rfb = null, kind = "", mode = "auto", machine = "", tries = 0, timer = 0, closing = false;
+let rfb = null, kind = "", mode = "auto", desk = "", machine = "", tries = 0, timer = 0, closing = false;
 
-function cover(head, text, more, install, again, desk) {
+function cover(head, text, more, install, again, desks) {
   $("cover").hidden = false;
   $("head").textContent = head;
   for (const [id, v] of [["text", text], ["more", more]]) { $(id).textContent = v || ""; $(id).hidden = !v; }
   $("cmd").textContent = install || ""; $("install").hidden = $("setup").hidden = !install;
-  $("desk").textContent = desk ? t("page.screen.open_desktop", { name: desk }) : ""; $("desk").hidden = !desk;
+  $("desks").replaceChildren(...(desks || []).map(([id, name]) => {
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.textContent = t("page.screen.open_desktop", { name });
+    b.onclick = () => { tries = 0; mode = "desktop"; desk = id; start(); };
+    return b;
+  }));
   $("again").hidden = !again;
 }
 function state(text) { $("state").textContent = $("state").title = text; }
@@ -123,12 +129,15 @@ async function start() {
   cover(t("page.screen.connecting"));
   state(t("page.screen.connecting"));
   const box = $("screen").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  const r = await call("start", { mode, w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) });
+  const r = await call("start", { mode, desk, w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) });
   if (r.error) return refused(r);
   kind = r.kind;
   let up = false;
+  const krfb = kind === "kde" || kind === "kdedesk", own = kind === "desktop" || kind === "kdedesk";
+  if (own) { mode = "desktop"; desk = kind === "kdedesk" ? "kde" : r.opened; }
+  const name = r.desks.find(d => d[0] === desk)?.[1] || desk;
   // KDE спрашивает разрешение на самой машине; пока там не ответили, картинки нет
-  if (kind === "kde") { state(t("page.screen.kde_wait")); cover(t("page.screen.kde_wait"), t("page.screen.kde_hint"), "", "", true, r.desk); }
+  if (kind === "kde") { state(t("page.screen.kde_wait")); cover(t("page.screen.kde_wait"), t("page.screen.kde_hint"), "", "", true, r.desks); }
   const pipe = new Pipe(r.gen);
   // пароль krfb: постоянный, задан в src/screen.sh, доступ закрывает не он
   const mine = rfb = new RFB($("screen"), pipe, { shared: true, credentials: { password: "0000" } });
@@ -143,19 +152,19 @@ async function start() {
     up = true;
     tries = 0;
     $("cover").hidden = true;
-    $("stop").hidden = kind !== "desktop";
-    state(kind === "desktop" ? t("page.screen.desktop", { name: r.desk }) : t("page.screen.mirror"));
+    $("stop").hidden = !own;
+    state(own ? t("page.screen.desktop", { name }) : t("page.screen.mirror"));
     sent = null;
     push();
     rfb.focus();
   };
   // krfb здоровается с экраном 0x0 и узнаёт размер, когда на машине разрешили доступ: это и есть «готово»
   const resize = mine._resize;
-  mine._resize = (w, h) => { resize.call(mine, w, h); if (kind === "kde" && w && h) ready(); };
+  mine._resize = (w, h) => { resize.call(mine, w, h); if (krfb && w && h) ready(); };
   // krfb объявляет порядок цветов RGB, а отдаёт BGR. Поэтому просим обратный (SetPixelFormat: красный в старшем
   // байте) и ZRLE: Tight с JPEG заказанный порядок не учитывает. Дальше - курсор, размер, конец кадра, сжатие 2.
   // shortcut: верно, пока ошибка есть в krfb; исправят там - убрать здесь
-  if (kind === "kde") mine._sendEncodings = () => {
+  if (krfb) mine._sendEncodings = () => {
     pipe.send(new Uint8Array([0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]));
     const list = [16, 5, 1, 0, -239, -223, -224, -254, 0xc0a1e5ce], b = new DataView(new ArrayBuffer(4 + list.length * 4));
     b.setUint8(0, 2);
@@ -163,14 +172,14 @@ async function start() {
     list.forEach((e, i) => b.setInt32(4 + i * 4, e));
     pipe.send(new Uint8Array(b.buffer));
   };
-  rfb.addEventListener("connect", () => { if (kind !== "kde") ready(); });
+  rfb.addEventListener("connect", () => { if (!krfb) ready(); });
   rfb.addEventListener("disconnect", () => {
     if (rfb !== mine) return;
     if (kind !== "kde" || up) return lost();
     // не разрешили: сами не переспрашиваем, иначе вопрос на машине появлялся бы снова и снова
     rfb = null;
     state(t("page.screen.not_connected"));
-    cover(t("page.screen.kde_denied"), t("page.screen.kde_hint"), "", "", true, r.desk);
+    cover(t("page.screen.kde_denied"), t("page.screen.kde_hint"), "", "", true, r.desks);
   });
   rfb.addEventListener("clipboard", e => {
     if (rfb === mine && shared && e.detail.text) { sent = e.detail.text; call("copy", { text: e.detail.text }); }
@@ -186,16 +195,16 @@ function refused(r) {
   const heads = {
     x11vnc: t("page.screen.error_x11vnc", { machine }), krfb: t("page.screen.error_krfb", { machine }), krfbport: t("page.screen.error_krfbport"), krfbbusy: t("page.screen.error_krfbbusy"),
     tigervnc: t("page.screen.error_tigervnc", { machine }), xauth: t("page.screen.error_xauth", { machine }), bridge: t("page.screen.error_bridge"),
-    wayland: t("page.screen.error_wayland"), none: t("page.screen.error_none"), start: t("page.screen.error_start"), ssh: t("page.screen.error_ssh"),
+    choose: r.who ? t("page.screen.error_other_user", { who: r.who }) : t("page.screen.error_nobody"), wayland: t("page.screen.error_wayland"), none: t("page.screen.error_none"), start: t("page.screen.error_start"), ssh: t("page.screen.error_ssh"),
   };
   // настоящий экран показать нельзя: отдельный стол открываем, только если попросят
-  const real = ["x11vnc", "krfb", "krfbport", "krfbbusy", "wayland"].includes(r.error);
-  cover(heads[r.error] || t("page.screen.error_closed"), r.text, [r.install && t("page.screen.install_where", { machine }), real && r.desk && t("page.screen.desktop_note")].filter(Boolean).join(" "), r.install, true, real && r.desk);
+  const real = ["choose", "x11vnc", "krfb", "krfbport", "krfbbusy", "wayland"].includes(r.error);
+  cover(heads[r.error] || t("page.screen.error_closed"), r.text, [r.install && t("page.screen.install_where", { machine }), real && r.desks.length && t("page.screen.desktop_note")].filter(Boolean).join(" "), r.install, true, real ? r.desks : []);
 }
 function lost() {
   rfb = null;
   $("stop").hidden = true;
-  if (closing) { closing = false; mode = "auto"; state(t("page.screen.not_connected")); return cover(t("page.screen.stopped"), "", "", "", true); }
+  if (closing) { closing = false; mode = "auto"; desk = ""; state(t("page.screen.not_connected")); return cover(t("page.screen.stopped"), "", "", "", true); }
   retry();
 }
 function retry() {
@@ -279,12 +288,11 @@ $("grab").onclick = () => grab(!grabbed);
 $("full").onclick = () => full(!isFull);
 $("clip").onclick = () => { shared = !shared; $("clip").setAttribute("aria-pressed", shared); push(); };
 $("again").onclick = () => { tries = 0; start(); };
-$("desk").onclick = () => { tries = 0; mode = "desktop"; start(); };
 $("setup").onclick = async () => { const r = await call("install"); if (r.error) { $("more").textContent = r.error; $("more").hidden = false; } };
 $("copycmd").onclick = () => call("copy", { text: $("cmd").textContent });
 $("stop").onclick = () => { $("ask").classList.add("on"); $("no").focus(); };
 $("no").onclick = () => { $("ask").classList.remove("on"); rfb?.focus(); };
-$("yes").onclick = () => { $("ask").classList.remove("on"); closing = true; call("stop"); };
+$("yes").onclick = () => { $("ask").classList.remove("on"); closing = true; call("stop", { desk }); };
 $("ask").addEventListener("keydown", e => { if (e.key === "Escape") $("no").click(); });
 addEventListener("mousemove", e => { if (isFull) $("bar").classList.toggle("show", e.clientY < 3 || (e.clientY < 50 && $("bar").classList.contains("show"))); }, true);
 
