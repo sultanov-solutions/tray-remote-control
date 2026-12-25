@@ -119,6 +119,43 @@ pub fn copy(text: &str) -> bool {
     true
 }
 
+/// Текст из буфера обмена; `None` - там не текст.
+#[cfg(windows)]
+#[allow(dead_code)] // нужна только окну экрана
+pub fn paste() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::*;
+    use windows_sys::Win32::System::Memory::*;
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let mem = GetClipboardData(CF_UNICODETEXT);
+        let p = if mem.is_null() { std::ptr::null() } else { GlobalLock(mem as _) as *const u16 };
+        let text = (!p.is_null()).then(|| {
+            // чужая программа могла не поставить ноль в конце: дальше блока не читаем
+            let all = std::slice::from_raw_parts(p, GlobalSize(mem as _) / 2);
+            let text = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or(&[]));
+            GlobalUnlock(mem as _);
+            text
+        });
+        CloseClipboard();
+        text
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+pub fn paste() -> Option<String> {
+    Command::new("pbpaste").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[allow(dead_code)]
+pub fn paste() -> Option<String> {
+    gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).wait_for_text().map(|s| s.to_string())
+}
+
 // ---------------------------------------------------------------- терминал
 
 /// Окно терминала с командой; окно остаётся открытым после её завершения, чтобы ошибка была видна.

@@ -28,6 +28,10 @@ mod kube;
 mod term;
 #[path = "../files_window.rs"]
 mod files_window;
+#[path = "../screen.rs"]
+mod screen;
+#[path = "../screen_window.rs"]
+mod screen_window;
 #[path = "../platform.rs"]
 mod platform;
 #[path = "../pair.rs"]
@@ -729,6 +733,10 @@ fn main() {
     if args.len() == 7 && args[1] == "--files" {
         return files_window::run(&args[2], &args[3], &args[4], &args[5], &args[6]);
     }
+    // экран машины: файл настроек ssh, запись машины, название, файл настроек
+    if args.len() == 6 && args[1] == "--screen" {
+        return screen_window::run(&args[2], &args[3], &args[4], &args[5]);
+    }
     // сервер MCP для агентов: настройки - те же, что у значка (или из указанного файла)
     if (args.len() == 2 || args.len() == 3) && args[1] == "--mcp" {
         let file = args.get(2).map(PathBuf::from).unwrap_or_else(platform::config_file);
@@ -878,7 +886,7 @@ mod tests {
 
     #[test]
     fn pages_get_the_design_styles_inline() {
-        for page in [PAGE, PAIR_PAGE, files_window::PAGE] {
+        for page in [PAGE, PAIR_PAGE, files_window::PAGE, screen_window::PAGE] {
             let html = with_theme(page);
             assert!(html.contains("--bg-window") && html.contains(".savebar"), "стили не встроены");
             assert!(!html.contains("<!--THEME-->") && !html.contains("href=\"tokens.css\""), "остались ссылки на файлы");

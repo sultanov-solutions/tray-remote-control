@@ -140,7 +140,7 @@ pub fn write_config(c: &Config) -> std::io::Result<PathBuf> {
 }
 
 /// Общие параметры неинтерактивного вызова: без вопросов, с таймаутом соединения.
-fn base_args(cfg_file: &std::path::Path) -> Vec<String> {
+pub fn base_args(cfg_file: &std::path::Path) -> Vec<String> {
     ["-F", &cfg_file.display().to_string(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
         .iter()
         .map(|s| s.to_string())

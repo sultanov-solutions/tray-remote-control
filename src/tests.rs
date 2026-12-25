@@ -1662,3 +1662,48 @@ fn paused_machine_is_not_counted() {
     assert!(text.contains(&format!("<m:{web1}:resume>")), "{text}");
     assert!(text.contains("<m:0:pause>"), "{text}");
 }
+
+#[test]
+fn screen_hello_and_install() {
+    use crate::screen::{hello, install, Hello};
+    let ask = |s: &str| {
+        let mut r = std::io::Cursor::new(s.as_bytes().to_vec());
+        let h = hello(&mut r);
+        (h, String::from_utf8_lossy(&r.get_ref()[r.position() as usize..]).into_owned())
+    };
+    // приветствие оболочки пропускается, поток после go не тронут ни на байт
+    let (h, rest) = ask("Welcome!\nTRC pm apt-get\nTRC kind desktop\nTRC go\nRFB 003.008\n");
+    assert_eq!((h.kind.as_str(), h.error.as_str(), h.pm.as_str(), rest.as_str()), ("desktop", "", "apt-get", "RFB 003.008\n"));
+    assert_eq!(ask("TRC wayland 1\nTRC error tigervnc\n").0, Hello { wayland: true, error: "tigervnc".into(), ..Default::default() });
+    // оборвалось или ответила не та оболочка
+    assert_eq!(ask("sh: not found\n").0.error, "closed");
+    // бесконечная строка без перевода не съедает память и время
+    assert_eq!(ask(&"x".repeat(200 << 10)).0.error, "closed");
+    assert_eq!(install("apt-get", "tigervnc"), "sudo apt-get install tigervnc-standalone-server");
+    assert_eq!(install("pacman", "x11vnc"), "sudo pacman -S x11vnc");
+    assert_eq!(install("none", "x11vnc"), "");
+    assert_eq!(install("apt-get", "start; reboot"), "", "слова машины в команду не попадают");
+}
+
+#[cfg(unix)]
+#[test]
+fn screen_scripts_are_valid_shell() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/screen.sh");
+    assert!(std::process::Command::new("sh").arg("-n").arg(file).status().unwrap().success());
+    let c = load(GOOD);
+    let m = c.machines.iter().find(|m| !m.local).unwrap();
+    assert!(crate::ssh::script_args(std::path::Path::new("/x"), m, crate::screen::PROBE).is_some(), "в проверке кавычки");
+}
+
+#[test]
+fn screen_item_only_with_a_desktop() {
+    let c = load(GOOD);
+    let dump = |screen: bool| {
+        let states: Vec<MState> = c.machines.iter().map(|m| MState { answered: true, screen: screen && !m.local, status: if m.local { None } else { poll::parse(ANSWER, m, None) }, ..Default::default() }).collect();
+        let mut text = String::new();
+        model::dump(&model::build(&c, &states, &[], &[], false), 0, &mut text);
+        text
+    };
+    assert!(dump(true).contains(":screen>"));
+    assert!(!dump(false).contains(":screen>"));
+}

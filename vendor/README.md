@@ -9,6 +9,11 @@
 window page as the main font. Rebuilt with:
 `pyftsubset InterVariable.woff2 --name-IDs="*" --flavor=woff2 --layout-features="kern,liga,calt,ccmp,locl,mark,mkmk,tnum,case" --unicodes="U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+0400-04FF,U+2000-206F,U+20AC,U+20BD,U+2116,U+2122,U+2190-2199,U+2212,U+2026,U+2318,U+25B2-25BC,U+2713" --output-file=Inter.woff2`.
 
+`../ui/vendor/novnc.js` is [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, with pako, MIT and
+Zlib; `LICENSE-novnc`), the VNC client of the screen window, unmodified and bundled into one module.
+Rebuilt in a folder with `npm pack @novnc/novnc@1.7.0` unpacked:
+`echo 'export { default } from "./package/core/rfb.js";' > entry.js && npx esbuild@0.28.2 entry.js --bundle --minify --format=esm --target=es2022 --charset=utf8 --legal-comments=none --outfile=novnc.js`.
+
 `drag/` is the [drag](https://crates.io/crates/drag) crate 2.1.1 by CrabNebula Ltd.
 (<https://github.com/crabnebula-dev/drag-rs>), licensed MIT OR Apache-2.0 - the licence texts are
 in that folder. It starts a native drag of files out of a window.

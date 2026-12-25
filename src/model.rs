@@ -20,6 +20,8 @@ pub struct MState {
     pub answered: bool,
     /// Время последнего удачного опроса, как показать в меню.
     pub last_ok: String,
+    /// На машине есть рабочий стол: в меню есть «Экран».
+    pub screen: bool,
 }
 
 impl MState {
@@ -437,6 +439,9 @@ fn machine_menu(i: usize, m: &Machine, all: &[Machine], s: &MState, open_tunnels
         let via = if m.jump.is_empty() { String::new() } else { tr!("menu.via_jump_2", jump = m.jump) };
         items.push(Item::action(format!("m:{i}:term"), tr!("menu.open_ssh_terminalvia", via = via), true));
         items.push(Item::action(format!("m:{i}:files"), crate::lang::t("menu.open_files").into(), true));
+        if s.screen {
+            items.push(Item::action(format!("m:{i}:screen"), crate::lang::t("menu.open_screen").into(), s.online()));
+        }
         items.push(copy_item(&format!("{i}.ssh"), &ssh_command(m, all), crate::lang::t("menu.copy_connection").into()));
         items.push(Item::sep(format!("s:{i}:5")));
         items.push(Item::action(format!("m:{i}:pause"), crate::lang::t("menu.turn_polling_off").into(), true));

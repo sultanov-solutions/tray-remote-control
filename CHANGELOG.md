@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- *Screen…* in the menu of a Linux machine that has a desktop: a window with its picture, mouse and keyboard, over the same ssh, with no open ports on either side. It shows the running X11 session (needs `x11vnc` on the machine) or starts a separate desktop that keeps running after the window is closed (needs TigerVNC); if a package is missing, the window gives the install command. Right Ctrl is the host key: on Windows it turns capturing of Win, Alt+Tab and the like on and off; with F - full screen. Wayland sessions cannot be shown yet.
+
 - A forward tunnel with `"page": false` (checkbox *Open the page* in the settings window) only opens the port, without a browser: for a database rather than a site.
 - A quick-links program can name tunnels to open first (`"tunnels": ["machine/tunnel"]`, *Tunnels before start* in the settings window): a click opens them without a browser and starts the program once they are up; if one fails, the program is not started and a message says why.
 

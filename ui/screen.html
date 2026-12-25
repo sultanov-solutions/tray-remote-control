@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!--THEME--><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="ui.css"><!--/THEME-->
+<title>Tray Remote Control - экран</title>
+<style>
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  #bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg-surface); border-bottom: 1px solid var(--border); z-index: 2; }
+  #state { flex: 1; min-width: 0; font-size: var(--fs-label); color: var(--text-muted); }
+  #screen { flex: 1; min-height: 0; position: relative; background: #000; }
+  /* во весь экран панель прячется и выезжает, когда мышь у верхнего края */
+  .full #bar { position: fixed; left: 50%; top: 0; transform: translate(-50%, -100%); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--r-xl) var(--r-xl); box-shadow: var(--shadow-pop); transition: transform var(--dur-base); }
+  .full #bar.show, .full #bar:hover, .full #bar:focus-within { transform: translate(-50%, 0); }
+  #cover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--bg-window); z-index: 1; }
+  #cover .card { max-width: 560px; text-align: center; padding: 24px 28px; }
+  #cover h1 { margin: 0 0 8px; font-size: var(--fs-h2); font-weight: var(--fw-bold); }
+  #cover p { margin: 8px 0 0; color: var(--text-muted); font-size: var(--fs-label); overflow-wrap: anywhere; }
+  #install { display: flex; gap: 8px; margin-top: 14px; }
+  #install code { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border-input); border-radius: var(--r-md); background: var(--bg-input); font: 13px var(--font-mono); text-align: left; user-select: text; overflow-wrap: anywhere; }
+  #again { margin-top: 18px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="state" class="ellipsis" role="status"></span>
+  <button class="pick" id="clip" aria-pressed="false" data-t="page.screen.clipboard" data-t-title="page.screen.clipboard_hint"></button>
+  <button class="pick" id="grab" aria-pressed="false" data-t="page.screen.grab" data-t-title="page.screen.grab_hint" hidden></button>
+  <button class="btn sm" id="cad" data-t-title="page.screen.cad_hint">Ctrl+Alt+Del</button>
+  <button class="btn sm" id="full" data-t="page.screen.fullscreen" data-t-title="page.screen.fullscreen_hint"></button>
+  <button class="btn sm danger" id="stop" data-t="page.screen.stop" data-t-title="page.screen.stop_hint" hidden></button>
+</div>
+<div id="screen">
+  <div id="cover"><div class="card">
+    <h1 id="head"></h1>
+    <p id="text" hidden></p>
+    <p id="more" hidden></p>
+    <div id="install" hidden><code id="cmd"></code><button class="btn" id="copycmd" data-t="page.screen.copy"></button></div>
+    <button class="btn primary" id="again" data-t="page.screen.again" hidden></button>
+  </div></div>
+</div>
+<div class="dialog-backdrop" id="ask"><div class="dialog" role="dialog" aria-modal="true">
+  <div class="text" data-t="page.screen.stop_ask"></div>
+  <div class="btns"><button class="btn" id="no" data-t="page.screen.cancel"></button><button class="btn primary" id="yes" data-t="page.screen.stop"></button></div>
+</div></div>
+<script type="module">
+import RFB from "./vendor/novnc.js";
+
+const $ = id => document.getElementById(id);
+const pending = new Map();
+let nextId = 1, TEXTS = window.TRC_TEXTS || {};
+window.__reply = (id, value) => { const f = pending.get(id); pending.delete(id); if (f) f(value); };
+const t = key => TEXTS[key] ?? key;
+function call(cmd, args) {
+  if (!window.ipc) return Promise.resolve(mock(cmd));
+  return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
+}
+// без программы (страница в обычном браузере): ?error=x11vnc показывает отказ
+function mock(cmd) {
+  const q = new URLSearchParams(location.search);
+  if (cmd === "init") return { title: "shop-web", theme: q.get("theme") || "", grab: true };
+  if (cmd === "start") return { error: q.get("error") || "tigervnc", install: "sudo apt-get install tigervnc-standalone-server" };
+  return {};
+}
+
+// ---------------------------------------------------------------- канал к машине
+
+/// То, что noVNC ждёт от WebSocket, поверх ответов программы.
+class Pipe {
+  constructor(gen) {
+    this.gen = gen; this.binaryType = "arraybuffer"; this.protocol = ""; this.readyState = 1;
+    this.onopen = this.onmessage = this.onclose = this.onerror = null;
+  }
+  // свойства нужны собственными: noVNC проверяет их список
+  send = data => {
+    const b = data instanceof Uint8Array ? data : new Uint8Array(data);
+    let s = "";
+    for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+    window.ipc.postMessage("\u0001" + btoa(s));
+  };
+  close = () => this.end();
+  end() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.({ code: 1000, reason: "", wasClean: true });
+  }
+  async read() {
+    while (this.readyState === 1) {
+      try {
+        const r = await fetch("/in?g=" + this.gen);
+        if (r.status !== 200) break;
+        const data = await r.arrayBuffer();
+        if (this.readyState === 1) this.onmessage?.({ data });
+      } catch { break; }
+    }
+    this.end();
+  }
+}
+
+// ---------------------------------------------------------------- соединение
+
+let rfb = null, kind = "", tries = 0, timer = 0, closing = false;
+
+function cover(head, text, more, install, again) {
+  $("cover").hidden = false;
+  $("head").textContent = head;
+  for (const [id, v] of [["text", text], ["more", more]]) { $(id).textContent = v || ""; $(id).hidden = !v; }
+  $("cmd").textContent = install || ""; $("install").hidden = !install;
+  $("again").hidden = !again;
+}
+function state(text) { $("state").textContent = $("state").title = text; }
+
+async function start() {
+  clearTimeout(timer);
+  if (rfb) { const old = rfb; rfb = null; old.disconnect(); }
+  cover(t("page.screen.connecting"));
+  state(t("page.screen.connecting"));
+  const box = $("screen").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const r = await call("start", { w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) });
+  if (r.error) return refused(r);
+  kind = r.kind;
+  const pipe = new Pipe(r.gen);
+  const mine = rfb = new RFB($("screen"), pipe, { shared: true });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = kind === "desktop";
+  rfb.showDotCursor = true;
+  rfb.background = "#000";
+  rfb.qualityLevel = 7;
+  rfb.compressionLevel = 2;
+  rfb.addEventListener("connect", () => {
+    if (rfb !== mine) return;
+    tries = 0;
+    $("cover").hidden = true;
+    $("stop").hidden = kind !== "desktop";
+    state(kind === "desktop" ? (r.wayland ? t("page.screen.desktop_wayland") : r.missing ? t("page.screen.desktop_missing") : t("page.screen.desktop")) : t("page.screen.mirror"));
+    sent = null;
+    push();
+    rfb.focus();
+  });
+  rfb.addEventListener("disconnect", () => { if (rfb === mine) lost(); });
+  rfb.addEventListener("clipboard", e => {
+    if (rfb === mine && shared && e.detail.text) { sent = e.detail.text; call("copy", { text: e.detail.text }); }
+  });
+  pipe.read();
+}
+
+function refused(r) {
+  state(t("page.screen.not_connected"));
+  // машина могла перезагружаться: после обрыва пробуем ещё, первый отказ показываем сразу
+  if (r.error === "ssh" && tries > 0 && tries < 6) return retry();
+  tries = 0;
+  const heads = {
+    x11vnc: t("page.screen.error_x11vnc"), tigervnc: t("page.screen.error_tigervnc"), xauth: t("page.screen.error_xauth"), bridge: t("page.screen.error_bridge"),
+    wayland: t("page.screen.error_wayland"), none: t("page.screen.error_none"), start: t("page.screen.error_start"), ssh: t("page.screen.error_ssh"),
+  };
+  cover(heads[r.error] || t("page.screen.error_closed"), r.text, r.wayland && r.error === "tigervnc" ? t("page.screen.wayland_note") : "", r.install, true);
+}
+function lost() {
+  rfb = null;
+  $("stop").hidden = true;
+  if (closing) { closing = false; state(t("page.screen.not_connected")); return cover(t("page.screen.stopped"), "", "", "", true); }
+  retry();
+}
+function retry() {
+  tries++;
+  state(t("page.screen.lost"));
+  cover(t("page.screen.lost"), t("page.screen.lost_hint"), "", "", true);
+  timer = setTimeout(start, Math.min(tries, 5) * 1500);
+}
+
+// ---------------------------------------------------------------- клавиатура
+
+const KEYS = { win: [0xffeb, "MetaLeft"], rwin: [0xffec, "MetaRight"], tab: [0xff09, "Tab"], esc: [0xff1b, "Escape"], f4: [0xffc1, "F4"], space: [0x20, "Space"] };
+const down = new Map();         // код клавиши → keysym: что нажали на машине в обход noVNC
+let grabbed = false, canGrab = false, host = false, hostUsed = false;
+
+function press(sym, code, on) {
+  if (on) down.set(code, sym); else down.delete(code);
+  rfb?.sendKey(sym, code, on);
+}
+// клавиша, перехваченная программой у системы
+window.__key = (name, on) => { const k = KEYS[name]; if (k && (on || down.has(k[1]))) press(k[0], k[1], on); };
+
+function grab(on) {
+  if (!canGrab) return;
+  grabbed = on;
+  $("grab").setAttribute("aria-pressed", on);
+  call("grab", { on });
+}
+let isFull = false;
+function full(on) {
+  isFull = on;
+  document.body.classList.toggle("full", on);
+  $("full").textContent = on ? t("page.screen.window") : t("page.screen.fullscreen");
+  call("full", { on });
+  if (on) { $("bar").classList.add("show"); setTimeout(() => $("bar").classList.remove("show"), 2500); }
+  rfb?.focus();
+}
+
+// Хост-клавиша - правый Ctrl, как принято у виртуальных машин: сама по себе включает и выключает
+// захват, с F - весь экран, с Del - Ctrl+Alt+Del на машине
+addEventListener("keydown", e => {
+  if (!rfb || $("ask").classList.contains("on")) return;
+  if (e.code === "ControlRight") { host = true; if (!e.repeat) hostUsed = false; return eat(e); }
+  if (host) {
+    if (!e.repeat) {
+      hostUsed = true;
+      if (e.code === "KeyF") full(!isFull);
+      if (e.code === "Delete") rfb.sendCtrlAltDel();
+    }
+    return eat(e);
+  }
+  // Ctrl+С в русской раскладке: программы на машине ждут латинскую букву
+  if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState("AltGraph") && /^Key[A-Z]$/.test(e.code) && e.key.length === 1 && e.key.charCodeAt(0) > 127) {
+    press(e.code.charCodeAt(3) + (e.shiftKey ? 0 : 32), e.code, true);
+    eat(e);
+  }
+}, true);
+addEventListener("keyup", e => {
+  if (e.code === "ControlRight" && host) { host = false; if (!hostUsed) grab(!grabbed); return eat(e); }
+  if (down.has(e.code)) { press(down.get(e.code), e.code, false); eat(e); }
+}, true);
+addEventListener("blur", () => { host = false; for (const [code, sym] of [...down]) press(sym, code, false); });
+function eat(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+
+// ---------------------------------------------------------------- буфер обмена
+
+let shared = false, sent = null;
+// свой буфер уходит машине, только когда включён общий буфер и текст новый
+async function push() {
+  if (!shared || !rfb) return;
+  const { text } = await call("paste");
+  if (text && text !== sent && rfb) { sent = text; rfb.clipboardPasteFrom(text); }
+}
+addEventListener("focus", push);
+
+// ---------------------------------------------------------------- панель
+
+for (const b of document.querySelectorAll("#bar button")) b.addEventListener("click", () => rfb?.focus());
+$("cad").onclick = () => rfb?.sendCtrlAltDel();
+$("grab").onclick = () => grab(!grabbed);
+$("full").onclick = () => full(!isFull);
+$("clip").onclick = () => { shared = !shared; $("clip").setAttribute("aria-pressed", shared); push(); };
+$("again").onclick = () => { tries = 0; start(); };
+$("copycmd").onclick = () => call("copy", { text: $("cmd").textContent });
+$("stop").onclick = () => { $("ask").classList.add("on"); $("no").focus(); };
+$("no").onclick = () => { $("ask").classList.remove("on"); rfb?.focus(); };
+$("yes").onclick = () => { $("ask").classList.remove("on"); closing = true; call("stop"); };
+$("ask").addEventListener("keydown", e => { if (e.key === "Escape") $("no").click(); });
+addEventListener("mousemove", e => { if (isFull) $("bar").classList.toggle("show", e.clientY < 3 || (e.clientY < 50 && $("bar").classList.contains("show"))); }, true);
+
+const init = await call("init");
+if (init.texts) TEXTS = init.texts;
+if (init.lang) document.documentElement.lang = init.lang;
+if (init.theme) document.documentElement.dataset.theme = init.theme;
+for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+for (const el of document.querySelectorAll("[data-t-title]")) el.title = t(el.dataset.tTitle);
+canGrab = init.grab;
+$("grab").hidden = !canGrab;
+grab(true);
+start();
+</script>
+</body>
+</html>

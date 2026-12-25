@@ -31,6 +31,8 @@ mod poll;
 mod pair;
 #[cfg(test)]
 mod pair_payload;
+#[allow(dead_code)] // окно экрана - в другой программе, здесь только проверка
+mod screen;
 mod session;
 mod ssh;
 #[cfg(test)]
@@ -66,6 +68,8 @@ enum UserEvent {
     Proxy { machine: String, gen: u64, open: Option<String>, res: Result<u16, String> },
     /// Старый ключ машины убран из known_hosts: спросить её сразу.
     KeyReplaced { idx: usize, gen: u64 },
+    /// Есть ли на машине рабочий стол (пункт «Экран» в её меню).
+    Screen { idx: usize, gen: u64, has: bool },
     /// Ответ кластера на опрос.
     Kube { idx: usize, gen: u64, res: Result<kube::Answer, String> },
     /// Уведомление из фонового потока.
@@ -1000,8 +1004,25 @@ impl App {
                 s.error = err;
             }
         }
+        let back = s.error.is_empty() && (was_error || !s.answered);
         s.answered = true;
+        if back {
+            self.ask_screen(i);
+        }
         self.render();
+    }
+
+    /// Спрашивает машину, есть ли на ней рабочий стол: один раз, когда она вышла на связь.
+    fn ask_screen(&self, i: usize) {
+        let m = &self.cfg.machines[i];
+        let Some(args) = ssh::script_args(&self.ssh_cfg, m, screen::PROBE).filter(|_| !m.local) else { return };
+        let (proxy, gen) = (self.proxy.clone(), self.gen);
+        std::thread::spawn(move || {
+            let out = ssh::run_program(&ssh::exe(), &args, Duration::from_secs(20));
+            if out.code == 0 {
+                let _ = proxy.send_event(UserEvent::Screen { idx: i, gen, has: out.out.contains("@@screen") });
+            }
+        });
     }
 
     // -------------------------------------------------------------- действия
@@ -1212,6 +1233,18 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
         if let Err(e) = Command::new(&exe).arg("--files").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(path).arg(&self.cfg_file).spawn() {
             alert(crate::lang::t("app.could_not_open_the_files"), &format!("{}: {e}", exe.display()));
+        }
+    }
+
+    /// Окно с экраном машины: отдельная программа, картинка идёт через тот же ssh.
+    fn screen(&mut self, i: usize) {
+        let m = &self.cfg.machines[i];
+        if m.local {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap_or_default().with_file_name(if cfg!(windows) { "tray-remote-control-settings.exe" } else { "tray-remote-control-settings" });
+        if let Err(e) = Command::new(&exe).arg("--screen").arg(&self.ssh_cfg).arg(m.alias()).arg(&m.label).arg(&self.cfg_file).spawn() {
+            alert(crate::lang::t("app.could_not_open_the_screen"), &format!("{}: {e}", exe.display()));
         }
     }
 
@@ -1632,6 +1665,7 @@ impl App {
                     (Some("reboot"), _) => self.power(i, true),
                     (Some("term"), _) => self.terminal(i),
                     (Some("files"), _) => self.files(i, "~"),
+                    (Some("screen"), _) => self.screen(i),
                     (Some("svc"), Some(svc)) => self.service(i, svc),
                     (Some("cmd"), Some(c)) => self.command(i, c),
                     (Some("tun"), Some(t)) => self.tunnel(i, t),
@@ -2024,6 +2058,10 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Kube { idx, gen, res }) if gen == app.gen => app.on_kube(idx, res),
             Event::UserEvent(UserEvent::KeyReplaced { idx, gen }) if gen == app.gen => app.refresh(idx),
+            Event::UserEvent(UserEvent::Screen { idx, gen, has }) if gen == app.gen => {
+                app.states[idx].screen = has;
+                app.render();
+            }
             Event::UserEvent(UserEvent::Note(title, text)) => notify(&title, &text),
             Event::UserEvent(UserEvent::Update { manual, res }) => app.on_update(manual, res),
             Event::UserEvent(UserEvent::Quit) => {
