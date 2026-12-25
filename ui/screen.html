@@ -17,8 +17,8 @@
   #cover h1 { margin: 0 0 8px; font-size: var(--fs-h2); font-weight: var(--fw-bold); }
   #cover p { margin: 8px 0 0; color: var(--text-muted); font-size: var(--fs-label); overflow-wrap: anywhere; }
   #install { display: flex; gap: 8px; margin-top: 14px; }
+  #cover .btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
   #install code { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border-input); border-radius: var(--r-md); background: var(--bg-input); font: 13px var(--font-mono); text-align: left; user-select: text; overflow-wrap: anywhere; }
-  #again { margin-top: 18px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -37,7 +37,11 @@
     <p id="text" hidden></p>
     <p id="more" hidden></p>
     <div id="install" hidden><code id="cmd"></code><button class="btn" id="copycmd" data-t="page.screen.copy"></button></div>
-    <button class="btn primary" id="again" data-t="page.screen.again" hidden></button>
+    <div class="btns">
+      <button class="btn primary" id="setup" data-t="page.screen.install" data-t-title="page.screen.install_hint" hidden></button>
+      <button class="btn" id="desk" hidden></button>
+      <button class="btn" id="again" data-t="page.screen.again" hidden></button>
+    </div>
   </div></div>
 </div>
 <div class="dialog-backdrop" id="ask"><div class="dialog" role="dialog" aria-modal="true">
@@ -51,7 +55,7 @@ const $ = id => document.getElementById(id);
 const pending = new Map();
 let nextId = 1, TEXTS = window.TRC_TEXTS || {};
 window.__reply = (id, value) => { const f = pending.get(id); pending.delete(id); if (f) f(value); };
-const t = key => TEXTS[key] ?? key;
+const t = (key, values = {}) => (TEXTS[key] ?? key).replace(/\{(\w+)\}/g, (all, k) => values[k] ?? all);
 function call(cmd, args) {
   if (!window.ipc) return Promise.resolve(mock(cmd));
   return new Promise(done => { const id = nextId++; pending.set(id, done); window.ipc.postMessage(JSON.stringify({ id, cmd, args: args || {} })); });
@@ -60,7 +64,7 @@ function call(cmd, args) {
 function mock(cmd) {
   const q = new URLSearchParams(location.search);
   if (cmd === "init") return { title: "shop-web", theme: q.get("theme") || "", grab: true };
-  if (cmd === "start") return { error: q.get("error") || "tigervnc", install: "sudo apt-get install tigervnc-standalone-server" };
+  if (cmd === "start") return { error: q.get("error") || "tigervnc", desk: q.get("desk") || "", install: "sudo apt-get install tigervnc-standalone-server" };
   return {};
 }
 
@@ -100,13 +104,15 @@ class Pipe {
 
 // ---------------------------------------------------------------- соединение
 
-let rfb = null, kind = "", tries = 0, timer = 0, closing = false;
+// mode: auto - экран машины (или отдельный стол, если на ней никто не вошёл), desktop - отдельный стол
+let rfb = null, kind = "", mode = "auto", machine = "", tries = 0, timer = 0, closing = false;
 
-function cover(head, text, more, install, again) {
+function cover(head, text, more, install, again, desk) {
   $("cover").hidden = false;
   $("head").textContent = head;
   for (const [id, v] of [["text", text], ["more", more]]) { $(id).textContent = v || ""; $(id).hidden = !v; }
-  $("cmd").textContent = install || ""; $("install").hidden = !install;
+  $("cmd").textContent = install || ""; $("install").hidden = $("setup").hidden = !install;
+  $("desk").textContent = desk ? t("page.screen.open_desktop", { name: desk }) : ""; $("desk").hidden = !desk;
   $("again").hidden = !again;
 }
 function state(text) { $("state").textContent = $("state").title = text; }
@@ -117,28 +123,55 @@ async function start() {
   cover(t("page.screen.connecting"));
   state(t("page.screen.connecting"));
   const box = $("screen").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  const r = await call("start", { w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) });
+  const r = await call("start", { mode, w: Math.round(box.width * dpr), h: Math.round(box.height * dpr) });
   if (r.error) return refused(r);
   kind = r.kind;
+  let up = false;
+  // KDE спрашивает разрешение на самой машине; пока там не ответили, картинки нет
+  if (kind === "kde") { state(t("page.screen.kde_wait")); cover(t("page.screen.kde_wait"), t("page.screen.kde_hint"), "", "", true, r.desk); }
   const pipe = new Pipe(r.gen);
-  const mine = rfb = new RFB($("screen"), pipe, { shared: true });
+  // пароль krfb: постоянный, задан в src/screen.sh, доступ закрывает не он
+  const mine = rfb = new RFB($("screen"), pipe, { shared: true, credentials: { password: "0000" } });
   rfb.scaleViewport = true;
   rfb.resizeSession = kind === "desktop";
   rfb.showDotCursor = true;
   rfb.background = "#000";
   rfb.qualityLevel = 7;
   rfb.compressionLevel = 2;
-  rfb.addEventListener("connect", () => {
-    if (rfb !== mine) return;
+  const ready = () => {
+    if (rfb !== mine || up) return;
+    up = true;
     tries = 0;
     $("cover").hidden = true;
     $("stop").hidden = kind !== "desktop";
-    state(kind === "desktop" ? (r.wayland ? t("page.screen.desktop_wayland") : r.missing ? t("page.screen.desktop_missing") : t("page.screen.desktop")) : t("page.screen.mirror"));
+    state(kind === "desktop" ? t("page.screen.desktop", { name: r.desk }) : t("page.screen.mirror"));
     sent = null;
     push();
     rfb.focus();
+  };
+  // krfb здоровается с экраном 0x0 и узнаёт размер, когда на машине разрешили доступ: это и есть «готово»
+  const resize = mine._resize;
+  mine._resize = (w, h) => { resize.call(mine, w, h); if (kind === "kde" && w && h) ready(); };
+  // krfb объявляет порядок цветов RGB, а отдаёт BGR. Поэтому просим обратный (SetPixelFormat: красный в старшем
+  // байте) и ZRLE: Tight с JPEG заказанный порядок не учитывает. Дальше - курсор, размер, конец кадра, сжатие 2.
+  // shortcut: верно, пока ошибка есть в krfb; исправят там - убрать здесь
+  if (kind === "kde") mine._sendEncodings = () => {
+    pipe.send(new Uint8Array([0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]));
+    const list = [16, 5, 1, 0, -239, -223, -224, -254, 0xc0a1e5ce], b = new DataView(new ArrayBuffer(4 + list.length * 4));
+    b.setUint8(0, 2);
+    b.setUint16(2, list.length);
+    list.forEach((e, i) => b.setInt32(4 + i * 4, e));
+    pipe.send(new Uint8Array(b.buffer));
+  };
+  rfb.addEventListener("connect", () => { if (kind !== "kde") ready(); });
+  rfb.addEventListener("disconnect", () => {
+    if (rfb !== mine) return;
+    if (kind !== "kde" || up) return lost();
+    // не разрешили: сами не переспрашиваем, иначе вопрос на машине появлялся бы снова и снова
+    rfb = null;
+    state(t("page.screen.not_connected"));
+    cover(t("page.screen.kde_denied"), t("page.screen.kde_hint"), "", "", true, r.desk);
   });
-  rfb.addEventListener("disconnect", () => { if (rfb === mine) lost(); });
   rfb.addEventListener("clipboard", e => {
     if (rfb === mine && shared && e.detail.text) { sent = e.detail.text; call("copy", { text: e.detail.text }); }
   });
@@ -148,18 +181,21 @@ async function start() {
 function refused(r) {
   state(t("page.screen.not_connected"));
   // машина могла перезагружаться: после обрыва пробуем ещё, первый отказ показываем сразу
-  if (r.error === "ssh" && tries > 0 && tries < 6) return retry();
+  if (["ssh", "krfbbusy"].includes(r.error) && tries > 0 && tries < 6) return retry();
   tries = 0;
   const heads = {
-    x11vnc: t("page.screen.error_x11vnc"), tigervnc: t("page.screen.error_tigervnc"), xauth: t("page.screen.error_xauth"), bridge: t("page.screen.error_bridge"),
+    x11vnc: t("page.screen.error_x11vnc", { machine }), krfb: t("page.screen.error_krfb", { machine }), krfbport: t("page.screen.error_krfbport"), krfbbusy: t("page.screen.error_krfbbusy"),
+    tigervnc: t("page.screen.error_tigervnc", { machine }), xauth: t("page.screen.error_xauth", { machine }), bridge: t("page.screen.error_bridge"),
     wayland: t("page.screen.error_wayland"), none: t("page.screen.error_none"), start: t("page.screen.error_start"), ssh: t("page.screen.error_ssh"),
   };
-  cover(heads[r.error] || t("page.screen.error_closed"), r.text, r.wayland && r.error === "tigervnc" ? t("page.screen.wayland_note") : "", r.install, true);
+  // настоящий экран показать нельзя: отдельный стол открываем, только если попросят
+  const real = ["x11vnc", "krfb", "krfbport", "krfbbusy", "wayland"].includes(r.error);
+  cover(heads[r.error] || t("page.screen.error_closed"), r.text, [r.install && t("page.screen.install_where", { machine }), real && r.desk && t("page.screen.desktop_note")].filter(Boolean).join(" "), r.install, true, real && r.desk);
 }
 function lost() {
   rfb = null;
   $("stop").hidden = true;
-  if (closing) { closing = false; state(t("page.screen.not_connected")); return cover(t("page.screen.stopped"), "", "", "", true); }
+  if (closing) { closing = false; mode = "auto"; state(t("page.screen.not_connected")); return cover(t("page.screen.stopped"), "", "", "", true); }
   retry();
 }
 function retry() {
@@ -243,6 +279,8 @@ $("grab").onclick = () => grab(!grabbed);
 $("full").onclick = () => full(!isFull);
 $("clip").onclick = () => { shared = !shared; $("clip").setAttribute("aria-pressed", shared); push(); };
 $("again").onclick = () => { tries = 0; start(); };
+$("desk").onclick = () => { tries = 0; mode = "desktop"; start(); };
+$("setup").onclick = async () => { const r = await call("install"); if (r.error) { $("more").textContent = r.error; $("more").hidden = false; } };
 $("copycmd").onclick = () => call("copy", { text: $("cmd").textContent });
 $("stop").onclick = () => { $("ask").classList.add("on"); $("no").focus(); };
 $("no").onclick = () => { $("ask").classList.remove("on"); rfb?.focus(); };
@@ -252,6 +290,7 @@ addEventListener("mousemove", e => { if (isFull) $("bar").classList.toggle("show
 
 const init = await call("init");
 if (init.texts) TEXTS = init.texts;
+machine = init.title;
 if (init.lang) document.documentElement.lang = init.lang;
 if (init.theme) document.documentElement.dataset.theme = init.theme;
 for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);

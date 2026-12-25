@@ -1674,7 +1674,7 @@ fn screen_hello_and_install() {
     // приветствие оболочки пропускается, поток после go не тронут ни на байт
     let (h, rest) = ask("Welcome!\nTRC pm apt-get\nTRC kind desktop\nTRC go\nRFB 003.008\n");
     assert_eq!((h.kind.as_str(), h.error.as_str(), h.pm.as_str(), rest.as_str()), ("desktop", "", "apt-get", "RFB 003.008\n"));
-    assert_eq!(ask("TRC wayland 1\nTRC error tigervnc\n").0, Hello { wayland: true, error: "tigervnc".into(), ..Default::default() });
+    assert_eq!(ask("TRC desk Xfce Session\nTRC error wayland\n").0, Hello { desk: "Xfce Session".into(), error: "wayland".into(), ..Default::default() });
     // оборвалось или ответила не та оболочка
     assert_eq!(ask("sh: not found\n").0.error, "closed");
     // бесконечная строка без перевода не съедает память и время

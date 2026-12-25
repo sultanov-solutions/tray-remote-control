@@ -14,15 +14,14 @@ pub const PROBE: &str = "for f in /usr/share/xsessions/*.desktop /usr/share/wayl
 /// Что ответил сценарий до начала потока.
 #[derive(Default, Debug, PartialEq)]
 pub struct Hello {
-    /// `mirror` - живой сеанс пользователя, `desktop` - отдельный стол.
+    /// `mirror` - живой сеанс X11, `kde` - живой сеанс KDE на Wayland, `desktop` - отдельный стол.
     pub kind: String,
     /// Код причины отказа; пусто - поток пошёл.
     pub error: String,
     /// Менеджер пакетов машины - для подсказки, как поставить недостающее.
     pub pm: String,
-    pub wayland: bool,
-    /// Есть живой сеанс, но для него не хватает x11vnc: открыт отдельный стол.
-    pub missing: bool,
+    /// Название стола, который откроется отдельно; пусто - открывать нечего.
+    pub desk: String,
     pub log: String,
 }
 
@@ -45,8 +44,7 @@ pub fn hello(r: &mut impl BufRead) -> Hello {
             "go" => return h,
             "kind" => h.kind = value,
             "pm" => h.pm = value,
-            "wayland" => h.wayland = true,
-            "missing" => h.missing = true,
+            "desk" => h.desk = value,
             "log" => h.log = value,
             "error" => {
                 h.error = value;
@@ -73,7 +71,7 @@ pub fn install(pm: &str, what: &str) -> String {
         _ => return String::new(),
     };
     match what {
-        "x11vnc" | "tigervnc" | "xauth" | "socat" => format!("sudo {run} {package}"),
+        "x11vnc" | "tigervnc" | "xauth" | "socat" | "krfb" => format!("sudo {run} {package}"),
         _ => String::new(),
     }
 }
@@ -95,7 +93,7 @@ pub fn open(ssh_cfg: &Path, alias: &str, mode: &str, w: u32, h: u32) -> Result<L
     let output = BufReader::with_capacity(256 << 10, child.stdout.take().ok_or("stdout")?);
     // размеры чётные и в разумных пределах: их задаёт окно
     let (w, h) = (w.clamp(640, 7680) & !1, h.clamp(400, 4320) & !1);
-    let mode = if mode == "stop" { "stop" } else { "auto" };
+    let mode = if matches!(mode, "stop" | "desktop") { mode } else { "auto" };
     // git в Windows мог дать файлу концы строк CRLF - sh на машине их не поймёт
     let script = format!("MODE={mode} W={w} H={h}\n{}", SCRIPT.replace('\r', ""));
     input.write_all(script.as_bytes()).and_then(|_| input.flush()).map_err(|e| e.to_string())?;

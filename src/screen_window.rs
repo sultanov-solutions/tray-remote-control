@@ -80,15 +80,17 @@ enum Msg {
     Reply(u64, Value),
     /// Соединение с этим номером готово к работе.
     Up(u64, Conn),
+    /// Команда установки того, чего не хватило на машине: её запускает кнопка «Установить».
+    Need(String),
     /// Системная клавиша, перехваченная у этого компьютера: код, нажата ли.
     Key(&'static str, bool),
 }
 
 /// Соединяется в фоне и сообщает итог странице; поток дальше читает этот же поток выполнения.
 #[allow(clippy::too_many_arguments)]
-fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: PathBuf, alias: String, w: u32, h: u32) {
+fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: PathBuf, alias: String, mode: String, w: u32, h: u32) {
     std::thread::spawn(move || {
-        let link = match screen::open(&cfg, &alias, "auto", w, h) {
+        let link = match screen::open(&cfg, &alias, &mode, w, h) {
             Ok(l) => l,
             Err(e) => {
                 let _ = proxy.send_event(Msg::Reply(id, json!({ "error": "ssh", "text": e })));
@@ -113,10 +115,12 @@ fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: Pat
             let err = errors.join().unwrap_or_default();
             let need = if hello.error == "bridge" { "socat" } else { &hello.error };
             // ssh не вошёл - его слова; иначе код причины, текст к нему у страницы
+            let install = screen::install(&hello.pm, need);
+            let _ = proxy.send_event(Msg::Need(install.clone()));
             let value = if hello.error == "closed" && !err.trim().is_empty() {
                 json!({ "error": "ssh", "text": ssh::explain(&err) })
             } else {
-                json!({ "error": hello.error, "wayland": hello.wayland, "install": screen::install(&hello.pm, need), "text": hello.log })
+                json!({ "error": hello.error, "desk": hello.desk, "install": install, "text": hello.log })
             };
             let _ = proxy.send_event(Msg::Reply(id, value));
             return;
@@ -130,7 +134,7 @@ fn connect(proxy: EventLoopProxy<Msg>, feed: Shared, gen: u64, id: u64, cfg: Pat
             }
         });
         let _ = proxy.send_event(Msg::Up(gen, Conn { child: Arc::new(Mutex::new(child)), send }));
-        let _ = proxy.send_event(Msg::Reply(id, json!({ "gen": gen, "kind": hello.kind, "wayland": hello.wayland, "missing": hello.missing })));
+        let _ = proxy.send_event(Msg::Reply(id, json!({ "gen": gen, "kind": hello.kind, "desk": hello.desk })));
         let mut chunk = vec![0u8; 256 << 10];
         loop {
             let n = output.read(&mut chunk).unwrap_or(0);
@@ -181,7 +185,8 @@ pub(crate) fn unbase64(s: &str) -> Vec<u8> {
 
 pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
     let (ssh_cfg, alias, title) = (PathBuf::from(ssh_cfg), alias.to_string(), title.to_string());
-    config::load(Path::new(cfg_file), false); // язык окна - из настроек
+    let c = config::load(Path::new(cfg_file), false); // язык окна - из настроек
+    platform::set_terminal(&c.terminal, &c.terminal_args, &c.terminal_tabs);
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -241,6 +246,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
 
     let mut conn: Option<Conn> = None;
     let mut gen = 0u64;
+    let mut need = String::new();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let msg = match event {
@@ -261,6 +267,10 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
                 if g == gen {
                     conn = Some(c);
                 }
+                return;
+            }
+            Msg::Need(command) => {
+                need = command;
                 return;
             }
             Msg::Key(name, down) => {
@@ -295,7 +305,7 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
                     }
                 }
                 let size = |k: &str| args[k].as_u64().unwrap_or(0).min(10_000) as u32;
-                connect(proxy.clone(), feed.clone(), gen, id, ssh_cfg.clone(), alias.clone(), size("w"), size("h"));
+                connect(proxy.clone(), feed.clone(), gen, id, ssh_cfg.clone(), alias.clone(), args["mode"].as_str().unwrap_or("auto").into(), size("w"), size("h"));
                 return;
             }
             // отдельный стол закрыть совсем: вместе с программами в нём
@@ -310,6 +320,14 @@ pub fn run(ssh_cfg: &str, alias: &str, title: &str, cfg_file: &str) {
                     let _ = proxy.send_event(Msg::Reply(id, json!({})));
                 });
                 return;
+            }
+            // терминал на машине с командой установки; саму команду страница не передаёт
+            "install" => {
+                let line = [ssh::exe().display().to_string(), "-F".into(), ssh_cfg.display().to_string(), "-t".into(), alias.clone(), need.clone()];
+                match (!need.is_empty()).then(|| platform::terminal(&alias, &line)) {
+                    Some(Err(e)) => json!({ "error": e.to_string() }),
+                    _ => json!({}),
+                }
             }
             "full" => {
                 let on = args["on"].as_bool().unwrap_or(false);
