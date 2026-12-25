@@ -222,7 +222,9 @@ if [ -n "$wayland" ]; then
   as sh -c 'umask 077; mkdir -p "$XDG_CONFIG_HOME" && printf "%b" "$1" > "$XDG_CONFIG_HOME/krfbrc"' trc '[MainWindow]\nstartMinimized=true\n[Network]\npublishService=false\n[Security]\nnoWallet=true\nallowDesktopControl=true\nallowUnattendedAccess=true\nunattendedPassword=\0357\0277\0257\0357\0277\0257\0357\0277\0257\0357\0277\0257\n[FrameBuffer]\npreferredFrameBufferPlugin=pw\n' 2>/dev/null || fail folder
   set -- systemd-socket-activate --accept -l "$sock"
   for v in XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP LANG HOME XDG_CONFIG_HOME; do set -- "$@" -E $v; done
-  set -- "$@" krfb --nodialog
+  # через видеокарту krfb отдаёт цвета в порядке RGB, через память - BGR, а объявляет всегда RGB. Без EGL путь один -
+  # через память, и окно знает, что разворачивать (ui/screen.html)
+  set -- "$@" -E __EGL_VENDOR_LIBRARY_FILENAMES=/dev/null krfb --nodialog
   # разрешение KDE krfb записывает, только когда выходит сам
   bye() { as timeout 5 busctl --user call org.kde.krfb /MainApplication org.qtproject.Qt.QCoreApplication quit; sleep 1; }
   # служба с таким именем нужна, чтобы KDE в вопросе о доступе назвала программу; без systemd пользователя - просто процесс

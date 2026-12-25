@@ -161,7 +161,7 @@ async function start() {
   // krfb здоровается с экраном 0x0 и узнаёт размер, когда на машине разрешили доступ: это и есть «готово»
   const resize = mine._resize;
   mine._resize = (w, h) => { resize.call(mine, w, h); if (krfb && w && h) ready(); };
-  // krfb объявляет порядок цветов RGB, а отдаёт BGR. Поэтому просим обратный (SetPixelFormat: красный в старшем
+  // krfb объявляет порядок цветов RGB, а отдаёт BGR (путь через память, другой закрыт в src/screen.sh). Поэтому просим обратный (SetPixelFormat: красный в старшем
   // байте) и ZRLE: Tight с JPEG заказанный порядок не учитывает. Дальше - курсор, размер, конец кадра, сжатие 2.
   // shortcut: верно, пока ошибка есть в krfb; исправят там - убрать здесь
   if (krfb) mine._sendEncodings = () => {
