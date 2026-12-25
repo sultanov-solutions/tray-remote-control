@@ -165,6 +165,17 @@ jobs:
         run: |
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" \
             --jq '[.jobs[] | select((.name | startswith("build (windows-latest")) or (.name | startswith("build (ubuntu-latest"))) | .conclusion] | (length == 2 and all(. == "success"))' | grep -qx true
+      # a system that was not built would otherwise be offered the previous build as the new one
+      - name: Remove archives left from the previous build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          built=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" --jq '.jobs[] | select(.conclusion == "success") | .name')
+          for name in macos-arm64 macos-x86_64; do
+            case $built in *"$name"*) continue ;; esac
+            gh release view nightly --json assets --jq '.assets[].name' | { grep -F -- "-nightly-$name." || true; } |
+              while read -r file; do gh release delete-asset nightly "$file" --yes; done
+          done
       - name: Mark the nightly build ready
         env:
           GH_TOKEN: ${{ github.token }}
