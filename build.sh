@@ -18,6 +18,9 @@ IN="docker exec -i RUST_BUILDER sh -c"
 tar -cf - --exclude=./target --exclude=./dist . |
     $SSH "$IN 'mkdir -p /work/src && cd /work/src && find . -mindepth 1 -delete && tar -xf -'"
 
+# cargo never deletes old build results; over 10 GB they are dropped and this build starts from scratch
+$SSH "$IN 'size=\$(du -sm /work/target 2>/dev/null | cut -f1); if [ \${size:-0} -gt 10240 ] && ! pgrep -x cargo >/dev/null; then echo \"cleaning old build results: \$size MB\"; rm -rf /work/target; fi'"
+
 case "$WHAT" in
     windows) TARGET=x86_64-pc-windows-gnu;    FILE=tray-remote-control.exe; OUT=tray-remote-control.exe ;;
     linux)   TARGET=x86_64-unknown-linux-gnu; FILE=tray-remote-control;     OUT=tray-remote-control-linux-x86_64 ;;
