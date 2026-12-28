@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 - A machine can be paused when you do not use it for now: *Turn polling off* in its menu, or *Poll the machine* in the settings window (`"paused": true`). It is not polled at all (no connection is kept), stays grey and does not count in the menu summary or the tray badge; *Turn polling on* in its menu brings it back.
 
 ### Changed
+- kubectl 1.38.0 (was 1.37.4), updated automatically.
 
 - A cluster turns red only when a network failure (*the API server is not answering*, *could not reach the cluster*) repeats on an immediate second try: a VPN reconnecting or a stalled SSH connection no longer blinks the dot red between polls.
 

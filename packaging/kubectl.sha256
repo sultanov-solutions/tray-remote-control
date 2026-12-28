@@ -1,8 +1,8 @@
 # kubectl shipped next to the program (Apache License 2.0, https://kubernetes.io).
 # The version is pinned on purpose: packaging/fetch-kubectl.sh downloads exactly this one from dl.k8s.io
 # and refuses a file whose SHA-256 differs from the line below.
-version v1.37.4
-f167b827e2592ab050128d6d73c6d369fad6e6092b89c27ef1c48b923688acee  windows/amd64/kubectl.exe
-dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  linux/amd64/kubectl
-c05ca5243893c412800aae8f5fbec76408775bc4df5bff20c0d174cc8a51f410  darwin/amd64/kubectl
-8d1fa50cc2f7d4bce004a0fd91c3e4d25cb4f8af4ba72c0ca2f6087c594b4e70  darwin/arm64/kubectl
+version v1.38.0
+c3e0e4e867cb37aa0e84cb40d7a371701381d9d456798d5fa723dc3b440fbd63  windows/amd64/kubectl.exe
+1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd  linux/amd64/kubectl
+6794699814a5bb1f461b8ce06b6c4edde128273810d683032be8a2a752496f68  darwin/amd64/kubectl
+6a684d35df8804a63611144380b918cbcc0874a316f0c41917fbb1c167b2b978  darwin/arm64/kubectl
