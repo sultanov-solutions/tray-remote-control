@@ -107,6 +107,14 @@ struct Timing {
     fast_until: Instant,
     down_until: Instant,
     saw_down: bool,
+    /// Неудачи подряд, каждая из которых стоила входа на промежуточную машину.
+    fails: u32,
+}
+
+/// Пауза до следующей попытки, секунд. Каждая попытка к молчащей машине за промежуточной - это
+/// удачный вход на промежуточную: чтобы не засыпать её входами, пауза удваивается до пяти минут.
+fn pause(refresh: u64, fails: u32) -> u64 {
+    (refresh << fails.saturating_sub(1).min(5)).min(300).max(refresh)
 }
 
 struct TunnelRun {
@@ -137,6 +145,7 @@ struct App {
     launches: Vec<(String, String, String, Vec<String>)>,
     kube: Vec<KState>,
     kube_last: Vec<Instant>,
+    kube_fails: Vec<u32>,
     /// Прокси SOCKS по машинам (ключ - имя машины).
     socks: HashMap<String, SocksSlot>,
     /// постоянные соединения опросов по `session::key` машины
@@ -266,6 +275,7 @@ impl App {
             launches: Vec::new(),
             kube: Vec::new(),
             kube_last: Vec::new(),
+            kube_fails: Vec::new(),
             socks: HashMap::new(),
             sessions: HashMap::new(),
             proxy_starting: Default::default(),
@@ -374,6 +384,7 @@ impl App {
         }
         self.kube = kube;
         self.kube_last = last;
+        self.kube_fails = vec![0; self.cfg.clusters.len()];
         let (mut old_states, mut old_timing): (Vec<Option<MState>>, Vec<Option<Timing>>) = (std::mem::take(&mut self.states).into_iter().map(Some).collect(), std::mem::take(&mut self.timing).into_iter().map(Some).collect());
         self.start_problem = match ssh::write_config(&self.cfg) {
             Ok(f) => {
@@ -399,7 +410,7 @@ impl App {
                 None => MState::default(),
             })
             .collect();
-        self.timing = kept.iter().map(|k| k.and_then(|j| old_timing.get_mut(j).and_then(Option::take)).unwrap_or(Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false })).collect();
+        self.timing = kept.iter().map(|k| k.and_then(|j| old_timing.get_mut(j).and_then(Option::take)).unwrap_or(Timing { last_refresh: long_ago, fast_until: long_ago, down_until: long_ago, saw_down: false, fails: 0 })).collect();
         self.favicons.clear();
         let keys: Vec<(String, String)> = self.cfg.machines.iter().flat_map(|m| m.tunnels.iter().filter(|t| t.socks).map(|t| (m.id.clone(), t.id.clone()))).collect();
         for (m, t) in keys {
@@ -661,13 +672,13 @@ impl App {
         self.watch_settings();
         let now = Instant::now();
         for i in 0..self.cfg.machines.len() {
-            let period = if now < self.timing[i].fast_until { TICK } else { Duration::from_secs(self.cfg.refresh) };
+            let period = if now < self.timing[i].fast_until { TICK } else { Duration::from_secs(pause(self.cfg.refresh, self.timing[i].fails)) };
             if now.duration_since(self.timing[i].last_refresh) >= period {
                 self.refresh(i);
             }
         }
         for k in 0..self.cfg.clusters.len() {
-            if now.duration_since(self.kube_last[k]) >= Duration::from_secs(self.cfg.refresh) {
+            if now.duration_since(self.kube_last[k]) >= Duration::from_secs(pause(self.cfg.refresh, self.kube_fails[k])) {
                 self.refresh_kube(k);
             }
         }
@@ -832,8 +843,17 @@ impl App {
         });
     }
 
+    /// Вход на машину идёт через промежуточную, и та на связи: попытка оставит на ней вход.
+    fn costs_login(&self, m: &Machine) -> bool {
+        !m.jump.is_empty() && self.cfg.machines.iter().position(|j| j.id == m.jump).is_some_and(|j| self.states[j].error.is_empty())
+    }
+
     fn on_kube(&mut self, k: usize, res: Result<kube::Answer, String>) {
         self.notify_moved_ports();
+        // прокси работает - вход уже есть, молчит только сам кластер
+        let via = &self.cfg.clusters[k].via;
+        let costly = res.is_err() && self.proxy_port(via).is_none() && self.cfg.machines.iter().any(|m| m.id == *via && self.costs_login(m));
+        self.kube_fails[k] = if costly { self.kube_fails[k].saturating_add(1) } else { 0 };
         let s = &mut self.kube[k];
         s.refreshing = false;
         s.answered = true;
@@ -966,8 +986,12 @@ impl App {
                 });
             }
         }
+        let costly = parsed.is_none() && self.costs_login(m);
         let (s, t) = (&mut self.states[i], &mut self.timing[i]);
         s.refreshing = false;
+        // после перезагрузки и других действий машину ждём в обычном ритме
+        let waiting = Instant::now() < t.fast_until.max(t.down_until);
+        t.fails = if costly && !waiting { t.fails.saturating_add(1) } else { 0 };
         t.last_refresh = Instant::now();
         let was_error = !s.error.is_empty();
         match parsed {
@@ -1007,6 +1031,19 @@ impl App {
         let back = s.error.is_empty() && (was_error || !s.answered);
         s.answered = true;
         if back {
+            // всё, что ходит через вернувшуюся машину, пробуем сразу в обычном ритме
+            let id = &self.cfg.machines[i].id;
+            let behind: Vec<&str> = self.cfg.machines.iter().filter(|m| m.id == *id || m.jump == *id).map(|m| m.id.as_str()).collect();
+            for (m, t) in self.cfg.machines.iter().zip(&mut self.timing) {
+                if behind.contains(&m.id.as_str()) {
+                    t.fails = 0;
+                }
+            }
+            for (c, f) in self.cfg.clusters.iter().zip(&mut self.kube_fails) {
+                if behind.contains(&c.via.as_str()) {
+                    *f = 0;
+                }
+            }
             self.ask_screen(i);
         }
         self.render();

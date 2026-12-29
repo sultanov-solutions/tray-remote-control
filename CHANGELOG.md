@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - A cluster turns red only when a network failure (*the API server is not answering*, *could not reach the cluster*) repeats on an immediate second try: a VPN reconnecting or a stalled SSH connection no longer blinks the dot red between polls.
+- A machine behind a jump host that does not answer is tried less and less often, up to once in 5 minutes (so are clusters reached through it): every try is a login on the jump host, and a few dead machines filled its log with hundreds of them. *Refresh now* tries at once; when the jump host or the machine comes back, the usual interval returns.
 
 ## [0.13.0] - 2026-12-19
 

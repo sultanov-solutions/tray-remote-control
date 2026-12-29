@@ -1707,3 +1707,11 @@ fn screen_item_only_with_a_desktop() {
     assert!(dump(true).contains(":screen>"));
     assert!(!dump(false).contains(":screen>"));
 }
+
+#[test]
+fn silent_machine_behind_a_jump_is_tried_less_often() {
+    let p = |refresh| (0..9).map(|f| crate::pause(refresh, f)).collect::<Vec<_>>();
+    assert_eq!(p(30), [30, 30, 60, 120, 240, 300, 300, 300, 300]);
+    assert_eq!(p(10)[8], 300);
+    assert_eq!(p(600), [600; 9], "свой редкий опрос чаще не становится");
+}

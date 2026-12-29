@@ -157,7 +157,7 @@ Complete example: [config.example.json](config.example.json).
 
 | Key | Meaning |
 |-----|---------|
-| `refresh` | Polling interval, seconds, 10-600 (default 30). |
+| `refresh` | Polling interval, seconds, 10-600 (default 30). A machine behind a jump host that does not answer is tried less often, up to once in 5 minutes. |
 | `language` | `auto` (default), a language code (`en`, `ru`, or the code of a file you added to `lang/`, see [Texts and translations](#texts-and-translations)). |
 | `browser` | Full path to the browser for SOCKS tunnels; empty - Chrome, Edge, Brave or Firefox, whichever is found first. |
 | `editor` | Full path to the editor program (no arguments) for the settings file and for files opened from the file window; empty - Notepad on Windows, TextEdit on macOS, `xdg-open` on Linux. |
