@@ -59,6 +59,9 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 const TICK: Duration = Duration::from_secs(3);
 
 enum UserEvent {
+    /// Пора проверить расписание (только Linux, см. `main`).
+    #[cfg(target_os = "linux")]
+    Tick,
     Menu(MenuEvent),
     /// Ответ машины на опрос. `gen` - поколение настроек: ответы на старые настройки отбрасываются.
     Poll { idx: usize, gen: u64, out: ssh::Output },
@@ -2064,6 +2067,17 @@ fn main() {
         }
     })));
 
+    // tao на Linux в `WaitUntil` не заводит таймер: без посторонних событий цикл спит, и опрос встаёт
+    #[cfg(target_os = "linux")]
+    {
+        let proxy = event_loop.create_proxy();
+        std::thread::spawn(move || {
+            while proxy.send_event(UserEvent::Tick).is_ok() {
+                std::thread::sleep(TICK);
+            }
+        });
+    }
+
     let mut app = App::new(event_loop.create_proxy());
     event_loop.run(move |event, _, control_flow| {
         match event {
@@ -2076,6 +2090,8 @@ fn main() {
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(UserEvent::Tick) => app.tick(),
             Event::UserEvent(UserEvent::Menu(e)) => {
                 if app.on_menu(&e.id.0) {
                     app.quit();
